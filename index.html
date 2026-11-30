@@ -117,6 +117,20 @@ td .pron{font-size:13px;margin-top:2px}
 .grades .btn small{font-weight:400;font-size:12px;opacity:.85}
 .opts{display:grid;gap:10px;margin-top:14px}
 .opts.two{grid-template-columns:1fr 1fr}
+/* раздел «Числа» */
+.numtile{justify-content:space-between;margin:0 0 14px;color:var(--text);gap:12px;flex-wrap:nowrap}
+.numtile .numglyph{font-size:24px;font-weight:700;color:var(--accent);white-space:nowrap}
+.numbig{font-size:64px;font-weight:800;line-height:1.1}
+.numpy{font-size:32px;line-height:1.3}
+.nbuild{min-height:92px;border:2px dashed var(--line);border-radius:12px;padding:10px;margin-top:14px;text-align:center;background:var(--panel)}
+.nbuild .h{font-size:42px;line-height:1.2;min-height:50px;letter-spacing:2px}
+.nbuild .p{font-size:17px;min-height:22px}
+.nbuild.right{border:2px solid var(--ok);background:var(--ok-soft)} .nbuild.wrong{border:2px solid var(--bad);background:var(--bad-soft)}
+.keypad{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:12px}
+.keypad .btn{flex-direction:column;gap:2px;min-height:66px;padding:6px 2px;line-height:1.1;min-width:0}
+.keypad .btn b{font-size:28px;font-weight:600}
+.keypad .btn small{font-size:12px;font-weight:400;color:var(--muted)}
+.keypad .wide{grid-column:span 2}
 .etype{margin:10px 0 4px}
 .etype .seg{margin-top:6px}
 .opt{text-align:left;font:inherit;color:var(--text);background:var(--panel);border:2px solid var(--line);border-radius:12px;padding:14px 16px;cursor:pointer;min-height:52px;word-break:break-word}
@@ -753,6 +767,7 @@ async function route(){
     if(p[0]==="new") return needAuth()&&await viewEditor(null);
     if(p[0]==="edit") return needAuth()&&await viewEditor(p[1]);
     if(p[0]==="stats") return await viewStats();
+    if(p[0]==="numbers") return viewNumbers(p[1]);
     if(p[0]==="set"&&p[1]){ if(p[2]) return location.replace(`#/study/${p[1]}/${p[2]}`); return await viewSet(p[1]); }
     if(p[0]==="study"&&p[1]) return await viewStudy(decodeURIComponent(p[1]), p[2]||"cards", p[3]==="star");
     return await viewHome();
@@ -784,7 +799,7 @@ async function viewHome(){
       <h1>Учите с карточками и тестами</h1>
       <p class="muted">Создавайте наборы, вставляя список «термин - определение», учите на телефоне и компьютере, делитесь ссылкой.</p>
       <div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="#/login">Войти или зарегистрироваться</a></div>
-    </div>${localSt.length?`<h2>Открытые по ссылке</h2><div class="grid">${localSt.map(studyCard).join("")}</div>`:""}`;
+    </div>${numbersTile()}${localSt.length?`<h2>Открытые по ссылке</h2><div class="grid">${localSt.map(studyCard).join("")}</div>`:""}`;
     bindRemove(); return;
   }
   loading(); const lv=alive();
@@ -824,6 +839,7 @@ async function viewHome(){
       <div class="row">${mine.length+other.length+shared.length>1?`<button class="btn" id="selmode">${sel?"Отменить выбор":"Выбрать несколько"}</button>`:""}<a class="btn primary" href="#/new">+ Новый набор</a></div></div>
     ${due?`<a class="panel row" href="#/study/all/review" style="justify-content:space-between;margin-bottom:14px;color:var(--text)"><span><b>Повторение на сегодня</b><br><span class="muted small">${plural(due,"карточка ждёт","карточки ждут","карточек ждут")} повторения во всех наборах</span></span><span class="btn primary">Начать</span></a>`
       :anySrs?`<div class="note">На сегодня всё повторено. Новые карточки можно добавить в повторение на странице набора.</div>`:""}
+    ${numbersTile()}
     ${stars?`<div class="panel row" style="justify-content:space-between;margin-bottom:14px"><span>★ Отмеченные карточки: <b>${stars}</b></span><span class="row" style="gap:6px">${STAR_MODES.map(([m,l])=>`<a class="btn small" href="#/study/all/${m}/star">${l}</a>`).join("")}</span></div>`:""}
     ${mine.length+other.length+shared.length?`<input type="search" id="q" placeholder="Поиск по всем карточкам: иероглиф, пиньинь или перевод" style="margin-bottom:6px"><div id="sr"></div>`:""}
     <div id="sets">${shared.length?`<h2>Общие наборы</h2>${groupHtml(shared,"s")}<h2 style="margin-top:30px">Мои наборы</h2>`:""}
@@ -846,6 +862,7 @@ async function viewHome(){
   const bk=$("#bk"); if(bk) bk.onclick=()=>backupAll().catch(e=>toast("Ошибка: "+e.message));
   const rsb=$("#rsb"); if(rsb){ rsb.onclick=()=>$("#rsf").click(); $("#rsf").onchange=e=>{ const f=e.target.files[0]; if(f) restoreBackup(f).catch(x=>toast("Ошибка: "+x.message)); }; }
 }
+const numbersTile=()=>`<a class="panel row numtile" href="#/numbers"><span class="numglyph">一二三</span><span style="flex:1"><b>Числа по-китайски</b><br><span class="muted small">0-100: карточки, сборка, на слух, выбор</span></span><span class="btn">Открыть</span></a>`;
 const studyCard=s=>`<a class="panel setcard ${homeSel&&homeSel.has(s.id)?"sel":""}" href="#/set/${s.id}" data-id="${s.id}">${homeSel?`<span class="chk"></span>`:`<button class="x" data-rm="${s.id}" title="Убрать из списка">×</button>`}
   <b>${esc(s.title||"Набор")}</b><span class="muted small">${s.gone?`<span class="badge warn">недоступен</span> автор удалил набор или закрыл ссылку`:`выучено ${(s.known||[]).length}`}</span></a>`;
 function bindRemove(){ $$("[data-rm]").forEach(b=>b.onclick=async e=>{ e.preventDefault(); e.stopPropagation(); await store.removeStudying(b.dataset.rm); route(); }); }
@@ -1077,7 +1094,7 @@ function viewCards(deck){
     const F=opt.front==="t"
       ? [term+(opt.pron==="front"?pronHtml(c):"")+`</div>`, (opt.pron==="back"&&c.p?`<div class="pron" style="margin:0 0 12px">${toneHtml(c.p)}</div>`:"")+def+extra, "Термин", c.p&&opt.pron==="back"?"Произношение и определение":"Определение", spkBtn(c), spkBtn(c)]
       : [def, term+pronHtml(c)+extra+`</div>`, "Определение", "Термин", spkBtn(c), spkBtn(c)];
-    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${starHtml(deck.isStar(c))}<span class="muted small">${i+1} / ${order.length}</span></span></div>
+    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${deck.noStar?"":starHtml(deck.isStar(c))}<span class="muted small">${i+1} / ${order.length}</span></span></div>
       <div class="flip noanim ${flipped?"flipped":""}" id="card"><div class="inner">
         <div class="face front"><span class="hint">${F[2]}${deck.isKnown(c)?" · знаю":""}</span>${F[4]}<div>${F[0]}</div></div>
         <div class="face back"><span class="hint">${F[3]}</span>${F[5]}<div>${F[1]}</div></div></div></div>
@@ -1139,7 +1156,7 @@ function viewCards(deck){
       <p class="muted small">Всего знаю ${kn} из ${total}</p>
       <div class="row" style="justify-content:center;margin-top:16px">
         ${unknown.length?`<button class="btn primary" id="ag">Повторить невыученные (${unknown.length})</button>`:""}
-        <button class="btn" id="re">Начать сначала</button><a class="btn" href="#/study/${deck.idsStr}/test${deck.q}">Пройти тест</a></div></div>`;
+        <button class="btn" id="re">Начать сначала</button><a class="btn" href="${deck.testHref||`#/study/${deck.idsStr}/test${deck.q}`}">Пройти тест</a></div></div>`;
     const ag=$("#ag"); if(ag) ag.onclick=()=>start(opt.shuffle?shuffle(unknown):unknown.slice());
     $("#re").onclick=()=>start();
   }
@@ -1194,6 +1211,7 @@ const nOpts=()=>Math.max(2,+settings.nOpts||6);   // сколько вариан
 const optsSeg=()=>`<label>Вариантов ответа</label>${seg(settings,"nOpts",[["4","4"],["6","6"],["8","8"]])}`;
 const soundSeg=()=>`<label>Звуки ответа</label>${seg(settings,"sound",[[true,"Вкл"],[false,"Выкл"]])}`;
 const nSeg=(opt,N,vals=["10","20"])=>seg(opt,"n",[...vals.filter(v=>+v<N).map(v=>[v,v]),["all","Все ("+N+")"]]);
+const backLabel=deck=>deck.backLabel||(deck.back==="#/"?"На главную":"К набору");
 const modeHead=(deck,t)=>`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p><h1>${t}</h1>`;
 const needTwo=deck=>{ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">Для этого режима нужно хотя бы 2 карточки.</div>`; };
 
@@ -1237,12 +1255,20 @@ const QT={
   tone:{name:"Тоны: выбор тонов",need:toneable,kind:"choice"},
   wtp:{name:"Ввод: произношение",need:c=>!!c.p},
   wdt:{name:"Ввод: термин",need:()=>true},
-  wtd:{name:"Ввод: перевод",need:()=>true}
+  wtd:{name:"Ввод: перевод",need:()=>true},
+  // раздел «Числа» (карточки чисел генерируются, см. NUM_CARDS)
+  nb:{num:true,name:"Числа: сборка из иероглифов",need:c=>c.num!=null,kind:"build"},
+  nrh:{num:true,name:"Числа: иероглифы → цифры",need:c=>c.num!=null},
+  nrp:{num:true,name:"Числа: пиньинь → цифры",need:c=>c.num!=null},
+  nra:{num:true,name:"Числа: на слух → цифры",need:c=>c.num!=null&&canSpeak},
+  ncz:{num:true,name:"Числа: число → по-китайски",need:c=>c.num!=null,kind:"choice"},
+  nzc:{num:true,name:"Числа: по-китайски → число",need:c=>c.num!=null,kind:"choice"}
 };
 const Q_FIELD={td:"d",dt:"t",tp:"p",lt:"t",ld:"d"};
 const enoughOpts=(deck,t)=>!Q_FIELD[t]||new Set(deck.cards.map(c=>c[Q_FIELD[t]]).filter(Boolean)).size>=2;
 const fieldHtml=(f,v)=>f==="p"?toneHtml(v):f==="t"?`<span class="${[...v].length<=3?"big-opt":""}">${esc(v)}</span>`:esc(v);
 function makeQ(type,c,deck,o={}){
+  if(QT[type]&&QT[type].num) return makeNumQ(type,c);
   const ex=!!o.exam, showPron=ex?false:settings.showPron, sayAsk=ex?true:settings.sayAsk;
   const term=withP=>`<div${termCls(c.t)}>${esc(c.t)}</div>${withP?pronHtml(c):""}`;
   if(type==="tone"){
@@ -1267,6 +1293,7 @@ function makeQ(type,c,deck,o={}){
 }
 function checkWrite(q,given,tonesReq){
   if(!String(given).trim()) return {ok:false,note:""};
+  if(q.numeric){ const g=String(given).replace(/\s+/g,""); return {ok:/^\d{1,3}$/.test(g)&&+g===+q.ans,note:/^\d+$/.test(g)?"":"Введите число цифрами."}; }
   if(q.dir==="tp"&&!isPinyin(q.ans)){   // транскрипция вроде [ˈæpəl] - сравниваем как текст, без скобок и знаков ударения
     const clean=v=>String(v).replace(/[\[\]\/ˈˌ]/g," ");
     const m=answerMatches(clean(given),clean(q.ans)); return {ok:!!m,note:m==="typo"?"Засчитано с опечаткой.":""}; }
@@ -1288,20 +1315,25 @@ function runQuiz(deck,cfg){
     q=cfg.next(i,log); if(!q) return finish();
     answered=false; selK=null;
     const listen=q.say==="listen", hoverless=matchMedia("(hover:none)").matches;
-    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${cfg.exam?"":starHtml(deck.isStar(q.card))}<span class="muted small">${cfg.total?`${i+1} / ${cfg.total}`:`№ ${i+1} · верно ${right}`}</span>${cfg.endless?`<button class="btn small" id="stop">Стоп</button>`:""}</span></div>
+    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${cfg.exam||deck.noStar?"":starHtml(deck.isStar(q.card))}<span class="muted small">${cfg.total?`${i+1} / ${cfg.total}`:`№ ${i+1} · верно ${right}`}</span>${cfg.endless?`<button class="btn small" id="stop">Стоп</button>`:""}</span></div>
       ${cfg.total?`<div class="progress"><i class="b" style="width:${i/cfg.total*100}%"></i></div>`:""}
       ${cfg.showType?`<div class="muted small" style="margin:4px 0 6px">${QT[q.type].name}</div>`:""}
       <div class="panel question" id="qp">${q.say==="ask"?spkBtn({...q.card,lang:q.card.lang==="off"?"auto":q.card.lang}):""}<div class="muted small" style="margin-bottom:8px">${q.head}</div>
         ${listen?`<button class="bigplay spk" data-say="${esc(q.card.t)}" data-lang="${esc(sayLang(q.card))}" aria-label="Прослушать">${PLAY_SVG}</button><div class="muted small">нажмите, чтобы прослушать ещё раз${hoverless?"":" (пробел)"}</div>`:q.askHtml}</div>
       <p class="muted small" style="margin:14px 0 0">${q.prompt}${q.kind==="choice"&&!hoverless?` · клавиши 1-${Math.min(9,q.options.length)}`:""}</p>
-      ${q.kind==="choice"?`<div class="opts${q.options.length>4&&q.options.every(o=>[...String(o)].length<=14)?" two":""}">${q.options.map((o,k)=>`<button class="opt" data-k="${k}"><span class="k">${k+1}</span> ${q.optHtml(o)}</button>`).join("")}</div>`
-        :`<form id="af" autocomplete="off"><input type="text" class="answer-in" id="ans" placeholder="${q.placeholder}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+      ${q.kind==="build"?buildHtml(q,cfg):q.kind==="choice"?`<div class="opts${q.options.length>4&&q.options.every(o=>[...String(o)].length<=14)?" two":""}">${q.options.map((o,k)=>`<button class="opt" data-k="${k}"><span class="k">${k+1}</span> ${q.optHtml(o)}</button>`).join("")}</div>`
+        :`<form id="af" autocomplete="off"><input type="text" class="answer-in" id="ans" placeholder="${q.placeholder}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"${q.numeric?' inputmode="numeric" maxlength="3"':""}>
           <div class="row" style="margin-top:12px"><button class="btn primary" type="submit" id="chk">${cfg.exam?"Далее":"Ответить"}</button>${cfg.exam?"":`<button class="btn ghost" type="button" id="idk">Не знаю</button>`}</div></form>`}
       <div id="fb"></div><div id="nxw" class="row" style="margin-top:12px"></div>`;
     try{ document.activeElement&&document.activeElement.blur(); }catch{}
     if(!cfg.exam) wireStar($(".study-top .starb"),deck,q.card);
     const st=$("#stop"); if(st) st.onclick=finish;
     if(q.kind==="choice") $$(".opt").forEach(b=>b.onclick=()=>choose(+b.dataset.k));
+    else if(q.kind==="build"){ built=[]; drawBuilt();
+      $$("[data-nk]").forEach(b=>b.onclick=()=>pressKey(b.dataset.nk));
+      $("#nbs").onclick=()=>pressKey("back"); $("#nbc").onclick=()=>pressKey("clear");
+      $("#af").onsubmit=e=>{ e.preventDefault(); if(answered) return next(); if(cfg.exam||built.length) submit(built.join("")); else toast("Сначала соберите число"); };
+      const idk=$("#idk"); if(idk) idk.onclick=()=>{ if(!answered) submit(""); }; }
     else { const inp=$("#ans");
       // фокус - сразу, в том же нажатии «Далее»/«Начать»: из setTimeout iPhone клавиатуру не открывает
       try{ inp.focus({preventScroll:true}); }catch{ inp.focus(); }
@@ -1309,6 +1341,14 @@ function runQuiz(deck,cfg){
       const idk=$("#idk"); if(idk) idk.onclick=()=>{ if(!answered) submit(""); }; }
     if(listen) speak(q.card.t,sayLang(q.card)); else if(q.say==="ask") autoSay(q.card);
   }
+  // сборка числа: built - нажатые иероглифы
+  let built=[];
+  function drawBuilt(){ const h=$("#nbh"), py=$("#nbp"); if(!h) return;
+    h.textContent=built.join("")||""; h.classList.toggle("muted",!built.length); if(!built.length) h.textContent="…";
+    if(py) py.innerHTML=built.length&&q.py?toneHtml(joinPy(built.map(ch=>NUM_PY[ch]))):"&nbsp;"; }
+  function pressKey(k){ if(answered||q.kind!=="build") return;
+    if(k==="back") built.pop(); else if(k==="clear") built=[]; else if(built.length<6) built.push(k);
+    drawBuilt(); }
   function choose(k){
     if(answered) return;
     if(cfg.exam){ selK=k; $$(".opt").forEach((b,j)=>b.classList.toggle("sel",j===k));
@@ -1318,20 +1358,21 @@ function runQuiz(deck,cfg){
   function submit(given){
     if(answered) return; answered=true;
     let ok, note="";
-    if(q.kind==="choice") ok=given===q.ans; else ({ok,note}=checkWrite(q,given,cfg.tonesReq!==false));
+    if(q.kind==="choice"||q.kind==="build") ok=given===q.ans; else ({ok,note}=checkWrite(q,given,cfg.tonesReq!==false));
     recordAnswer(ok);
     const entry={q,ok,given}; log.push(entry);
-    const givenHtml=given?(q.type==="tone"||q.dir==="tp"?toneHtml(given):q.kind==="choice"?q.optHtml(given):esc(given)):"-";
+    const givenHtml=given?(q.type==="tone"||q.dir==="tp"?toneHtml(given):q.kind==="choice"?q.optHtml(given):q.kind==="build"?`${esc(given)} <span class="small">${toneHtml(joinPy([...given].map(ch=>NUM_PY[ch]||"")))}</span>`:esc(given)):"-";
     if(ok) right++; else { deck.miss(q.card); wrong.push({card:q.card,type:q.type,ask:qSummary(q),ans:q.ansHtml,given:givenHtml}); }
     if(cfg.exam){ i++; return show(); }
     sfx(ok);
     $("#qp").classList.add(ok?"right":"wrong");
     if(q.kind==="choice") $$(".opt").forEach((b,j)=>{ b.disabled=true; if(q.options[j]===q.ans) b.classList.add("right"); else if(q.options[j]===given) b.classList.add("wrong"); });
+    else if(q.kind==="build"){ $("#nbd").classList.add(ok?"right":"wrong"); $$("#af .keypad button").forEach(b=>b.disabled=true); $("#chk").style.display="none"; const idk=$("#idk"); if(idk) idk.style.display="none"; }
     else { const inp=$("#ans"); inp.readOnly=true; inp.blur(); inp.classList.add(ok?"right":"wrong"); $("#chk").style.display="none"; const idk=$("#idk"); if(idk) idk.style.display="none"; }
     const c=q.card;
-    $("#fb").innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":given?"Неверно":"Правильный ответ"}</b>${note?` <span class="small">${note}</span>`:""}
+    $("#fb").innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":given?"Неверно":"Правильный ответ"}</b>${note?` <span class="small">${note}</span>`:""}${!ok&&given&&(q.kind==="build"||q.numeric)?`<div class="small" style="margin-top:4px">ваш ответ: <span class="ans">${givenHtml}</span>, правильно:</div>`:""}
       <div class="reveal-card"><span class="rv-t">${esc(c.t)}</span>${c.p?` <span class="rv-p">${toneHtml(c.p)}</span>`:""} - ${esc(c.d)}</div></div>`;
-    $("#nxw").innerHTML=`<button class="btn primary" id="nx">Далее</button>${!ok&&given&&q.kind==="write"?`<button class="btn ghost" id="ovr">Я ответил верно - засчитать</button>`:""}`;
+    $("#nxw").innerHTML=`<button class="btn primary" id="nx">Далее</button>${!ok&&given&&q.kind==="write"&&!q.numeric?`<button class="btn ghost" id="ovr">Я ответил верно - засчитать</button>`:""}`;
     $("#nx").onclick=next; try{ $("#nx").focus({preventScroll:true}); }catch{}
     const ov=$("#ovr"); if(ov) ov.onclick=()=>{ wrong.pop(); right++; entry.ok=true; deck.unmiss(c); recordAnswer(true,true); sfx(true); next(); };
     if(q.say!=="listen"&&q.say!=="none") autoSay(c);
@@ -1344,6 +1385,12 @@ function runQuiz(deck,cfg){
     if(e.target.matches("input")&&!(answered&&e.key==="Enter")) return;
     if(e.code==="Space"&&q.say==="listen"&&!answered){ e.preventDefault(); speak(q.card.t,sayLang(q.card),true); return; }
     if(q.kind==="choice"&&!answered&&/^[1-9]$/.test(e.key)&&+e.key<=q.options.length){ choose(+e.key-1); return; }
+    if(q.kind==="build"&&!answered){   // сборка с клавиатуры: цифры, T - 十, B - 百, Backspace, Esc
+      const k=/^[0-9]$/.test(e.key)?NUM_KEYS_D[+e.key]:{t:"十",е:"十",b:"百",и:"百"}[e.key.toLowerCase()];
+      if(k){ e.preventDefault(); return pressKey(k); }
+      if(e.key==="Backspace"){ e.preventDefault(); return pressKey("back"); }
+      if(e.key==="Escape"){ e.preventDefault(); return pressKey("clear"); }
+      if(e.key==="Enter"){ e.preventDefault(); return $("#af").requestSubmit?$("#af").requestSubmit():$("#chk").click(); } }
     if(e.key==="Enter"){ if(answered){ e.preventDefault(); next(); } else if(cfg.exam&&selK!=null){ e.preventDefault(); submit(q.options[selK]); } }
   };
   document.addEventListener("keydown",quizKey);
@@ -1363,7 +1410,7 @@ function renderResult(deck,res,act){
     <p>Правильно ${right} из ${total}</p>
     <div class="row" style="justify-content:center;margin-top:12px"><button class="btn primary" id="ag">Повторить</button>
     ${act.redo?`<button class="btn" id="rw">Только ошибки (${wrong.length})</button>`:""}
-    ${act.setup?`<button class="btn" id="stp">Настройки</button>`:""}<a class="btn ghost" href="${deck.back}">${deck.back==="#/"?"На главную":"К набору"}</a></div></div>
+    ${act.setup?`<button class="btn" id="stp">Настройки</button>`:""}<a class="btn ghost" href="${deck.back}">${backLabel(deck)}</a></div></div>
     ${wrong.length?`<h2>Ошибки</h2><div class="panel" style="padding:4px 8px"><table>${wrong.map(w=>`<tr><td>${w.ask}</td><td><span style="color:var(--ok)">${w.ans}</span><br><span class="muted small">ваш ответ: ${w.given}</span></td></tr>`).join("")}</table></div>`:""}`;
   $("#ag").onclick=act.again;
   const rw=$("#rw"); if(rw) rw.onclick=act.redo;
@@ -1470,7 +1517,7 @@ function viewExam(deck){
     const by={}; res.log.forEach(e=>{ const b=by[e.q.type]=by[e.q.type]||[0,0]; b[1]++; if(e.ok) b[0]++; });
     app.innerHTML=modeHead(deck,"Итог экзамена")+`<div class="panel center" style="padding:24px 20px"><div class="score" style="color:${grade[1]}">${pct}%</div>
       <p style="font-size:20px;margin:0 0 6px"><b>${grade[0]}</b></p><p class="muted">Набрано ${score} из ${total}</p>
-      <div class="row" style="justify-content:center;margin-top:12px"><button class="btn primary" id="ag">Пройти ещё раз</button><button class="btn" id="stp">Настройки</button><a class="btn ghost" href="${deck.back}">${deck.back==="#/"?"На главную":"К набору"}</a></div></div>
+      <div class="row" style="justify-content:center;margin-top:12px"><button class="btn primary" id="ag">Пройти ещё раз</button><button class="btn" id="stp">Настройки</button><a class="btn ghost" href="${deck.back}">${backLabel(deck)}</a></div></div>
       <h2>По тренажёрам</h2><div class="panel" style="padding:4px 8px"><table>${Object.entries(by).map(([t,[a,b]])=>`<tr><td>${QT[t].name}</td><td>${a} из ${b}</td></tr>`).join("")}
       ${m?`<tr><td>Подбор</td><td>${m.pairs} пар, ошибок ${m.miss} · ${(m.time/1000).toFixed(1).replace(".",",")} с → ${mp} из ${m.pairs}</td></tr>`:""}</table></div>
       ${res.wrong.length?`<h2>Ошибки</h2><div class="panel" style="padding:4px 8px"><table>${res.wrong.map(w=>`<tr><td>${w.ask}</td><td><span style="color:var(--ok)">${w.ans}</span><br><span class="muted small">ваш ответ: ${w.given}</span></td></tr>`).join("")}</table></div>`:`<p class="muted">Ошибок в вопросах нет.</p>`}`;
@@ -1643,9 +1690,124 @@ function viewMatch(deck){
     const all=LS.get(BK,{}), prev=all[key], rec=!prev||r.time<prev; if(rec){ all[key]=r.time; LS.set(BK,all); }
     app.innerHTML=modeHead(deck,"Подбор")+`<div class="panel center" style="padding:30px 20px"><div class="muted">Время</div><div class="score">${fmt(r.time)}</div>
       <p>${r.miss?`Ошибок: ${r.miss} (+${r.miss} с)`:"Без ошибок!"}</p>${rec?`<p><span class="badge">Новый рекорд!</span></p>`:`<p class="muted small">Рекорд: ${fmt(prev)}</p>`}
-      <div class="row" style="justify-content:center;margin-top:12px"><button class="btn primary" id="ag">Повторить</button><a class="btn ghost" href="${deck.back}">${deck.back==="#/"?"На главную":"К набору"}</a></div></div>`;
+      <div class="row" style="justify-content:center;margin-top:12px"><button class="btn primary" id="ag">Повторить</button><a class="btn ghost" href="${deck.back}">${backLabel(deck)}</a></div></div>`;
     $("#ag").onclick=run; }});
   run();
+}
+
+/* ---------- Раздел «Числа»: китайские числительные 0-100, задания генерируются ---------- */
+const NUM_D=["零","一","二","三","四","五","六","七","八","九"];
+const NUM_KEYS_D=NUM_D;   // клавиша «0» - 零, «1» - 一 ...
+const NUM_PY={零:"líng",一:"yī",二:"èr",三:"sān",四:"sì",五:"wǔ",六:"liù",七:"qī",八:"bā",九:"jiǔ",十:"shí",百:"bǎi"};
+// слоги одного слова пишутся слитно, перед слогом на a/o/e - апостроф (shí'èr): иначе «shíèr» читается как один слог
+const joinPy=sy=>sy.reduce((out,x)=>out+(out&&/^[aoeāáǎàōóǒòēéěè]/.test(x)?"'":"")+x,"");
+function numHanzi(n){
+  if(n===100) return "一百";
+  if(n<10) return NUM_D[n];
+  if(n===10) return "十";
+  if(n<20) return "十"+NUM_D[n-10];            // 十一 … 十九 - без 一 в начале
+  const t=Math.floor(n/10), u=n%10;
+  return NUM_D[t]+"十"+(u?NUM_D[u]:"");        // 二十, 二十一 …
+}
+const numPinyin=n=>joinPy([...numHanzi(n)].map(ch=>NUM_PY[ch]));
+const NUM_CARDS=[...Array(101)].map((_,n)=>({id:"n"+n,num:n,t:numHanzi(n),p:numPinyin(n),d:String(n),lang:"zh-CN",sid:"numbers"}));
+window.kartochkiNumbers={hanzi:numHanzi,pinyin:numPinyin};   // для автотеста
+const NUM_LEVELS=[["1","0-10",n=>n<=10],["2","11-19",n=>n>=11&&n<=19],["3","Десятки 20-90",n=>n>=20&&n<=90&&n%10===0],["4","Любые 0-99",n=>n<=99],["5","100",n=>n===100]];
+const NUM_OPTS_KEY="kartochki_numbers_opts";
+const numOpt=()=>({lv:["1","2"],py:true,show:["h","p","a"],dir:"mix",n:"10",modes:["build","read","choice"],...LS.get(NUM_OPTS_KEY,{})});
+const numPool=o=>NUM_CARDS.filter(c=>NUM_LEVELS.some(([k,,f])=>o.lv.includes(k)&&f(c.num)));
+// неправильные варианты - похожие: переставленные десятки и единицы, 十三/三十, соседние числа
+function numDistractors(n){
+  const t=Math.floor(n/10), u=n%10, c=[];
+  if(n>=21&&n<=99&&u&&t!==u) c.push(u*10+t);                        // 二十三 ↔ 三十二
+  if(n>=11&&n<=19) c.push(u*10, 20+u);                               // 十三 ↔ 三十, 二十三
+  if(n>=20&&n<=90&&!u) c.push(t, 10+t, t*10+t);                       // 二十 ↔ 二, 十二, 二十二
+  if(n<10) c.push(n*10||10, 10+n);                                   // 三 ↔ 三十, 十三
+  if(n===10) c.push(100, 1, 11);
+  if(n===100) c.push(10, 99, 90);
+  c.push(n+1, n-1, n+10, n-10, n+2, n-2);
+  const out=[...new Set(c)].filter(x=>x>=0&&x<=100&&x!==n);
+  return [...shuffle(out.slice(0,4)), ...out.slice(4)].slice(0,3);
+}
+const numBig=c=>`<div class="numbig">${esc(c.d)}</div>`;
+const numZh=(c,py)=>`<div class="big">${esc(c.t)}</div>${py?`<div class="pron">${toneHtml(c.p)}</div>`:""}`;
+function makeNumQ(type,c){
+  const o=numOpt(), py=o.py!==false;
+  const base={type,card:c,say:"after",ansHtml:`${esc(c.t)} ${toneHtml(c.p)} - ${esc(c.d)}`};
+  if(type==="nb") return {...base,kind:"build",py,head:"Число",prompt:"Соберите число по-китайски и нажмите «Проверить»",askHtml:numBig(c),ans:c.t};
+  if(type==="ncz") return {...base,kind:"choice",head:"Число",prompt:"Как это по-китайски?",askHtml:numBig(c),ans:c.t,
+    options:shuffle([c.t,...numDistractors(c.num).map(numHanzi)]),optHtml:v=>`<span class="big-opt">${esc(v)}</span>${py?` <span class="muted small">${toneHtml(joinPy([...v].map(ch=>NUM_PY[ch])))}</span>`:""}`};
+  if(type==="nzc") return {...base,kind:"choice",head:"По-китайски",prompt:"Какое это число?",askHtml:numZh(c,py),ans:c.d,
+    options:shuffle([c.d,...numDistractors(c.num).map(String)]),optHtml:v=>`<b style="font-size:22px">${esc(v)}</b>`};
+  const w={...base,kind:"write",numeric:true,prompt:"Напишите число цифрами",ans:c.d,placeholder:"например 23"};
+  if(type==="nra") return {...w,head:"Прослушайте",say:"listen",askHtml:""};
+  if(type==="nrp") return {...w,head:"Пиньинь",askHtml:`<div class="numpy">${toneHtml(c.p)}</div>`};
+  return {...w,head:"Иероглифы",askHtml:`<div class="big">${esc(c.t)}</div>`};
+}
+function buildHtml(q,cfg){
+  const keys=["一","二","三","四","五","六","七","八","九","零","十","百"];
+  return `<form id="af" autocomplete="off"><div class="nbuild" id="nbd"><div class="h" id="nbh"></div><div class="p" id="nbp"></div></div>
+    <div class="keypad">${keys.map(k=>`<button type="button" class="btn" data-nk="${k}"><b>${k}</b>${q.py?`<small>${toneHtml(NUM_PY[k])}</small>`:""}</button>`).join("")}
+      <button type="button" class="btn" id="nbs" title="Стереть последний" aria-label="Стереть последний"><b>⌫</b><small>стереть</small></button><button type="button" class="btn wide" id="nbc">Очистить</button></div>
+    <div class="row" style="margin-top:12px"><button class="btn primary" type="submit" id="chk">${cfg.exam?"Далее":"Проверить"}</button>${cfg.exam?"":`<button class="btn ghost" type="button" id="idk">Не знаю</button>`}</div></form>`;
+}
+// «колода» раздела: без звёздочек и личного прогресса, ответы идут только в общую статистику
+function numDeck(cards){ const known=new Set();
+  return {title:"Числа",back:"#/numbers",backLabel:"К числам",testHref:"#/numbers/choice",cards,idsStr:"numbers",q:"",noStar:true,progs:{},
+    isKnown:c=>known.has(c.id),setKnown(c,v){ v?known.add(c.id):known.delete(c.id); },isStar:()=>false,toggleStar:()=>false,
+    miss(){},unmiss(){},srs:()=>null,setSrs(){},save(){},flushAll(){}}; }
+const NUM_MODES=[["cards","Карточки 0-10","Число ↔ иероглиф, пиньинь и озвучка"],["build","Сборка числа","Соберите число из иероглифов"],
+  ["read","Обратный","Китайское число → цифрами"],["choice","Выбор из вариантов","Число ↔ по-китайски, 4 варианта"],["endless","Бесконечный","Выбранные режимы по кругу до «Стоп»"]];
+function numTypes(o,modes){
+  const t=[];
+  if(modes.includes("build")) t.push("nb");
+  if(modes.includes("read")){ const sh=o.show.filter(x=>x!=="a"||canSpeak); (sh.length?sh:["h"]).forEach(x=>t.push({h:"nrh",p:"nrp",a:"nra"}[x])); }
+  if(modes.includes("choice")) t.push(...(o.dir==="cz"?["ncz"]:o.dir==="zc"?["nzc"]:["ncz","nzc"]));
+  return t;
+}
+function viewNumbers(mode){
+  const o=numOpt(), save=()=>LS.set(NUM_OPTS_KEY,o);
+  const pool=numPool(o), title=mode&&(NUM_MODES.find(m=>m[0]===mode)||[])[1];
+  if(mode==="cards") return viewCards(numDeck(NUM_CARDS.slice(0,11)));
+  if(mode&&title&&pool.length){
+    const deck=numDeck(pool);
+    const pickTypes=()=>numTypes(o,mode==="endless"?o.modes:[mode]);
+    const setup=()=>{ location.hash="#/numbers"; };
+    if(mode==="endless"){
+      const types=pickTypes(); let recent=[], pending=[], seen=0;
+      return runQuiz(deck,{endless:true,showType:types.length>1,
+        next:(i,log)=>{
+          if(log.length>seen){ const last=log[log.length-1]; seen=log.length; if(!last.ok) pending.push({c:last.q.card,t:last.q.type,at:i+2+Math.floor(Math.random()*3)}); }
+          const d=pending.findIndex(x=>x.at<=i); if(d>=0){ const x=pending.splice(d,1)[0]; return makeNumQ(x.t,x.c); }
+          const fresh=pool.filter(c=>!recent.includes(c)), c=(fresh.length?fresh:pool)[Math.floor(Math.random()*(fresh.length||pool.length))];
+          recent.push(c); if(recent.length>Math.min(5,pool.length-1)) recent.shift();
+          return makeNumQ(types[Math.floor(Math.random()*types.length)],c); },
+        onFinish:res=>renderResult(deck,res,{title:"Числа: бесконечный - итог",again:()=>viewNumbers("endless"),setup,redo:null})});
+    }
+    const start=()=>{ const types=pickTypes(), n=+o.n||10, list=[];
+      while(list.length<n){ const sh=shuffle(pool); for(const c of sh){ if(list.length>=n) break; if(list[list.length-1]!==c) list.push(c); } }
+      runList(deck,list.map(c=>()=>makeNumQ(types[Math.floor(Math.random()*types.length)],c)),{again:start,setup,title:"Числа: "+title.toLowerCase()},{showType:types.length>1}); };
+    return start();
+  }
+  // страница раздела: настройки и режимы
+  const mseg=(key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button type="button" data-nm="${key}" data-v="${v}" class="${o[key].includes(v)?"on":""}">${l}</button>`).join("")}</span>`;
+  app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Числа по-китайски</h1>
+    <div class="panel">
+      <p class="muted small" style="margin-top:0">Числа от 0 до 100: ${esc(numHanzi(0))} ${esc(numHanzi(3))} ${esc(numHanzi(10))} ${esc(numHanzi(13))} ${esc(numHanzi(30))} ${esc(numHanzi(35))} ${esc(numHanzi(100))}. Задания составляются автоматически.</p>
+      <label>Уровни (можно несколько)</label>${mseg("lv",NUM_LEVELS.map(([k,l])=>[k,l]))}
+      <p class="muted small" style="margin:6px 0 0">В занятии ${plural(pool.length,"число","числа","чисел")}.</p>
+      <label>Пиньинь на кнопках и в вариантах</label>${seg(o,"py",[[true,"Показывать"],[false,"Скрыть"]])}
+      <label>Обратный режим: как подавать число</label>${mseg("show",[["h","Иероглифами"],["p","Пиньинем"],...(canSpeak?[["a","На слух"]]:[])])}
+      <label>Выбор из вариантов</label>${seg(o,"dir",[["cz","Число → китайский"],["zc","Китайский → число"],["mix","Вперемешку"]])}
+      <label>Количество заданий</label>${seg(o,"n",[["10","10"],["20","20"],["30","30"]])}
+      <label>Бесконечный: какие режимы</label>${mseg("modes",[["build","Сборка"],["read","Обратный"],["choice","Выбор"]])}
+      ${soundSeg()}
+    </div>
+    <div class="modes">${NUM_MODES.map(([m,l,d])=>`<a class="panel mode" href="#/numbers/${m}"><b>${l}</b><span class="muted small">${d}</span></a>`).join("")}</div>`;
+  $$("[data-nm]").forEach(b=>b.onclick=()=>{ const k=b.dataset.nm, v=b.dataset.v;
+    if(o[k].includes(v)){ if(o[k].length>1) o[k]=o[k].filter(x=>x!==v); else return toast("Нужен хотя бы один вариант"); } else o[k]=[...o[k],v];
+    save(); viewNumbers(); });
+  bindSeg(o,()=>{ save(); viewNumbers(); });
 }
 
 /* ---------- Статистика ---------- */
