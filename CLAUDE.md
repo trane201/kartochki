@@ -26,6 +26,10 @@
 ### Структура `index.html` (разделы отмечены комментариями `/* ---------- ... ---------- */`)
 
 - Утилиты, настройки `settings` (localStorage `kartochki_settings`), пиньинь (тоны, цвета, сравнение `pinyinKey`), озвучка (`speechSynthesis`).
+- Озвучка: голоса грузятся асинхронно (`voicesReady`, событие `voiceschanged` - в Chromium `getVoices()` сначала пуст); голос выбирается строго под язык (`pickVoice`, кантонский для `zh` не берём). Нет голоса - не читаем чужим, а `noVoice()` объясняет, как поставить (подробно один раз за сеанс). Нажатие кнопки озвучки (`speak(text, lang, true)`) никогда не проходит молча.
+- Звуки ответа (`sfx`): AudioContext берётся через `wakeActx()` - после сворачивания, при `closed`/`interrupted` создаётся новый (iOS).
+- Фокус на поле ввода ставится синхронно в обработчике нажатия («Начать»/«Далее»), не в `setTimeout` - иначе iPhone не открывает клавиатуру.
+- Смахивание карточек: `touchmove` не пассивный, горизонтальный жест отменяется (`preventDefault`); у `html,body` `overflow-x:clip`, чтобы улетающая карточка не расширяла страницу.
 - Хранилища: `demoStore()` (localStorage, когда нет ключа) и `firebaseStore()` (Auth по почте + Firestore с офлайн-кэшем). Общий интерфейс: `mySets, sharedSets, getSet, saveSet, deleteSet, getProgress, saveProgress, resetProgress, studying, removeStudying, getStats, saveStats`.
 - `loadDeck(ids, starOnly)` - колода из одного/нескольких наборов (`ids` через запятую или `all`) + личный прогресс; методы `isKnown/setKnown, srs/setSrs, isStar/toggleStar, miss`, сохранение с задержкой.
 - Маршрутизация по хэшу: `#/`, `#/login`, `#/new`, `#/edit/ID`, `#/set/ID`, `#/stats`, `#/study/IDS/РЕЖИМ[/star]`.
