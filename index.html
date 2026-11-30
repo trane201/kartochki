@@ -149,13 +149,15 @@ td .pron{font-size:13px;margin-top:2px}
 .reveal-card .rv-t{font-size:24px;font-weight:700}
 /* рукописный вариант иероглифа: рядом с печатным, при нехватке места - под ним */
 .hz{display:inline-flex;flex-wrap:wrap;align-items:baseline;justify-content:center;column-gap:.4em;row-gap:0;max-width:100%;vertical-align:baseline}
-.hw{font-family:"LXGW WenKai","Kaiti SC",STKaiti,KaiTi,serif;font-weight:400;font-size:.92em;color:var(--hw)}
+.hw{font-family:"AR PL KaitiM GB Web","KaiTi","STKaiti","Kaiti SC",serif;font-weight:400;font-size:1.05em;color:var(--hw)}
 td .hz,.opt .hz,.reveal-card .hz,.sres .hz{justify-content:flex-start}
 .mt .hz{flex-direction:column;align-items:center}
 .reveal-card .rv-p{font-size:17px}
 .opt.wrong{border-color:var(--bad);background:var(--bad-soft)}
 .opt:disabled{cursor:default}
-.opt .k{display:inline-block;min-width:22px;color:var(--muted);font-weight:600}
+.opt .k{display:inline-block;min-width:22px;color:var(--muted);font-weight:600;flex:none}
+.opt{display:flex;align-items:center;column-gap:6px}   /* номер варианта слева, ответ переносится внутри .ot */
+.opt .ot{flex:1;min-width:0}
 .question{font-size:clamp(20px,4.2vw,26px);padding:26px 20px;text-align:center;word-break:break-word;position:relative}
 .answer-in{font-size:20px;padding:14px 16px;margin-top:14px}
 .answer-in.right{border-color:var(--ok);background:var(--ok-soft)}
@@ -281,11 +283,11 @@ const fmtDay = n => new Date(n*864e5).toLocaleDateString("ru-RU",{day:"numeric",
 /* ---------- Настройки (в браузере) ---------- */
 const settings = { hand:true, nOpts:"6", tones:true, autoSpeak:false, front:"t", revFront:"t", pron:"front", shuffle:false, onlyNew:false, decomp:false, sound:true, showPron:true, sayAsk:true, toneSound:false, ...LS.get("kartochki_settings",{}) };
 const saveSettings = () => { LS.set("kartochki_settings", settings); if(settings.hand) loadHandFont(); };
-/* Рукописный вариант иероглифов: шрифт LXGW WenKai (кайшу, SIL OFL 1.1) с jsDelivr.
-   CSS разбит по unicode-range на ~100 частей - браузер скачивает только части с нужными знаками. */
-const HAND_CSS="https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/lxgwwenkai-regular.css";
+/* Рукописный вариант иероглифов: классический печатный кайшу 楷体 - AR PL KaitiM GB (Arphic Public License), fonts/kaiti/.
+   Шрифт нарезан на 46 частей по unicode-range (tools/build_kaiti.py) - браузер скачивает только части с нужными знаками. */
+const HAND_CSS="fonts/kaiti/kaiti.css";
 function loadHandFont(){ if(document.getElementById("handcss")) return;
-  const l=document.createElement("link"); l.id="handcss"; l.rel="stylesheet"; l.href=HAND_CSS; l.crossOrigin="anonymous"; document.head.appendChild(l); }
+  const l=document.createElement("link"); l.id="handcss"; l.rel="stylesheet"; l.href=HAND_CSS; document.head.appendChild(l); }
 if(settings.hand) loadHandFont();
 
 /* ---------- Пиньинь: тоны, цвета, сравнение ---------- */
@@ -1418,7 +1420,7 @@ function runQuiz(deck,cfg){
       <div class="panel question" id="qp">${q.say==="ask"?spkBtn({...q.card,lang:q.card.lang==="off"?"auto":q.card.lang}):""}<div class="muted small" style="margin-bottom:8px">${q.head}</div>
         ${listen?`<button class="bigplay spk" data-say="${esc(q.card.t)}" data-lang="${esc(sayLang(q.card))}" aria-label="Прослушать">${PLAY_SVG}</button><div class="muted small">нажмите, чтобы прослушать ещё раз${hoverless?"":" (пробел)"}</div>`:q.askHtml}</div>
       <p class="muted small" style="margin:14px 0 0">${q.prompt}${q.kind==="choice"&&!hoverless?` · клавиши 1-${Math.min(9,q.options.length)}`:""}</p>
-      ${q.kind==="build"?buildHtml(q,cfg):q.kind==="choice"?`<div class="opts${q.options.length>4&&q.options.every(o=>[...String(o)].length<=14)?" two":""}">${q.options.map((o,k)=>`<button class="opt" data-k="${k}"><span class="k">${k+1}</span> ${q.optHtml(o)}</button>`).join("")}</div>`
+      ${q.kind==="build"?buildHtml(q,cfg):q.kind==="choice"?`<div class="opts${q.options.length>4&&q.options.every(o=>[...String(o)].length<=14)?" two":""}">${q.options.map((o,k)=>`<button class="opt" data-k="${k}"><span class="k">${k+1}</span><span class="ot">${q.optHtml(o)}</span></button>`).join("")}</div>`
         :`<form id="af" autocomplete="off"><input type="text" class="answer-in" id="ans" placeholder="${q.placeholder}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"${q.numeric?' inputmode="numeric" maxlength="3"':""}>
           <div class="row" style="margin-top:12px"><button class="btn primary" type="submit" id="chk">${cfg.exam?"Далее":"Ответить"}</button>${cfg.exam?"":`<button class="btn ghost" type="button" id="idk">Не знаю</button>`}</div></form>`}
       <div id="fb"></div><div id="nxw" class="row" style="margin-top:12px"></div>`;
