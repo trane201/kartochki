@@ -121,7 +121,7 @@ td .pron{font-size:13px;margin-top:2px}
 .numtile{justify-content:space-between;margin:0 0 14px;color:var(--text);gap:12px;flex-wrap:nowrap}
 .numtile .numglyph{font-size:24px;font-weight:700;color:var(--accent);white-space:nowrap}
 .numbig{font-size:64px;font-weight:800;line-height:1.1}
-.numpy{font-size:32px;line-height:1.3}
+.numpy,.pybig{font-size:32px;line-height:1.3}
 .nbuild{min-height:92px;border:2px dashed var(--line);border-radius:12px;padding:10px;margin-top:14px;text-align:center;background:var(--panel)}
 .nbuild .h{font-size:42px;line-height:1.2;min-height:50px;letter-spacing:2px}
 .nbuild .p{font-size:17px;min-height:22px}
@@ -208,6 +208,11 @@ tr.dec-row .decomp{margin-top:0}
 .sres:first-child{border-top:0}
 #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:#1e2235;color:#fff;
   padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.25s;z-index:20;max-width:90vw;text-align:center}
+#sheet .sheet-bg{position:fixed;inset:0;background:rgba(15,18,32,.45);z-index:30}
+#sheet .sheet{position:fixed;left:0;right:0;bottom:0;z-index:31;max-width:860px;margin:0 auto;max-height:85vh;overflow:auto;overscroll-behavior:contain;
+  background:var(--panel);border-radius:16px 16px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px rgba(0,0,0,.18)}
+html.sheet-open{overflow:hidden}
+.gearb{display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:40px}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto;cursor:pointer}
 .center{text-align:center}
 .spin{padding:40px;text-align:center;color:var(--muted)}
@@ -319,7 +324,7 @@ function setPlaying(text){
   if(text){ $$(".spk").forEach(b=>{ if(b.dataset.say===text) b.classList.add("playing"); });
     playTimer=setTimeout(()=>setPlaying(null),Math.min(15000,1500+text.length*400)); }   // страховка, если браузер не сообщит о конце
 }
-let sfxEnd=0;   // когда закончится звук ответа: произношение ждёт его, чтобы не звучать одновременно
+let sfxEnd=0;   // когда закончится звук ответа: озвучка ждёт его, чтобы не звучать одновременно
 const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 /* Голоса. В Chromium (Chrome, Яндекс, Edge) getVoices() при первом вызове часто пустой - список приходит позже
    событием voiceschanged. Голос выбираем строго под язык: иначе браузер читает китайский русским голосом или молчит. */
@@ -597,7 +602,7 @@ function loadXLSX(){
 }
 function download(blob,name){ const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },2000); }
 const safeName=t=>String(t).replace(/[\\/:*?"<>|]+/g," ").trim().slice(0,80)||"набор";
-const setRows=st=>[["Термин","Произношение","Определение","Заметка"],...st.cards.map(c=>[c.t,c.p||"",c.d,c.n||""])];
+const setRows=st=>[["Иероглиф","Пиньинь","Перевод","Заметка"],...st.cards.map(c=>[c.t,c.p||"",c.d,c.n||""])];
 async function exportXlsx(st){
   const X=await loadXLSX(), ws=X.utils.aoa_to_sheet(setRows(st));
   ws["!cols"]=[{wch:14},{wch:18},{wch:40},{wch:40}];
@@ -614,7 +619,7 @@ async function readTableFile(file){
   const X=await loadXLSX();
   const wb=/\.(csv|tsv)$/.test(n)?X.read(await file.text(),{type:"string"}):X.read(await file.arrayBuffer(),{type:"array"});
   const rows=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:"",raw:false}).map(r=>r.map(v=>String(v).replace(/[\t\r\n]+/g," ").trim())).filter(r=>r.some(Boolean));
-  if(rows.length&&/^(термин|term|word|слово|иероглиф|front)/i.test(rows[0][0]||"")) rows.shift();
+  if(rows.length&&/^(термин|иероглиф|term|word|слово|hanzi|汉字|front)/i.test(rows[0][0]||"")) rows.shift();
   return {rows};
 }
 async function backupAll(){
@@ -710,8 +715,8 @@ function splitLine(line, sep, n){
   parts.push(rest);
   return parts.length>1?parts:null;
 }
-/* cols=2: термин | определение; cols=3: термин | произношение | определение
-   (строка только из двух частей в режиме 3 тоже принимается - без произношения) */
+/* cols=2: иероглиф | перевод; cols=3: иероглиф | пиньинь | перевод
+   (строка только из двух частей в режиме 3 тоже принимается - без пиньиня) */
 function parseCards(text, sep, cols){
   const cards=[], bad=[];
   text.split(/\r?\n/).forEach((raw,i)=>{
@@ -745,8 +750,8 @@ window.addEventListener("offline",()=>{ renderHeader(); toast("Нет интер
 const demoNote=()=>store.demo?`<div class="note"><b>Демо-режим.</b> Данные хранятся только в этом браузере. Чтобы включить вход, синхронизацию между iPhone и компьютером и доступ для других людей, подключите Firebase по инструкции.</div>`:"";
 const loading=()=>{ app.innerHTML=`<div class="spin">Загрузка…</div>`; };
 const seg=(obj,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button data-o="${key}" data-v="${v}" class="${String(obj[key])===String(v)?"on":""}">${l}</button>`).join("")}</span>`;
-const GLOBAL_KEYS=new Set(["nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp"]);   // общие настройки хранятся в settings
-const bindSeg=(obj,onChange)=>$$("[data-o]").forEach(b=>b.onclick=()=>{ const k=b.dataset.o, v=b.dataset.v, val=v==="true"?true:v==="false"?false:v;
+const GLOBAL_KEYS=new Set(["front","pron","shuffle","onlyNew","revFront","nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp"]);   // общие настройки хранятся в settings
+const bindSeg=(obj,onChange,root=document)=>$$("[data-o]",root).forEach(b=>b.onclick=()=>{ const k=b.dataset.o, v=b.dataset.v, val=v==="true"?true:v==="false"?false:v;
   const target=GLOBAL_KEYS.has(k)?settings:obj; target[k]=val; if(target===settings) saveSettings(); onChange(k); });
 
 /* ---------- Маршруты ---------- */
@@ -754,23 +759,41 @@ let routeId=0;
 const alive=()=>{ const r=routeId; return ()=>r===routeId; };   // отложенные действия выполняются, только если страница не сменилась
 let leaveGuard=null, curHash=location.hash;   // leaveGuard() -> true, если на странице есть несохранённые изменения
 window.addEventListener("beforeunload",e=>{ if(leaveGuard&&leaveGuard()){ e.preventDefault(); e.returnValue=""; } });
+/* Состояние страницы хранится в её записи истории (history.state): выбранные наборы, прокрутка, откуда пришли.
+   «Назад» (кнопка браузера или ссылка «←») возвращает страницу в том виде, в каком с неё ушли;
+   новый переход (логотип, ссылка вперёд) - это новая запись, страница открывается в начальном виде. */
+const hs=()=>history.state||{};
+function setHs(patch){ try{ history.replaceState({...hs(),...patch},""); }catch{} }   // URL не меняется
+let scrollT=null;
+window.addEventListener("scroll",()=>{ clearTimeout(scrollT); scrollT=setTimeout(()=>setHs({scroll:Math.round(scrollY)}),150); },{passive:true});
+document.addEventListener("click",e=>{
+  const a=e.target.closest&&e.target.closest("a[href^='#']"); if(!a) return;
+  clearTimeout(scrollT); setHs({scroll:Math.round(scrollY)});   // прокрутку запоминаем до перехода
+  // «←» туда, откуда пришли, - это шаг назад по истории, а не новая страница
+  if(a.textContent.trim().startsWith("←")&&hs().from===a.getAttribute("href")&&history.length>1){ e.preventDefault(); history.back(); }
+},true);
 async function route(){
   if(leaveGuard&&location.hash!==curHash&&leaveGuard()&&!confirm("Изменения в наборе не сохранены. Уйти без сохранения?")){
     history.replaceState(null,"",curHash||"#/"); return; }   // остаёмся в редакторе
+  const prevHash=curHash;
   leaveGuard=null; curHash=location.hash;
+  closeSheet(); clearTimeout(scrollT);
+  const st=hs(), savedScroll=st.scroll;
+  if(!st.v) setHs({v:1,from:prevHash!==location.hash?prevHash:(st.from||null)});   // новая запись: помним, откуда пришли
   routeId++;
   if(cleanup){ try{ cleanup(); }catch{} cleanup=null; }
   const p=(location.hash.slice(1)||"/").split("/").filter(Boolean), live=alive();
   window.scrollTo(0,0);
+  const restoreScroll=()=>{ if(live()&&savedScroll>0) requestAnimationFrame(()=>{ if(live()) window.scrollTo(0,savedScroll); }); };
   try{
     if(p[0]==="login") return await viewLogin();
     if(p[0]==="new") return needAuth()&&await viewEditor(null);
     if(p[0]==="edit") return needAuth()&&await viewEditor(p[1]);
-    if(p[0]==="stats") return await viewStats();
-    if(p[0]==="numbers") return viewNumbers(p[1]);
-    if(p[0]==="set"&&p[1]){ if(p[2]) return location.replace(`#/study/${p[1]}/${p[2]}`); return await viewSet(p[1]); }
+    if(p[0]==="stats"){ await viewStats(); return restoreScroll(); }
+    if(p[0]==="numbers"){ viewNumbers(p[1]); return restoreScroll(); }
+    if(p[0]==="set"&&p[1]){ if(p[2]) return location.replace(`#/study/${p[1]}/${p[2]}`); await viewSet(p[1]); return restoreScroll(); }
     if(p[0]==="study"&&p[1]) return await viewStudy(decodeURIComponent(p[1]), p[2]||"cards", p[3]==="star");
-    return await viewHome();
+    await viewHome(true); return restoreScroll();
   }catch(e){
     console.error(e);
     if(!live()) return;
@@ -791,13 +814,16 @@ async function viewStudy(ids, mode, star){
 }
 
 /* ---------- Главная ---------- */
-let homeSel=null;   // null - обычный режим; Set - выбор наборов
-async function viewHome(){
+let homeSel=null, homeGm=null, homeGs=false;   // homeSel: null - обычный режим, Set - выбор наборов; homeGm - режим, homeGs - «только ★»
+const saveHomeState=()=>setHs({selMode:!!homeSel,sel:homeSel?[...homeSel]:[],gm:homeGm,gs:homeGs});
+async function viewHome(fromRoute){
+  if(fromRoute){ const st=hs(); homeSel=st.selMode?new Set(st.sel||[]):null; homeGm=st.gm||null; homeGs=!!st.gs; }   // при «назад» - как было
+  const keepY=fromRoute?0:scrollY;   // перерисовка при выборе наборов не прыгает наверх
   const localSt=localProg.list();
   if(!user){
     app.innerHTML=`<div class="panel center" style="padding:32px 20px">
       <h1>Учите с карточками и тестами</h1>
-      <p class="muted">Создавайте наборы, вставляя список «термин - определение», учите на телефоне и компьютере, делитесь ссылкой.</p>
+      <p class="muted">Создавайте наборы, вставляя список «иероглиф - пиньинь - перевод», учите на телефоне и компьютере, делитесь ссылкой.</p>
       <div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="#/login">Войти или зарегистрироваться</a></div>
     </div>${numbersTile()}${localSt.length?`<h2>Открытые по ссылке</h2><div class="grid">${localSt.map(studyCard).join("")}</div>`:""}`;
     bindRemove(); return;
@@ -844,20 +870,25 @@ async function viewHome(){
     ${mine.length+other.length+shared.length?`<input type="search" id="q" placeholder="Поиск по всем карточкам: иероглиф, пиньинь или перевод" style="margin-bottom:6px"><div id="sr"></div>`:""}
     <div id="sets">${shared.length?`<h2>Общие наборы</h2>${groupHtml(shared,"s")}<h2 style="margin-top:30px">Мои наборы</h2>`:""}
       ${mine.length?groupHtml(mine,"m")
-      :`<div class="panel muted">${shared.length?"Здесь появятся ваши собственные наборы. Общие наборы выше можно учить и без них.":"Пока нет наборов. Нажмите «Новый набор» и вставьте список терминов."}</div>`}
+      :`<div class="panel muted">${shared.length?"Здесь появятся ваши собственные наборы. Общие наборы выше можно учить и без них.":"Пока нет наборов. Нажмите «Новый набор» и вставьте список слов."}</div>`}
     ${other.length?`<h2>Открытые по ссылке</h2><div class="grid">${other.map(studyCard).join("")}</div>`:""}</div>
     ${mine.length?`<div class="row" style="margin-top:30px"><span class="muted small">Резервная копия всех наборов и прогресса:</span><button class="btn small" id="bk">Скачать</button><button class="btn small" id="rsb">Восстановить из файла</button><input type="file" id="rsf" accept=".json,application/json" hidden></div>`:""}
-    ${sel?`<div class="selbar"><span class="small muted">Выбрано: ${sel.size}</span><button class="btn small" id="selall">${allIds.every(id=>sel.has(id))?"Снять все":"Выбрать все"}</button><select id="gm" style="width:auto;padding:8px 10px">${ALL_MODES.map(([m,l])=>`<option value="${m}">${l}</option>`).join("")}</select>
-      <label class="small" style="display:inline-flex;gap:6px;align-items:center;margin:0;font-weight:400"><input type="checkbox" id="gs"> только ★</label>
+    ${sel?`<div class="selbar"><span class="small muted">Выбрано: ${sel.size}</span><button class="btn small" id="selall">${allIds.every(id=>sel.has(id))?"Снять все":"Выбрать все"}</button><select id="gm" style="width:auto;padding:8px 10px">${ALL_MODES.map(([m,l])=>`<option value="${m}" ${m===homeGm?"selected":""}>${l}</option>`).join("")}</select>
+      <label class="small" style="display:inline-flex;gap:6px;align-items:center;margin:0;font-weight:400"><input type="checkbox" id="gs" ${homeGs?"checked":""}> только ★</label>
       <button class="btn small primary" id="gogo" ${sel.size?"":"disabled"}>Начать</button></div>`:""}`;
   bindRemove();
-  const sm=$("#selmode"); if(sm) sm.onclick=()=>{ homeSel=homeSel?null:new Set(); viewHome(); };
+  const sm=$("#selmode"); if(sm) sm.onclick=()=>{ homeSel=homeSel?null:new Set(); saveHomeState(); viewHome(); };
   if(sel){
-    $$(".setcard").forEach(a=>a.onclick=e=>{ e.preventDefault(); const id=a.dataset.id; sel.has(id)?sel.delete(id):sel.add(id); viewHome(); });
-    const sa=$("#selall"); if(sa) sa.onclick=()=>{ if(allIds.every(id=>sel.has(id))) sel.clear(); else allIds.forEach(id=>sel.add(id)); viewHome(); };
-    $$("[data-selfolder]").forEach(a=>a.onclick=e=>{ e.preventDefault(); (groupsAll[a.dataset.selfolder]||[]).forEach(s=>sel.add(s.id)); viewHome(); });
-    const gg=$("#gogo"); if(gg) gg.onclick=()=>{ const ids=[...sel].join(","); homeSel=null; location.hash=`#/study/${ids}/${$("#gm").value}${$("#gs").checked?"/star":""}`; };
+    $$(".setcard").forEach(a=>a.onclick=e=>{ e.preventDefault(); const id=a.dataset.id; sel.has(id)?sel.delete(id):sel.add(id); saveHomeState(); viewHome(); });
+    const sa=$("#selall"); if(sa) sa.onclick=()=>{ if(allIds.every(id=>sel.has(id))) sel.clear(); else allIds.forEach(id=>sel.add(id)); saveHomeState(); viewHome(); };
+    $$("[data-selfolder]").forEach(a=>a.onclick=e=>{ e.preventDefault(); (groupsAll[a.dataset.selfolder]||[]).forEach(s=>sel.add(s.id)); saveHomeState(); viewHome(); });
+    const gm=$("#gm"), gs=$("#gs");
+    if(gm){ if(!homeGm) homeGm=gm.value; gm.onchange=()=>{ homeGm=gm.value; saveHomeState(); }; }
+    if(gs) gs.onchange=()=>{ homeGs=gs.checked; saveHomeState(); };
+    const gg=$("#gogo"); if(gg) gg.onclick=()=>{ const ids=[...sel].join(","); homeGm=gm.value; homeGs=gs.checked; saveHomeState(); setHs({scroll:Math.round(scrollY)});
+      location.hash=`#/study/${ids}/${homeGm}${homeGs?"/star":""}`; };
   }
+  if(keepY) window.scrollTo(0,keepY);
   const q=$("#q"); if(q){ let tm; q.oninput=()=>{ clearTimeout(tm); tm=setTimeout(()=>search(q.value,[...mine,...shared],other),150); }; }
   const bk=$("#bk"); if(bk) bk.onclick=()=>backupAll().catch(e=>toast("Ошибка: "+e.message));
   const rsb=$("#rsb"); if(rsb){ rsb.onclick=()=>$("#rsf").click(); $("#rsf").onchange=e=>{ const f=e.target.files[0]; if(f) restoreBackup(f).catch(x=>toast("Ошибка: "+x.message)); }; }
@@ -927,12 +958,12 @@ async function viewEditor(id){
     <div class="row" style="align-items:flex-start">
       <div style="flex:1;min-width:200px"><label for="fo">Папка <span class="muted small">(необязательно)</span></label>
         <input type="text" id="fo" maxlength="80" list="fl" value="${esc(s.folder)}" placeholder="Например: Китайский"><datalist id="fl">${folders.map(f=>`<option value="${esc(f)}">`).join("")}</datalist></div>
-      <div style="flex:1;min-width:200px"><label for="lg">Язык озвучки терминов</label>
+      <div style="flex:1;min-width:200px"><label for="lg">Язык озвучки</label>
         <select id="lg">${LANGS.map(([v,l])=>`<option value="${v}" ${s.lang===v?"selected":""}>${l}</option>`).join("")}</select></div>
     </div>
     <label for="tx">Карточки - по одной на строку</label>
     <div class="row" style="margin:0 0 8px"><span class="small muted">Формат строки:</span>
-      <span class="seg" id="cols"><button data-c="2">термин - определение</button><button data-c="3">термин - произношение - определение</button></span></div>
+      <span class="seg" id="cols"><button data-c="2">иероглиф - перевод</button><button data-c="3">иероглиф - пиньинь - перевод</button></span></div>
     <p class="muted small" style="margin:0 0 8px" id="fh"></p>
     <p class="muted small" style="margin:0 0 8px">Заметку или пример можно добавить в конце строки через <code> // </code>: <code>人=rén — человек // 我是中国人 - я китаец</code></p>
     <div class="row" style="margin:0 0 8px"><button class="btn small" type="button" id="impb">Загрузить из файла (Excel, CSV, TXT)</button><input type="file" id="impf" accept=".xlsx,.csv,.tsv,.txt" hidden><span class="muted small" id="impi"></span></div>
@@ -948,14 +979,14 @@ async function viewEditor(id){
   if(useTab) $("#sp").value="tab";
   let cols=cols0;
   const setCols=c=>{ cols=c; $$("#cols button").forEach(b=>b.classList.toggle("on",+b.dataset.c===c));
-    $("#fh").innerHTML=c===3?"Например: <code>丁=dīng — гвоздь</code> или <code>apple - [ˈæpəl] - яблоко</code>. Тоны можно писать цифрами: <code>ding1</code>. Произношение необязательно. Из Excel - три столбца.":"Например: <code>apple - яблоко</code>. Подходит и список из Excel или экспорт из Quizlet (через табуляцию).";
-    $("#tx").placeholder=c===3?"丁=dīng — гвоздь\n土=tǔ — земля\n工=gōng — работа":"apple - яблоко\ndog - собака\nhouse - дом"; };
+    $("#fh").innerHTML=c===3?"Например: <code>丁=dīng — гвоздь</code> или <code>中国 - zhōngguó - Китай</code>. Тоны можно писать цифрами: <code>ding1</code>. Пиньинь необязательно. Из Excel - три столбца.":"Например: <code>人 - человек</code>. Подходит и список из Excel или экспорт из Quizlet (через табуляцию).";
+    $("#tx").placeholder=c===3?"丁=dīng — гвоздь\n土=tǔ — земля\n工=gōng — работа":"人 - человек\n大 - большой\n中国 - Китай"; };
   $$("#cols button").forEach(b=>b.onclick=()=>{ setCols(+b.dataset.c); upd(); });
   setCols(cols);
   const upd=()=>{
     const {cards,bad}=parseCards($("#tx").value,$("#sp").value,cols);
     $("#ph").textContent="Предпросмотр: "+plural(cards.length,"карточка","карточки","карточек");
-    $("#pv").innerHTML=(bad.length?`<div class="err">Не распознаны строки: ${bad.slice(0,15).join(", ")}${bad.length>15?"…":""}. Проверьте разделитель между термином и определением.</div>`:"")+
+    $("#pv").innerHTML=(bad.length?`<div class="err">Не распознаны строки: ${bad.slice(0,15).join(", ")}${bad.length>15?"…":""}. Проверьте разделитель между иероглифом и переводом.</div>`:"")+
       (cards.length?`<div class="panel" style="padding:4px 8px"><table>${cards.slice(0,300).map((c,i)=>`<tr><td class="n">${i+1}</td><td>${esc(c.t)}</td>${cols===3?`<td class="muted">${toneHtml(c.p||"")}</td>`:""}<td>${esc(c.d)}${noteHtml(c)}</td></tr>`).join("")}</table>${cards.length>300?`<p class="muted small center">…и ещё ${cards.length-300}</p>`:""}</div>`:"");
     return {cards,bad};
   };
@@ -1043,16 +1074,16 @@ async function viewSet(id){
   const editRow=(tr,c)=>{
     const isNew=!c;
     tr.innerHTML=`<td colspan="3"><div class="cedit">
-      <input type="text" class="e-t" placeholder="Термин / иероглиф" value="${esc(c?.t||"")}">
-      <input type="text" class="e-p" placeholder="Произношение (необязательно), например ding1 или dīng" value="${esc(c?.p||"")}">
-      <input type="text" class="e-d" placeholder="Определение / перевод" value="${esc(c?.d||"")}">
+      <input type="text" class="e-t" placeholder="Иероглиф" value="${esc(c?.t||"")}">
+      <input type="text" class="e-p" placeholder="Пиньинь (необязательно), например ding1 или dīng" value="${esc(c?.p||"")}">
+      <input type="text" class="e-d" placeholder="Перевод" value="${esc(c?.d||"")}">
       <textarea class="e-n" placeholder="Заметка или пример (необязательно)">${esc(c?.n||"")}</textarea>
       <div class="row"><button class="btn small primary e-save">Сохранить</button><button class="btn small e-cancel">Отмена</button>${isNew?"":`<button class="btn small ghost danger e-del">Удалить карточку</button>`}</div></div></td>`;
     tr.querySelector(".e-t").focus();
     tr.querySelector(".e-cancel").onclick=()=>viewSet(id);
     tr.querySelector(".e-save").onclick=async()=>{
       const t=tr.querySelector(".e-t").value.trim(), pr=tr.querySelector(".e-p").value.trim(), d=tr.querySelector(".e-d").value.trim(), n=tr.querySelector(".e-n").value.trim();
-      if(!t||!d) return toast("Нужны термин и определение");
+      if(!t||!d) return toast("Нужны иероглиф и перевод");
       const cur=(setCache.get(id)||s).cards;
       const nc={id:c?.id||hash(t+"\u0001"+d+Date.now()),t,d,...(pr?{p:pr}:{}),...(n?{n}:{})};
       await saveCards(isNew?[...cur,nc]:cur.map(x=>x.id===c.id?nc:x)); toast("Сохранено"); viewSet(id);
@@ -1081,9 +1112,9 @@ async function viewSet(id){
 /* ---------- Режим «Карточки» ---------- */
 function viewCards(deck){
   const opt=settings, withPron=hasPron(deck.cards);
-  let order=[], i=0, flipped=false, round={k:0,u:0}, unknown=[];
+  let order=[], i=0, flipped=false, round={k:0,u:0}, unknown=[], base=deck.cards;
   const start=(list)=>{
-    let cards=list||deck.cards;
+    let cards=list||deck.cards; base=cards;
     if(!list&&opt.onlyNew){ const f=cards.filter(c=>!deck.isKnown(c)); if(f.length) cards=f; else toast("Все карточки уже выучены - показываю все"); }
     order=opt.shuffle?shuffle(cards):cards.slice(); i=0; flipped=false; round={k:0,u:0}; unknown=[]; render(true);
   };
@@ -1092,20 +1123,15 @@ function viewCards(deck){
     const c=order[i], term=`<div><div${termCls(c.t)}>${esc(c.t)}</div>`, def=`<div>${esc(c.d)}</div>`, extra=noteHtml(c)+decompHtml(c,deck);
     if(opt.decomp&&!HANZI&&hasCJK([c])) { const lv=alive(); loadHanzi().then(()=>{ if(lv()&&order[i]===c) render(); }); }
     const F=opt.front==="t"
-      ? [term+(opt.pron==="front"?pronHtml(c):"")+`</div>`, (opt.pron==="back"&&c.p?`<div class="pron" style="margin:0 0 12px">${toneHtml(c.p)}</div>`:"")+def+extra, "Термин", c.p&&opt.pron==="back"?"Произношение и определение":"Определение", spkBtn(c), spkBtn(c)]
-      : [def, term+pronHtml(c)+extra+`</div>`, "Определение", "Термин", spkBtn(c), spkBtn(c)];
-    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${deck.noStar?"":starHtml(deck.isStar(c))}<span class="muted small">${i+1} / ${order.length}</span></span></div>
+      ? [term+(opt.pron==="front"?pronHtml(c):"")+`</div>`, (opt.pron==="back"&&c.p?`<div class="pron" style="margin:0 0 12px">${toneHtml(c.p)}</div>`:"")+def+extra, "Иероглиф", c.p&&opt.pron==="back"?"Пиньинь и перевод":"Перевод", spkBtn(c), spkBtn(c)]
+      : [def, term+pronHtml(c)+extra+`</div>`, "Перевод", "Иероглиф", spkBtn(c), spkBtn(c)];
+    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${deck.noStar?"":starHtml(deck.isStar(c))}<span class="muted small">${i+1} / ${order.length}</span>${gearBtn()}</span></div>
       <div class="flip noanim ${flipped?"flipped":""}" id="card"><div class="inner">
         <div class="face front"><span class="hint">${F[2]}${deck.isKnown(c)?" · знаю":""}</span>${F[4]}<div>${F[0]}</div></div>
         <div class="face back"><span class="hint">${F[3]}</span>${F[5]}<div>${F[1]}</div></div></div></div>
       <p class="center muted small" style="margin:8px 0 0">Нажмите на карточку, чтобы перевернуть${matchMedia("(hover:none)").matches?" · смахните влево - следующая, вправо - предыдущая":" · пробел, ← → - листать, 1 - не знаю, 2 - знаю, S - озвучить"}</p>
       <div class="study-btns"><button class="btn nav" id="pv" title="Предыдущая">←</button><button class="btn dont" id="no">Не знаю</button><button class="btn know" id="yes">Знаю</button><button class="btn nav" id="nx" title="Следующая">→</button></div>
-      <div class="opts-row"><span><span class="small muted">Сначала:</span>${seg(opt,"front",[["t","Термин"],["d","Определение"]])}</span>
-      ${withPron&&opt.front==="t"?`<span><span class="small muted">Произношение:</span>${seg(opt,"pron",[["front","Сразу"],["back","После переворота"]])}</span>`:""}
-      ${seg(opt,"shuffle",[[false,"По порядку"],[true,"Перемешать"]])}${seg(opt,"onlyNew",[[false,"Все"],[true,"Только невыученные"]])}
-      ${canSpeak?`<span><span class="small muted">Озвучка:</span>${seg(opt,"autoSpeak",[[false,"По кнопке"],[true,"Сама"]])}</span>`:""}
-      ${withPron?`<span><span class="small muted">Тоны:</span>${seg(opt,"tones",[[true,"Цветом"],[false,"Без цвета"]])}</span>`:""}
-      ${hasCJK(deck.cards)?`<span><span class="small muted">Разбор:</span>${seg(opt,"decomp",[[false,"Выкл"],[true,"Вкл"]])}</span>`:""}</div>`;
+`;
     requestAnimationFrame(()=>$("#card")?.classList.remove("noanim"));
     if(enter) $("#card").classList.add("enter");
     if(say&&opt.front==="t") autoSay(c);
@@ -1127,7 +1153,25 @@ function viewCards(deck){
     $("#no").onclick=()=>mark(false); $("#yes").onclick=()=>mark(true);
     $("#pv").onclick=()=>go(-1);
     $("#nx").onclick=()=>go(1);
-    bindSeg(opt,k=>{ saveSettings(); if(["front","pron","autoSpeak","tones","decomp"].includes(k)) render(); else start(); });
+    $("#gear").onclick=()=>openSheet(cardsSettings);
+  }
+  // настройки (шестерёнка): вид карточки меняется сразу, порядок и «только невыученные» - для оставшихся карточек, счёт круга сохраняется
+  function cardsSettings(root,redraw){
+    root.innerHTML=`<label>Сначала показывать</label>${seg(opt,"front",[["t","Иероглиф"],["d","Перевод"]])}
+      ${withPron&&opt.front==="t"?`<label>Пиньинь</label>${seg(opt,"pron",[["front","Сразу"],["back","После переворота"]])}`:""}
+      <label>Порядок</label>${seg(opt,"shuffle",[[false,"По порядку"],[true,"Перемешать"]])}
+      <label>Какие карточки</label>${seg(opt,"onlyNew",[[false,"Все"],[true,"Только невыученные"]])}
+      ${canSpeak?`<label>Озвучка</label>${seg(opt,"autoSpeak",[[false,"По кнопке"],[true,"Сама"]])}`:""}
+      ${withPron?SB.toneColors():""}
+      ${hasCJK(deck.cards)?`<label>Разбор иероглифов</label>${seg(opt,"decomp",[[false,"Выкл"],[true,"Вкл"]])}`:""}`;
+    bindSeg(opt,k=>{ saveSettings(); if(k==="shuffle"||k==="onlyNew") reorderRest(); else if(i<order.length) render(); redraw(); },root);
+  }
+  function reorderRest(){
+    if(i>=order.length) return;
+    const head=order.slice(0,i+1), seen=new Set(head);
+    let rest=base.filter(c=>!seen.has(c));
+    if(opt.onlyNew) rest=rest.filter(c=>!deck.isKnown(c));
+    order=[...head,...(opt.shuffle?shuffle(rest):rest)]; render();
   }
   // листание по кругу: dir=1 - следующая (карточка улетает влево), -1 - предыдущая (вправо)
   let busy=false;
@@ -1161,7 +1205,7 @@ function viewCards(deck){
     $("#re").onclick=()=>start();
   }
   const key=e=>{
-    if(e.target.matches("input,textarea,select")||i>=order.length) return;
+    if(sheetOpen()||e.target.matches("input,textarea,select")||i>=order.length) return;
     if(e.code==="Space"||e.key==="ArrowUp"||e.key==="ArrowDown"){ e.preventDefault(); flip(); }
     else if(e.key==="ArrowRight") go(1);
     else if(e.key==="ArrowLeft") go(-1);
@@ -1209,6 +1253,34 @@ function sfx(ok){
 }
 const nOpts=()=>Math.max(2,+settings.nOpts||6);   // сколько вариантов показывать в вопросах с выбором
 const optsSeg=()=>`<label>Вариантов ответа</label>${seg(settings,"nOpts",[["4","4"],["6","6"],["8","8"]])}`;
+/* Блоки настроек - общие для экранов «Начать», бесконечного режима и панели-шестерёнки во время занятия */
+const SB={
+  showPron:deck=>hasPron(deck.cards)?`<label>Пиньинь под иероглифом</label>${seg(settings,"showPron",[[true,"Показывать"],[false,"Скрыть"]])}`:"",
+  sayAsk:(note=true)=>canSpeak?`<label>Озвучка в вопросе</label>${seg(settings,"sayAsk",[[true,"Вкл"],[false,"Выкл"]])}${note?`<p class="muted small" style="margin:6px 0 0">Если выключить, слово прозвучит только после ответа - чтобы звук не подсказывал.</p>`:""}`:"",
+  tonesReq:o=>`<label>Тоны во «Вводе» пиньиня</label>${seg(o,"tonesReq",[[true,"Проверять"],[false,"Не проверять"]])}
+      <p class="muted small" style="margin:8px 0 0">Пиньинь можно вводить с цифрами тонов: <code>ding1</code>, <code>zhong1guo2</code>, <code>lv4</code> - это то же, что <code>dīng</code>, <code>zhōngguó</code>, <code>lǜ</code>. Пробелы не важны.</p>`,
+  toneSound:()=>canSpeak?`<label>Тоны: подсказка звуком</label>${seg(settings,"toneSound",[[false,"Без звука"],[true,"Озвучивать слово"]])}<p class="muted small" style="margin:6px 0 0">Со звуком тренируется слух, без звука - память.</p>`:"",
+  toneColors:()=>`<label>Цвета тонов</label>${seg(settings,"tones",[[true,"Цветом"],[false,"Без цвета"]])}`
+};
+const GEAR_SVG=`<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5L19.4 13zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" transform="translate(-1 0)"/></svg>`;
+const gearBtn=()=>`<button class="iconb gearb" id="gear" title="Настройки" aria-label="Настройки">${GEAR_SVG}</button>`;
+// render(root, redraw) рисует настройки и навешивает обработчики; изменения действуют со следующего вопроса
+function openSheet(render, onClose){
+  closeSheet();
+  const w=document.createElement("div"); w.id="sheet";
+  w.innerHTML=`<div class="sheet-bg"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Настройки">
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b style="font-size:18px">Настройки</b><button class="btn small primary" id="shok">Готово</button></div>
+    <p class="muted small" style="margin:6px 0 0">Изменения действуют со следующего вопроса, счёт сохраняется.</p><div id="shbody"></div></div>`;
+  document.body.appendChild(w); document.documentElement.classList.add("sheet-open");
+  const body=w.querySelector("#shbody"), redraw=()=>render(body,redraw);
+  redraw();
+  const close=()=>{ closeSheet(); onClose&&onClose(); };
+  w.querySelector("#shok").onclick=close; w.querySelector(".sheet-bg").onclick=close;
+  closeSheet.cur=close;
+}
+function closeSheet(){ const w=$("#sheet"); if(w) w.remove(); document.documentElement.classList.remove("sheet-open"); closeSheet.cur=null; }
+document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&closeSheet.cur){ e.preventDefault(); e.stopImmediatePropagation(); closeSheet.cur(); } },true);
+const sheetOpen=()=>!!$("#sheet");
 const soundSeg=()=>`<label>Звуки ответа</label>${seg(settings,"sound",[[true,"Вкл"],[false,"Выкл"]])}`;
 const nSeg=(opt,N,vals=["10","20"])=>seg(opt,"n",[...vals.filter(v=>+v<N).map(v=>[v,v]),["all","Все ("+N+")"]]);
 const backLabel=deck=>deck.backLabel||(deck.back==="#/"?"На главную":"К набору");
@@ -1247,14 +1319,15 @@ function toneOptions(p){
 
 /* ---------- Типы вопросов ---------- */
 const QT={
-  td:{name:"Тест: термин → определение",need:()=>true,kind:"choice"},
-  dt:{name:"Тест: определение → термин",need:()=>true,kind:"choice"},
-  tp:{name:"Тест: термин → произношение",need:c=>!!c.p,kind:"choice"},
+  td:{name:"Тест: иероглиф → перевод",need:()=>true,kind:"choice"},
+  dt:{name:"Тест: перевод → иероглиф",need:()=>true,kind:"choice"},
+  tp:{name:"Тест: иероглиф → пиньинь",need:c=>!!c.p,kind:"choice"},
+  pt:{name:"Тест: пиньинь → иероглиф",need:c=>!!c.p,kind:"choice"},
   lt:{name:"Аудирование: что прозвучало",need:()=>canSpeak,kind:"choice"},
   ld:{name:"Аудирование: перевод на слух",need:()=>canSpeak,kind:"choice"},
   tone:{name:"Тоны: выбор тонов",need:toneable,kind:"choice"},
-  wtp:{name:"Ввод: произношение",need:c=>!!c.p},
-  wdt:{name:"Ввод: термин",need:()=>true},
+  wtp:{name:"Ввод: пиньинь",need:c=>!!c.p},
+  wdt:{name:"Ввод: иероглиф",need:()=>true},
   wtd:{name:"Ввод: перевод",need:()=>true},
   // раздел «Числа» (карточки чисел генерируются, см. NUM_CARDS)
   nb:{num:true,name:"Числа: сборка из иероглифов",need:c=>c.num!=null,kind:"build"},
@@ -1264,8 +1337,10 @@ const QT={
   ncz:{num:true,name:"Числа: число → по-китайски",need:c=>c.num!=null,kind:"choice"},
   nzc:{num:true,name:"Числа: по-китайски → число",need:c=>c.num!=null,kind:"choice"}
 };
-const Q_FIELD={td:"d",dt:"t",tp:"p",lt:"t",ld:"d"};
+const Q_FIELD={td:"d",dt:"t",tp:"p",lt:"t",ld:"d",pt:"p"};
 const enoughOpts=(deck,t)=>!Q_FIELD[t]||new Set(deck.cards.map(c=>c[Q_FIELD[t]]).filter(Boolean)).size>=2;
+// неправильные варианты «пиньинь → иероглиф»: без омофонов (тот же пиньинь - иначе правильных ответов два)
+const ptPool=(c,deck)=>[...new Set(deck.cards.filter(x=>x.t!==c.t&&pinyinKey(x.p||"",true)!==pinyinKey(c.p,true)).map(x=>x.t))];
 const fieldHtml=(f,v)=>f==="p"?toneHtml(v):f==="t"?`<span class="${[...v].length<=3?"big-opt":""}">${esc(v)}</span>`:esc(v);
 function makeQ(type,c,deck,o={}){
   if(QT[type]&&QT[type].num) return makeNumQ(type,c);
@@ -1273,22 +1348,26 @@ function makeQ(type,c,deck,o={}){
   const term=withP=>`<div${termCls(c.t)}>${esc(c.t)}</div>${withP?pronHtml(c):""}`;
   if(type==="tone"){
     const to=toneOptions(c.p);
-    return {type,kind:"choice",card:c,head:"Термин",prompt:"Выберите правильные тоны",askHtml:term(false)+`<div class="muted small" style="margin-top:8px">${esc(c.d)}</div>`,
+    return {type,kind:"choice",card:c,head:"Иероглиф",prompt:"Выберите правильные тоны",askHtml:term(false)+`<div class="muted small" style="margin-top:8px">${esc(c.d)}</div>`,
       ans:to.correct,options:to.options,optHtml:v=>`<span style="font-size:22px">${toneHtml(v)}</span>`,say:ex?"none":settings.toneSound?"ask":"after",ansHtml:toneHtml(to.correct)};
+  }
+  if(type==="pt"){   // пиньинь → иероглиф: под вариантами пиньинь не показываем и до ответа не озвучиваем
+    return {type,kind:"choice",card:c,head:"Пиньинь",prompt:"Выберите иероглиф",askHtml:`<div class="pybig">${toneHtml(c.p)}</div>`,
+      ans:c.t,options:shuffle([c.t,...shuffle(ptPool(c,deck)).slice(0,nOpts()-1)]),optHtml:v=>fieldHtml("t",v),say:ex?"none":"after",ansHtml:fieldHtml("t",c.t)};
   }
   if(["td","dt","tp","lt","ld"].includes(type)){
     const field={td:"d",dt:"t",tp:"p",lt:"t",ld:"d"}[type], listen=type==="lt"||type==="ld";
     const ans=c[field], pool=[...new Set(deck.cards.map(x=>x[field]).filter(Boolean))].filter(x=>x!==ans);
     const optHtml=v=>{ if(type==="dt"&&showPron){ const pc=deck.cards.find(x=>x.t===v&&x.p); return fieldHtml("t",v)+(pc?` <span class="muted small">${toneHtml(pc.p)}</span>`:""); } return fieldHtml(field,v); };
     const say=listen?"listen":type==="dt"?(ex?"none":"after"):type==="tp"?(ex?"none":sayAsk?"ask":"after"):(sayAsk?"ask":"after");
-    return {type,kind:"choice",card:c,head:listen?"Прослушайте":type==="dt"?"Определение":"Термин",
-      prompt:listen?(type==="lt"?"Что прозвучало?":"Что означает услышанное слово?"):"Выберите "+{td:"определение",dt:"термин",tp:"произношение"}[type],
+    return {type,kind:"choice",card:c,head:listen?"Прослушайте":type==="dt"?"Перевод":"Иероглиф",
+      prompt:listen?(type==="lt"?"Что прозвучало?":"Что означает услышанное слово?"):"Выберите "+{td:"перевод",dt:"иероглиф",tp:"пиньинь"}[type],
       askHtml:listen?"":type==="dt"?esc(c.d):term(type==="td"&&showPron),ans,options:shuffle([ans,...shuffle(pool).slice(0,nOpts()-1)]),optHtml,say,ansHtml:fieldHtml(field,ans)};
   }
   const dir={wtp:"tp",wdt:"dt",wtd:"td"}[type], ans=dir==="tp"?c.p:dir==="dt"?c.t:c.d;
-  return {type,kind:"write",card:c,dir,head:dir==="dt"?"Определение":"Термин",prompt:{tp:"Напишите произношение",dt:"Напишите термин",td:"Напишите перевод"}[dir],
+  return {type,kind:"write",card:c,dir,head:dir==="dt"?"Перевод":"Иероглиф",prompt:{tp:"Напишите пиньинь",dt:"Напишите иероглиф",td:"Напишите перевод"}[dir],
     askHtml:dir==="dt"?esc(c.d):term(dir==="td"&&showPron),ans,ansHtml:dir==="tp"?toneHtml(ans):esc(ans),
-    placeholder:{tp:isPinyin(ans||"")?"например ding1 или dīng":"произношение",dt:"термин",td:"перевод"}[dir],
+    placeholder:{tp:isPinyin(ans||"")?"например ding1 или dīng":"пиньинь",dt:"иероглиф",td:"перевод"}[dir],
     say:dir==="td"?(sayAsk?"ask":"after"):(ex?"none":"after")};
 }
 function checkWrite(q,given,tonesReq){
@@ -1315,9 +1394,9 @@ function runQuiz(deck,cfg){
     q=cfg.next(i,log); if(!q) return finish();
     answered=false; selK=null;
     const listen=q.say==="listen", hoverless=matchMedia("(hover:none)").matches;
-    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${cfg.exam||deck.noStar?"":starHtml(deck.isStar(q.card))}<span class="muted small">${cfg.total?`${i+1} / ${cfg.total}`:`№ ${i+1} · верно ${right}`}</span>${cfg.endless?`<button class="btn small" id="stop">Стоп</button>`:""}</span></div>
+    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${cfg.exam||deck.noStar?"":starHtml(deck.isStar(q.card))}<span class="muted small">${cfg.total?`${i+1} / ${cfg.total}`:`№ ${i+1} · верно ${right}`}</span>${cfg.settings?gearBtn():""}${cfg.endless?`<button class="btn small" id="stop">Стоп</button>`:""}</span></div>
       ${cfg.total?`<div class="progress"><i class="b" style="width:${i/cfg.total*100}%"></i></div>`:""}
-      ${cfg.showType?`<div class="muted small" style="margin:4px 0 6px">${QT[q.type].name}</div>`:""}
+      ${(typeof cfg.showType==="function"?cfg.showType():cfg.showType)?`<div class="muted small" style="margin:4px 0 6px">${QT[q.type].name}</div>`:""}
       <div class="panel question" id="qp">${q.say==="ask"?spkBtn({...q.card,lang:q.card.lang==="off"?"auto":q.card.lang}):""}<div class="muted small" style="margin-bottom:8px">${q.head}</div>
         ${listen?`<button class="bigplay spk" data-say="${esc(q.card.t)}" data-lang="${esc(sayLang(q.card))}" aria-label="Прослушать">${PLAY_SVG}</button><div class="muted small">нажмите, чтобы прослушать ещё раз${hoverless?"":" (пробел)"}</div>`:q.askHtml}</div>
       <p class="muted small" style="margin:14px 0 0">${q.prompt}${q.kind==="choice"&&!hoverless?` · клавиши 1-${Math.min(9,q.options.length)}`:""}</p>
@@ -1328,6 +1407,7 @@ function runQuiz(deck,cfg){
     try{ document.activeElement&&document.activeElement.blur(); }catch{}
     if(!cfg.exam) wireStar($(".study-top .starb"),deck,q.card);
     const st=$("#stop"); if(st) st.onclick=finish;
+    const gr=$("#gear"); if(gr) gr.onclick=()=>openSheet(cfg.settings,()=>{ const inp=$("#ans"); if(inp&&!answered) try{ inp.focus({preventScroll:true}); }catch{} });
     if(q.kind==="choice") $$(".opt").forEach(b=>b.onclick=()=>choose(+b.dataset.k));
     else if(q.kind==="build"){ built=[]; drawBuilt();
       $$("[data-nk]").forEach(b=>b.onclick=()=>pressKey(b.dataset.nk));
@@ -1358,7 +1438,7 @@ function runQuiz(deck,cfg){
   function submit(given){
     if(answered) return; answered=true;
     let ok, note="";
-    if(q.kind==="choice"||q.kind==="build") ok=given===q.ans; else ({ok,note}=checkWrite(q,given,cfg.tonesReq!==false));
+    if(q.kind==="choice"||q.kind==="build") ok=given===q.ans; else ({ok,note}=checkWrite(q,given,(typeof cfg.tonesReq==="function"?cfg.tonesReq():cfg.tonesReq)!==false));
     recordAnswer(ok);
     const entry={q,ok,given}; log.push(entry);
     const givenHtml=given?(q.type==="tone"||q.dir==="tp"?toneHtml(given):q.kind==="choice"?q.optHtml(given):q.kind==="build"?`${esc(given)} <span class="small">${toneHtml(joinPy([...given].map(ch=>NUM_PY[ch]||"")))}</span>`:esc(given)):"-";
@@ -1381,7 +1461,7 @@ function runQuiz(deck,cfg){
   function finish(){ if(done) return; done=true; if(quizKey){ document.removeEventListener("keydown",quizKey); quizKey=null; } cfg.onFinish({right,total:log.length,wrong,log}); }
   if(quizKey) document.removeEventListener("keydown",quizKey);
   quizKey=e=>{
-    if(!q||done||e.target.matches("textarea,select")) return;
+    if(!q||done||sheetOpen()||e.target.matches("textarea,select")) return;
     if(e.target.matches("input")&&!(answered&&e.key==="Enter")) return;
     if(e.code==="Space"&&q.say==="listen"&&!answered){ e.preventDefault(); speak(q.card.t,sayLang(q.card),true); return; }
     if(q.kind==="choice"&&!answered&&/^[1-9]$/.test(e.key)&&+e.key<=q.options.length){ choose(+e.key-1); return; }
@@ -1399,7 +1479,7 @@ function runQuiz(deck,cfg){
 }
 /* Фиксированный список вопросов (тренажёры и экзамен) */
 function runList(deck,makers,act,o={}){
-  runQuiz(deck,{total:makers.length,exam:o.exam,tonesReq:o.tonesReq,showType:o.showType,next:i=>i<makers.length?makers[i]():null,
+  runQuiz(deck,{total:makers.length,exam:o.exam,tonesReq:o.tonesReq,showType:o.showType,settings:o.settings,next:i=>i<makers.length?makers[i]():null,
     onFinish:o.onFinish||(res=>renderResult(deck,res,{...act,redo:res.wrong.length?()=>runList(deck,res.wrong.map(w=>()=>makeQ(w.type,w.card,deck)),act,o):null}))});
 }
 function renderResult(deck,res,act){
@@ -1428,10 +1508,12 @@ function trainer(deck,{title,key,defaults,form,types,intro,tonesReq}){
     $("#go").onclick=start;
   };
   const pool=()=>deck.cards.filter(c=>types(opt).some(t=>QT[t].need(c)));
+  const pickType=c=>{ const ts=types(opt), ok=ts.filter(t=>QT[t].need(c)); return (ok.length?ok:ts)[Math.floor(Math.random()*(ok.length||ts.length))]; };
+  const settingsPanel=(root,redraw)=>{ root.innerHTML=form(opt)+soundSeg(); bindSeg(opt,()=>{ LS.set(key,opt); redraw(); },root); };
   const start=()=>{
-    const ts=types(opt), src=pool(), cards=shuffle(src).slice(0,opt.n==="all"?src.length:+opt.n);
-    runList(deck,cards.map(c=>{ const ok=ts.filter(t=>QT[t].need(c)); const t=ok[Math.floor(Math.random()*ok.length)]; return ()=>makeQ(t,c,deck); }),
-      {again:start,setup,title},{tonesReq:typeof tonesReq==="function"?tonesReq(opt):tonesReq});
+    const src=pool(), cards=shuffle(src).slice(0,opt.n==="all"?src.length:+opt.n);
+    runList(deck,cards.map(c=>()=>makeQ(pickType(c),c,deck)),
+      {again:start,setup,title},{tonesReq:()=>typeof tonesReq==="function"?tonesReq(opt):tonesReq,settings:settingsPanel});
   };
   setup();
 }
@@ -1441,20 +1523,18 @@ function viewTest(deck){
   if(deck.cards.length<2) return needTwo(deck);
   const withPron=new Set(deck.cards.filter(c=>c.p).map(c=>c.p)).size>=2;
   trainer(deck,{title:"Тест",key:"kartochki_test_opts",defaults:{dir:"td"},
-    types:o=>o.dir==="mix"?["td","dt",...(withPron?["tp"]:[])]:[o.dir==="tp"&&!withPron?"td":o.dir],
-    form:o=>`<label>Что спрашивать</label>${seg(o,"dir",[["td","Термин → определение"],["dt","Определение → термин"],...(withPron?[["tp","Термин → произношение"]]:[]),["mix","Вперемешку"]])}
-      ${hasPron(deck.cards)?`<label>Пиньинь под термином</label>${seg(settings,"showPron",[[true,"Показывать"],[false,"Скрыть"]])}`:""}
-      ${canSpeak?`<label>Озвучка в вопросе</label>${seg(settings,"sayAsk",[[true,"Вкл"],[false,"Выкл"]])}<p class="muted small" style="margin:6px 0 0">Если выключить, слово прозвучит только после ответа - чтобы звук не подсказывал.</p>`:""}${optsSeg()}`});
+    types:o=>o.dir==="mix"?["td","dt",...(withPron?["tp","pt"]:[])]:[(o.dir==="tp"||o.dir==="pt")&&!withPron?"td":o.dir],
+    form:o=>`<label>Что спрашивать</label>${seg(o,"dir",[["td","Иероглиф → перевод"],["dt","Перевод → иероглиф"],...(withPron?[["tp","Иероглиф → пиньинь"],["pt","Пиньинь → иероглиф"]]:[]),["mix","Вперемешку"]])}
+      ${SB.showPron(deck)}${SB.sayAsk()}${optsSeg()}`});
 }
 /* ---------- Режим «Ввод ответа» ---------- */
 function viewWrite(deck){
   const hasP=deck.cards.some(c=>c.p);
   trainer(deck,{title:"Ввод ответа",key:"kartochki_write_opts2",defaults:{dir:hasP?"wtp":"wdt",tonesReq:true},tonesReq:o=>o.tonesReq,
     types:o=>[o.dir==="wtp"&&!hasP?"wdt":o.dir],
-    form:o=>`<label>Что спрашивать</label>${seg(o,"dir",[...(hasP?[["wtp","Термин → произношение"]]:[]),["wdt","Определение → термин"],["wtd","Термин → определение"]])}
-      ${o.dir==="wtp"?`<label>Тоны</label>${seg(o,"tonesReq",[[true,"Проверять"],[false,"Не проверять"]])}
-      <p class="muted small" style="margin:8px 0 0">Пиньинь можно вводить с цифрами тонов: <code>ding1</code>, <code>zhong1guo2</code>, <code>lv4</code> - это то же, что <code>dīng</code>, <code>zhōngguó</code>, <code>lǜ</code>. Пробелы не важны.</p>`:""}
-      ${o.dir==="wtd"&&hasP?`<label>Пиньинь под термином</label>${seg(settings,"showPron",[[true,"Показывать"],[false,"Скрыть"]])}`:""}`});
+    form:o=>`<label>Что спрашивать</label>${seg(o,"dir",[...(hasP?[["wtp","Иероглиф → пиньинь"]]:[]),["wdt","Перевод → иероглиф"],["wtd","Иероглиф → перевод"]])}
+      ${o.dir==="wtp"?SB.tonesReq(o):""}
+      ${o.dir==="wtd"?SB.showPron(deck):""}`});
 }
 /* ---------- Режим «Аудирование» ---------- */
 const PLAY_SVG=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a4.5 4.5 0 010 7M18.5 6a8 8 0 010 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`;
@@ -1468,11 +1548,10 @@ function viewListen(deck){
 }
 /* ---------- Тренажёр тонов ---------- */
 function viewTones(deck){
-  if(!deck.cards.some(toneable)){ app.innerHTML=modeHead(deck,"Тоны")+`<div class="panel">В наборе нет карточек с пиньинем, где указаны тоны. Добавьте произношение в формате <code>dīng</code> или <code>ding1</code>.</div>`; return; }
+  if(!deck.cards.some(toneable)){ app.innerHTML=modeHead(deck,"Тоны")+`<div class="panel">В наборе нет карточек с пиньинем, где указаны тоны. Добавьте пиньинь в формате <code>dīng</code> или <code>ding1</code>.</div>`; return; }
   trainer(deck,{title:"Тоны",key:"kartochki_tones_opts",defaults:{},types:()=>["tone"],
     intro:"Показывается иероглиф и несколько вариантов пиньиня, которые отличаются только тонами. Выберите правильный.",
-    form:()=>`${canSpeak?`<label>Подсказка звуком</label>${seg(settings,"toneSound",[[false,"Без звука"],[true,"Озвучивать слово"]])}<p class="muted small" style="margin:6px 0 0">Со звуком тренируется слух, без звука - память.</p>`:""}
-      <label>Цвета тонов в вариантах</label>${seg(settings,"tones",[[true,"Цветом"],[false,"Без цвета"]])}${optsSeg()}
+    form:()=>`${SB.toneSound()}${SB.toneColors()}${optsSeg()}
       <p class="muted small" style="margin:6px 0 0">У односложного слова бывает не больше 4 вариантов тонов.</p>`});
 }
 /* ---------- Экзамен ---------- */
@@ -1528,37 +1607,44 @@ function viewExam(deck){
 /* ---------- Бесконечный режим ---------- */
 function viewEndless(deck){
   if(deck.cards.length<2) return needTwo(deck);
-  const groups=[["test","Тест",["td","dt","tp"]],["write","Ввод",["wtp","wdt","wtd"]],["listen","Аудирование",["lt","ld"]],["tones","Тоны",["tone"]]]
+  const groups=[["test","Тест",["td","dt","tp","pt"]],["write","Ввод",["wtp","wdt","wtd"]],["listen","Аудирование",["lt","ld"]],["tones","Тоны",["tone"]]]
     .map(([k,l,ts])=>[k,l,ts.filter(t=>deck.cards.some(QT[t].need)&&enoughOpts(deck,t))]).filter(g=>g[2].length);
-  const opt={sel:["test"],...LS.get("kartochki_endless_opts",{})};
+  const opt={sel:["test"],tonesReq:true,...LS.get("kartochki_endless_opts",{})};
+  const EKEY="kartochki_endless_opts", save=()=>LS.set(EKEY,opt);
   // ts - выбранные виды вопросов; раньше выбирались только тренажёры целиком (sel)
   const allTs=groups.flatMap(g=>g[2]);
   if(!Array.isArray(opt.ts)) opt.ts=groups.filter(g=>(opt.sel||[]).includes(g[0])).flatMap(g=>g[2]);
   opt.ts=opt.ts.filter(t=>allTs.includes(t)); if(!opt.ts.length) opt.ts=groups[0][2].slice();
   const shortName=t=>QT[t].name.split(": ")[1]||QT[t].name;
+  // настройки тренажёра под его видами вопросов (те же блоки SB, что в отдельных тренажёрах)
+  const extra={write:()=>opt.ts.includes("wtp")?SB.tonesReq(opt):"",tones:()=>opt.ts.includes("tone")?SB.toneSound()+SB.toneColors():""};
+  const formHtml=()=>`<label>Виды вопросов (можно несколько)</label>
+      ${groups.map(([k,l,ts])=>`<div class="etype"><div class="row" style="justify-content:space-between;gap:6px"><span class="small"><b>${l}</b></span>${ts.length>1?`<a href="#" class="small" data-mg="${k}">${ts.every(t=>opt.ts.includes(t))?"снять все":"выбрать все"}</a>`:""}</div>
+        <span class="seg">${ts.map(t=>`<button type="button" data-m="${t}" class="${opt.ts.includes(t)?"on":""}">${shortName(t)}</button>`).join("")}</span>${extra[k]?extra[k]():""}</div>`).join("")}
+      <h3 style="margin:18px 0 0">Общие</h3>${SB.showPron(deck)}${SB.sayAsk(false)}
+      ${opt.ts.some(t=>QT[t].kind==="choice")?optsSeg():""}${soundSeg()}`;
+  const bindForm=(root,redraw)=>{
+    const saveTs=ts=>{ opt.ts=allTs.filter(t=>ts.includes(t)); save(); redraw(); };
+    $$("[data-m]",root).forEach(b=>b.onclick=()=>{ const k=b.dataset.m; if(opt.ts.includes(k)){ if(opt.ts.length>1) saveTs(opt.ts.filter(x=>x!==k)); else toast("Нужен хотя бы один вид вопросов"); } else saveTs([...opt.ts,k]); });
+    $$("[data-mg]",root).forEach(a=>a.onclick=e=>{ e.preventDefault(); const g=groups.find(x=>x[0]===a.dataset.mg)[2];
+      if(g.every(t=>opt.ts.includes(t))){ const rest=opt.ts.filter(t=>!g.includes(t)); if(rest.length) saveTs(rest); else toast("Нужен хотя бы один вид вопросов"); } else saveTs([...opt.ts,...g]); });
+    bindSeg(opt,()=>{ save(); redraw(); },root);
+  };
   const setup=()=>{
     app.innerHTML=modeHead(deck,"Бесконечный режим")+`<div class="panel">
       <p class="muted small" style="margin-top:0">Вопросы выбранных тренажёров идут по кругу без конца, пока вы не нажмёте «Стоп». Карточки, на которых вы ошиблись, возвращаются через несколько вопросов.</p>
-      <label>Виды вопросов (можно несколько)</label>
-      ${groups.map(([k,l,ts])=>`<div class="etype"><div class="row" style="justify-content:space-between;gap:6px"><span class="small"><b>${l}</b></span>${ts.length>1?`<a href="#" class="small" data-mg="${k}">${ts.every(t=>opt.ts.includes(t))?"снять все":"выбрать все"}</a>`:""}</div>
-        <span class="seg">${ts.map(t=>`<button data-m="${t}" class="${opt.ts.includes(t)?"on":""}">${shortName(t)}</button>`).join("")}</span></div>`).join("")}
-      ${hasPron(deck.cards)?`<label>Пиньинь под термином</label>${seg(settings,"showPron",[[true,"Показывать"],[false,"Скрыть"]])}`:""}
-      ${canSpeak?`<label>Озвучка в вопросе</label>${seg(settings,"sayAsk",[[true,"Вкл"],[false,"Выкл"]])}`:""}
-      ${opt.ts.some(t=>QT[t].kind==="choice")?optsSeg():""}${soundSeg()}
+      <div id="eform">${formHtml()}</div>
       <div style="margin-top:20px"><button class="btn primary" id="go">Начать</button></div></div>`;
-    const saveTs=ts=>{ opt.ts=allTs.filter(t=>ts.includes(t)); LS.set("kartochki_endless_opts",opt); setup(); };
-    $$("[data-m]").forEach(b=>b.onclick=()=>{ const k=b.dataset.m; if(opt.ts.includes(k)){ if(opt.ts.length>1) saveTs(opt.ts.filter(x=>x!==k)); else toast("Нужен хотя бы один вид вопросов"); } else saveTs([...opt.ts,k]); });
-    $$("[data-mg]").forEach(a=>a.onclick=e=>{ e.preventDefault(); const g=groups.find(x=>x[0]===a.dataset.mg)[2];
-      if(g.every(t=>opt.ts.includes(t))){ const rest=opt.ts.filter(t=>!g.includes(t)); if(rest.length) saveTs(rest); else toast("Нужен хотя бы один вид вопросов"); } else saveTs([...opt.ts,...g]); });
-    bindSeg(opt,()=>setup());
+    const root=$("#eform"), redraw=()=>{ root.innerHTML=formHtml(); bindForm(root,redraw); };
+    bindForm(root,redraw);
     $("#go").onclick=start;
   };
   const start=()=>{
-    const types=opt.ts.slice();
-    const cards=deck.cards.filter(c=>types.some(t=>QT[t].need(c)));
     let pending=[], recent=[], seen=0;
-    runQuiz(deck,{endless:true,tonesReq:true,showType:types.length>1,
+    runQuiz(deck,{endless:true,tonesReq:()=>opt.tonesReq!==false,showType:()=>opt.ts.length>1,
+      settings:(root,redraw)=>{ root.innerHTML=formHtml(); bindForm(root,redraw); },
       next:(i,log)=>{
+        const types=opt.ts.slice(), cards=deck.cards.filter(c=>types.some(t=>QT[t].need(c)));
         if(log.length>seen){ const last=log[log.length-1]; seen=log.length; if(!last.ok) pending.push({c:last.q.card,at:i+2+Math.floor(Math.random()*3)}); }
         let c=null; const d=pending.findIndex(p=>p.at<=i);
         if(d>=0) c=pending.splice(d,1)[0].c;
@@ -1584,7 +1670,7 @@ function viewReview(deck){
       <div class="panel">
         <p style="margin-top:0">К повторению сегодня: <b>${due.length}</b>${fresh.length?` · новых карточек: <b>${fresh.length}</b>`:""}</p>
         ${fresh.length?`<label>Сколько новых добавить</label>${seg({n:String(newCount)},"n",[...[0,5,10,20].filter(v=>v<fresh.length).map(v=>[String(v),String(v)]),[String(fresh.length),"Все ("+fresh.length+")"]])}`:""}
-        <label>Что показывать сначала</label>${seg(settings,"revFront",[["t","Термин"],["d","Определение"]])}
+        <label>Что показывать сначала</label>${seg(settings,"revFront",[["t","Иероглиф"],["d","Перевод"]])}
         <p class="muted small">Сайт показывает карточку в тот день, когда вы вот-вот её забудете: трудные - чаще, лёгкие - через всё более длинные промежутки. Достаточно заниматься понемногу каждый день.</p>
         <button class="btn primary" id="go" ${due.length+newCount?"":"disabled"}>Начать (${due.length+newCount})</button></div>`;
     $$("[data-o]").forEach(b=>b.onclick=()=>{ if(b.dataset.o==="n") newCount=+b.dataset.v; else { settings[b.dataset.o]=b.dataset.v; saveSettings(); } intro(); });
@@ -1599,22 +1685,30 @@ function viewReview(deck){
   function show(){
     if(!queue.length) return finish();
     shown=false; const c=queue[0], st=deck.srs(c);
-    const rev=settings.revFront==="d";   // сначала определение - вспоминаем термин
+    const rev=settings.revFront==="d";   // сначала перевод - вспоминаем иероглиф
     const front=rev?`<div>${esc(c.d)}</div>`:`<div><div${termCls(c.t)}>${esc(c.t)}</div>${settings.pron==="front"?pronHtml(c):""}</div>`;
     if(settings.decomp&&!HANZI&&hasCJK([c])) { const lv=alive(); loadHanzi().then(()=>{ if(lv()&&queue[0]===c&&!shown) show(); }); }
     const back=`<div><div style="font-size:${[...c.t].length<=3?"1.8em":".8em"}">${esc(c.t)}</div>${c.p?`<div class="pron" style="margin:4px 0 14px">${toneHtml(c.p)}</div>`:`<div style="height:12px"></div>`}<div>${esc(c.d)}</div>${noteHtml(c)}${decompHtml(c,deck)}</div>`;
-    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${starHtml(deck.isStar(c))}<span class="muted small">осталось ${queue.length}${st?"":" · новая"}</span></span></div>
+    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${starHtml(deck.isStar(c))}<span class="muted small">осталось ${queue.length}${st?"":" · новая"}</span>${gearBtn()}</span></div>
       <div class="flip noanim" id="card"><div class="inner">
-        <div class="face front"><span class="hint">${st?(rev?"Вспомните термин":"Вспомните ответ"):"Новая карточка"}</span>${rev?"":spkBtn(c)}${front}</div>
+        <div class="face front"><span class="hint">${st?(rev?"Вспомните иероглиф":"Вспомните ответ"):"Новая карточка"}</span>${rev?"":spkBtn(c)}${front}</div>
         <div class="face back"><span class="hint">Ответ</span>${spkBtn(c)}${back}</div></div></div>
       <div id="ctl"><button class="btn primary" id="sh" style="width:100%;margin-top:14px">Показать ответ</button></div>
       <p class="center muted small" style="margin:8px 0 0">${matchMedia("(hover:none)").matches?"Нажмите на карточку или кнопку":"Пробел - показать ответ, 1-4 - оценка, S - озвучить"}</p>
-      ${hasCJK(deck.cards)?`<div class="opts-row"><span><span class="small muted">Разбор:</span>${seg(settings,"decomp",[[false,"Выкл"],[true,"Вкл"]])}</span></div>`:""}`;
+`;
     requestAnimationFrame(()=>$("#card")?.classList.remove("noanim"));
     if(!rev) autoSay(c);
     wireStar($(".study-top .starb"),deck,c);
-    bindSeg(settings,()=>{ saveSettings(); const was=shown; show(); if(was) reveal(); });
+    $("#gear").onclick=()=>openSheet(reviewSettings);
     $("#card").onclick=reveal; $("#sh").onclick=reveal;
+  }
+  function reviewSettings(root,redraw){   // шестерёнка: вид карточки обновляется сразу, оценки и очередь сохраняются
+    root.innerHTML=`<label>Что показывать сначала</label>${seg(settings,"revFront",[["t","Иероглиф"],["d","Перевод"]])}
+      ${hasPron(deck.cards)&&settings.revFront!=="d"?`<label>Пиньинь</label>${seg(settings,"pron",[["front","Сразу"],["back","Вместе с ответом"]])}`:""}
+      ${canSpeak?`<label>Озвучка</label>${seg(settings,"autoSpeak",[[false,"По кнопке"],[true,"Сама"]])}`:""}
+      ${hasPron(deck.cards)?SB.toneColors():""}
+      ${hasCJK(deck.cards)?`<label>Разбор иероглифов</label>${seg(settings,"decomp",[[false,"Выкл"],[true,"Вкл"]])}`:""}`;
+    bindSeg(settings,()=>{ saveSettings(); if(queue.length){ const was=shown; show(); if(was) reveal(); } redraw(); },root);
   }
   function reveal(){
     if(shown) return; shown=true; const c=queue[0], st=deck.srs(c);
@@ -1644,7 +1738,7 @@ function viewReview(deck){
       <div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="${deck.back}">Готово</a><a class="btn" href="#/stats">Статистика</a></div></div>`;
   }
   const key=e=>{
-    if(!started||!queue.length||e.target.matches("input,textarea,select")) return;
+    if(!started||!queue.length||sheetOpen()||e.target.matches("input,textarea,select")) return;
     if(e.code==="Space"||e.key==="Enter"){ e.preventDefault(); reveal(); }
     else if(shown&&/^[1-4]$/.test(e.key)) grade(+e.key-1);
     else if(e.key==="s"||e.key==="ы"){ const c=queue[0]; speak(c.t,langFor(c.t,c.lang),true); }
@@ -1664,7 +1758,7 @@ function matchGame(deck,o){
   const pick=shuffle(uniq).slice(0,Math.min(6,uniq.length)); let left=pick.length;
   const tiles=shuffle([...pick.map(c=>({c,type:"t"})),...pick.map(c=>({c,type:"d"}))]);
   app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="muted small"><b id="tm">0,0 с</b>${o.best?` · рекорд ${fmt(o.best)}`:""}</span></div>
-    <p class="muted small" style="margin:0">Нажмите на термин, затем на его перевод. Каждая ошибка добавляет 1 секунду.</p>
+    <p class="muted small" style="margin:0">Нажмите на иероглиф, затем на его перевод. Каждая ошибка добавляет 1 секунду.</p>
     <div class="match">${tiles.map((x,k)=>`<button class="mt ${x.type==="t"&&[...x.c.t].length<=4?"term":""}" data-k="${k}">${esc(x.type==="t"?x.c.t:x.c.d)}</button>`).join("")}</div>`;
   const tick=()=>{ const el=$("#tm"); if(el) el.textContent=fmt(Date.now()-t0+miss*1000); };
   $$(".mt").forEach(b=>b.onclick=()=>{

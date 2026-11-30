@@ -225,7 +225,7 @@ async def run(browser, name, viewport, mobile):
 
     # бесконечный: можно выбрать отдельный вид вопросов
     await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/endless"); await pg.wait_for_timeout(400)
-    for t in ["td", "dt", "tp"]:   # снимаем вопросы теста, оставляем только «ввод перевода»
+    for t in ["td", "dt", "tp", "pt"]:   # снимаем вопросы теста, оставляем только «ввод перевода»
         if await pg.query_selector(f"[data-m='{t}'].on"):
             if t == "td": await pg.click("[data-m='wtd']"); await pg.wait_for_timeout(100)
             await pg.click(f"[data-m='{t}']"); await pg.wait_for_timeout(100)
@@ -383,6 +383,138 @@ async def run(browser, name, viewport, mobile):
     await pg.click("#stop"); await pg.wait_for_timeout(300)
     check("итог" in (await pg.inner_text("main")).lower(), f"[{name}] числа: бесконечный останавливается «Стоп»")
     check(not await pg.evaluate(overflow), f"[{name}] числа: итог помещается по ширине")
+
+    # ---------- новые названия: иероглиф / пиньинь / перевод ----------
+    OLD_WORDS = ["Термин", "термин", "Определение", "определение", "Произношение", "произношение"]
+    for h in [f"#/set/{sid}", f"#/edit/{sid}", f"#/study/{sid}/test", f"#/study/{sid}/write", f"#/study/{sid}/endless", f"#/study/{sid}/review"]:
+        await pg.goto(URL + "#/"); await pg.goto(URL + h); await pg.wait_for_timeout(400)
+        txt = await pg.evaluate("document.body.innerText+' '+[...document.querySelectorAll('[placeholder]')].map(x=>x.placeholder).join(' ')")
+        left = [w for w in OLD_WORDS if w in txt]
+        check(not left, f"[{name}] новые названия на {h} (остались: {left})")
+        if "edit" in h: await pg.goto(URL + "#/"); await pg.wait_for_timeout(200)
+    # экспорт CSV - новые заголовки; импорт понимает и старые
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/set/{sid}"); await pg.wait_for_timeout(400)
+    async with pg.expect_download() as dl:
+        await pg.click("#xc")
+    head = open(await (await dl.value).path(), encoding="utf-8-sig").readline().strip()
+    check(head == "Иероглиф,Пиньинь,Перевод,Заметка", f"[{name}] экспорт CSV: новые заголовки ({head})")
+    await pg.goto(URL + "#/new"); await pg.wait_for_timeout(400)
+    for hdr in ["Термин,Произношение,Определение", "Иероглиф,Пиньинь,Перевод"]:
+        await pg.set_input_files("#impf", files=[{"name": "t.csv", "mimeType": "text/csv", "buffer": (hdr + "\n水,shuǐ,вода\n火,huǒ,огонь\n").encode("utf-8")}])
+        await pg.wait_for_timeout(700)
+        ph = await pg.inner_text("#ph")
+        check("2 карточки" in ph and "Термин" not in await pg.input_value("#tx") and "Иероглиф" not in await pg.input_value("#tx"), f"[{name}] импорт: заголовок «{hdr.split(',')[0]}» распознан ({ph})")
+    await pg.fill("#tx", ""); await pg.fill("#ti", "")   # без несохранённых изменений
+    await pg.goto(URL + "#/"); await pg.wait_for_timeout(300)
+
+    # ---------- тип вопроса «пиньинь → иероглиф» ----------
+    py2t = {}
+    for line in CARDS.splitlines():
+        t, rest = line.split("=", 1); py2t[rest.split(" — ")[0]] = t
+    await pg.evaluate("localStorage.setItem('kartochki_test_opts', JSON.stringify({dir:'pt',n:'all'}))")
+    await pg.evaluate("localStorage.setItem('kartochki_settings', JSON.stringify({...JSON.parse(localStorage.getItem('kartochki_settings')||'{}'), sayAsk:true, autoSpeak:true, showPron:true}))")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/test"); await pg.wait_for_timeout(400)
+    check(await pg.query_selector("[data-o='dir'][data-v='pt']") is not None, f"[{name}] тест: направление «Пиньинь → иероглиф» в настройках")
+    await pg.evaluate("window.__said=[]")
+    await pg.click("#go"); await pg.wait_for_timeout(400)
+    q = await pg.inner_text("#qp .pybig")
+    said_before = await pg.evaluate("window.__said.length")
+    pron_in_opts = await pg.evaluate("document.querySelectorAll('.opt .pron, .opt .t1, .opt .t2, .opt .t3, .opt .t4').length")
+    check("Пиньинь" in await pg.inner_text("#qp") and said_before == 0 and pron_in_opts == 0 and not await pg.query_selector("#qp .spk"),
+          f"[{name}] пиньинь → иероглиф: показан пиньинь, без пиньиня в вариантах и без озвучки до ответа ({q}, озвучено {said_before})")
+    idx = await pg.evaluate("w => [...document.querySelectorAll('.opt')].findIndex(b=>b.innerText.replace(/^\\d+\\s*/,'').trim()===w)", py2t[q])
+    await pg.click(f".opt >> nth={idx}"); await pg.wait_for_timeout(200)
+    check("right" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] пиньинь → иероглиф: правильный ответ ({q} = {py2t[q]})")
+    await pg.evaluate("localStorage.setItem('kartochki_test_opts', JSON.stringify({dir:'mix',n:'all'}))")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/test"); await pg.wait_for_timeout(300); await pg.click("#go"); await pg.wait_for_timeout(200)
+    seen = set()
+    for rnd in range(3):   # вид вопроса выбирается случайно - до трёх кругов по 9 вопросов
+        for k in range(9):
+            seen.add((await pg.inner_text("#qp")).split("\n")[0].strip())
+            await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(50); await pg.click("#nx"); await pg.wait_for_timeout(50)
+        if "Пиньинь" in seen: break
+        await pg.click("#ag"); await pg.wait_for_timeout(200)
+    check("Пиньинь" in seen, f"[{name}] тест «Вперемешку» включает пиньинь → иероглиф ({seen})")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/exam"); await pg.wait_for_timeout(300)
+    check("пиньинь → иероглиф" in await pg.inner_text("main"), f"[{name}] экзамен включает пиньинь → иероглиф")
+
+    # ---------- бесконечный: настройки тренажёров, сохраняются ----------
+    await pg.evaluate("localStorage.setItem('kartochki_endless_opts', JSON.stringify({ts:['wtp'],tonesReq:true}))")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/endless"); await pg.wait_for_timeout(400)
+    body = await pg.inner_text("main")
+    check(await pg.query_selector("[data-o='tonesReq']") is not None and "Озвучка в вопросе" in body and "Пиньинь под иероглифом" in body and "Звуки ответа" in body,
+          f"[{name}] бесконечный: настройки «Ввода» (тоны) и общие")
+    await pg.click("[data-o='tonesReq'][data-v='false']"); await pg.wait_for_timeout(100)
+    await pg.click("[data-m='tone']"); await pg.wait_for_timeout(100)
+    check(await pg.query_selector("[data-o='toneSound']") is not None, f"[{name}] бесконечный: при «Тонах» - подсказка звуком")
+    await pg.click("[data-m='tone']"); await pg.wait_for_timeout(100)
+    saved = await pg.evaluate("JSON.parse(localStorage.getItem('kartochki_endless_opts'))")
+    check(saved.get("tonesReq") is False and saved.get("ts") == ["wtp"], f"[{name}] бесконечный: настройки сохраняются ({saved})")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/endless"); await pg.wait_for_timeout(300)
+    check(await pg.query_selector("[data-o='tonesReq'][data-v='false'].on") is not None, f"[{name}] бесконечный: настройки на месте после перезапуска")
+    t2py = {v: k for k, v in py2t.items()}
+    await pg.click("#go"); await pg.wait_for_timeout(300)
+    term = (await pg.inner_text("#qp .big")) if await pg.query_selector("#qp .big") else (await pg.inner_text("#qp")).split("\n")[1]
+    import unicodedata
+    plain = "".join(ch for ch in unicodedata.normalize("NFD", t2py.get(term.strip(), "")) if unicodedata.category(ch) != "Mn")
+    await pg.fill("#ans", plain); await pg.click("#chk"); await pg.wait_for_timeout(150)
+    check("right" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] бесконечный: «тоны не проверять» действует ({term} = {plain})")
+
+    # ---------- шестерёнка во время занятия ----------
+    await pg.click("#nx"); await pg.wait_for_timeout(150)
+    await pg.click("#gear"); await pg.wait_for_timeout(200)
+    check(await pg.query_selector("#sheet [data-m='wtd']") is not None, f"[{name}] бесконечный: шестерёнка открывает настройки")
+    check(not await pg.evaluate(overflow), f"[{name}] панель настроек помещается по ширине")
+    await pg.click("#sheet [data-m='wtd']"); await pg.click("#sheet [data-m='wtp']"); await pg.wait_for_timeout(100)
+    await pg.click("#shok"); await pg.wait_for_timeout(150)
+    await pg.fill("#ans", "x"); await pg.click("#chk"); await pg.wait_for_timeout(100); await pg.click("#nx"); await pg.wait_for_timeout(150)
+    check("Напишите перевод" in await pg.inner_text("main") and "№ 3" in await pg.inner_text(".study-top"), f"[{name}] бесконечный: смена видов вопросов со следующего вопроса, счёт сохраняется")
+    await pg.evaluate("localStorage.setItem('kartochki_test_opts', JSON.stringify({dir:'td',n:'all'}))")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/test"); await pg.wait_for_timeout(300); await pg.click("#go"); await pg.wait_for_timeout(200)
+    await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(100)
+    await pg.click("#gear"); await pg.wait_for_timeout(150)
+    await pg.click("#sheet [data-o='dir'][data-v='dt']"); await pg.wait_for_timeout(100); await pg.click("#shok"); await pg.wait_for_timeout(100)
+    await pg.click("#nx"); await pg.wait_for_timeout(150)
+    check("Перевод" in (await pg.inner_text("#qp")).split("\n")[0] and (await pg.inner_text(".study-top")).strip().endswith("2 / 9"), f"[{name}] тест: шестерёнка меняет направление со следующего вопроса, счёт идёт дальше")
+    for mode in ["write", "listen", "tones", "cards", "review"]:
+        await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/{mode}"); await pg.wait_for_timeout(300)
+        if await pg.query_selector("#go"): await pg.click("#go"); await pg.wait_for_timeout(250)
+        ok = await pg.query_selector(".study-top #gear") is not None
+        if ok:
+            await pg.click("#gear"); await pg.wait_for_timeout(150)
+            ok = await pg.query_selector("#sheet [data-o]") is not None
+            await pg.keyboard.press("Escape"); await pg.wait_for_timeout(100)
+            ok = ok and await pg.query_selector("#sheet") is None
+        check(ok, f"[{name}] {mode}: шестерёнка с настройками во время занятия")
+
+    # ---------- «назад» возвращает главную с тем же выбором ----------
+    for how in ["link", "browser"]:
+        await pg.goto(URL + "#/stats"); await pg.goto(URL + "#/"); await pg.wait_for_timeout(500)   # новая запись истории - главная в обычном виде
+        await pg.click("#selmode"); await pg.wait_for_timeout(300)
+        ids = await pg.evaluate("[...document.querySelectorAll('.setcard')].map(a=>a.dataset.id).slice(0,2)")
+        for i in ids:
+            await pg.click(f".setcard[data-id='{i}']"); await pg.wait_for_timeout(250)
+        await pg.select_option("#gm", "test"); await pg.check("#gs"); await pg.wait_for_timeout(100)
+        await pg.click("#gogo"); await pg.wait_for_timeout(500)
+        if how == "link": await pg.click("main a:has-text('←')")
+        else: await pg.go_back()
+        await pg.wait_for_timeout(600)
+        st = await pg.evaluate("({hash:location.hash, sel:[...document.querySelectorAll('.setcard.sel')].map(a=>a.dataset.id), bar:!!document.querySelector('.selbar'), gm:document.querySelector('#gm')&&document.querySelector('#gm').value, gs:document.querySelector('#gs')&&document.querySelector('#gs').checked})")
+        check(st["hash"] in ("#/", "") and st["bar"] and sorted(st["sel"]) == sorted(ids) and st["gm"] == "test" and st["gs"] is True,
+              f"[{name}] «назад» ({'ссылка ←' if how=='link' else 'кнопка браузера'}): выбор наборов, режим и «только ★» на месте ({st})")
+        check(not await pg.evaluate(overflow), f"[{name}] главная после «назад» помещается по ширине")
+    await pg.click("#selmode"); await pg.wait_for_timeout(200)
+    await pg.click("a.logo"); await pg.wait_for_timeout(400)
+    check(await pg.query_selector(".selbar") is None, f"[{name}] переход по логотипу - главная в обычном виде")
+
+    # прокрутка набора восстанавливается после «назад»
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/set/{sid}"); await pg.wait_for_timeout(400)
+    await pg.evaluate("window.scrollTo(0, 400)"); await pg.wait_for_timeout(300)
+    y0 = await pg.evaluate("scrollY")
+    await pg.evaluate("document.querySelector(\"a.mode[href$='/cards']\").click()"); await pg.wait_for_timeout(400)   # без автопрокрутки Playwright к ссылке
+    await pg.go_back(); await pg.wait_for_timeout(700)
+    y1 = await pg.evaluate("scrollY")
+    check(y0 > 100 and abs(y1 - y0) < 30, f"[{name}] «назад» возвращает прокрутку страницы набора ({y0} → {y1})")
 
     check(not errs, f"[{name}] нет ошибок JavaScript: {errs[:3]}")
     await ctx.close()
