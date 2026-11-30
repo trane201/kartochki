@@ -24,7 +24,16 @@ CARDS = """丁=dīng — гвоздь
 中国=zhōngguó — Китай
 老师=lǎoshī — учитель"""
 # озвучка и звуки - заглушки, чтобы тест не зависел от голосов в системе
-STUB = """window.__said=[]; speechSynthesis.speak=u=>{window.__said.push(u.text); setTimeout(()=>u.onend&&u.onend(),30)}; speechSynthesis.cancel=()=>{};"""
+# голоса - как в Chromium: при первом вызове список пуст, приходит через 300 мс событием voiceschanged;
+# window.__voiceLangs задаёт, какие голоса «установлены в системе»
+STUB = """window.__said=[]; window.__voiceLangs=JSON.parse(sessionStorage.getItem('__voiceLangs')||'null')||['zh-CN','en-US','ru-RU'];
+let __vs=[]; setTimeout(()=>{ __vs=(window.__voiceLangs).map(l=>({lang:l,name:'Test '+l,localService:true,default:false,voiceURI:l}));
+  speechSynthesis.dispatchEvent(new Event('voiceschanged')); },300);
+speechSynthesis.getVoices=()=>__vs;
+window.SpeechSynthesisUtterance=class{ constructor(t){ this.text=t; this.lang=''; this.voice=null; this.rate=1; this.volume=1; } };
+// счётчик созданных AudioContext - для проверки восстановления звука после сворачивания
+window.__ctx=0; { const AC0=window.AudioContext; if(AC0) window.AudioContext=window.webkitAudioContext=class extends AC0{ constructor(...a){ super(...a); window.__ctx++; window.__lastCtx=this; } }; }
+speechSynthesis.speak=u=>{window.__said.push({text:u.text,lang:u.lang,voice:u.voice&&u.voice.lang}); setTimeout(()=>{ u.onstart&&u.onstart(); u.onend&&u.onend(); },30)}; speechSynthesis.cancel=()=>{};"""
 
 problems = []
 def check(cond, msg):
@@ -221,6 +230,59 @@ async def run(browser, name, viewport, mobile):
     await pg.click("#selall"); await pg.wait_for_timeout(300)
     check(await pg.evaluate("document.querySelectorAll('.setcard.sel').length") == 0, f"[{name}] «Снять все» снимает выбор")
     await pg.click("#selmode"); await pg.wait_for_timeout(200)
+    # озвучка: голос выбирается строго под язык, даже если список голосов пришёл позже
+    await pg.goto(URL + f"#/set/{sid}"); await pg.wait_for_timeout(500)
+    await pg.evaluate("window.__said=[]")
+    await pg.click("#ctab .spk >> nth=0"); await pg.wait_for_timeout(300)
+    said = await pg.evaluate("window.__said")
+    check(len(said) == 1 and said[0]["voice"] == "zh-CN", f"[{name}] озвучка: китайское слово - китайским голосом ({said})")
+    # китайского голоса нет: не читаем чужим голосом, а объясняем, как поставить голос (подробно - один раз за сеанс)
+    await pg.evaluate("sessionStorage.setItem('__voiceLangs', JSON.stringify(['ru-RU','en-US']))")
+    await pg.reload(); await pg.wait_for_timeout(600); await pg.evaluate("window.__said=[]")
+    await pg.click("#ctab .spk >> nth=0"); await pg.wait_for_timeout(300)
+    t1 = await pg.inner_text("#toast"); said = await pg.evaluate("window.__said")
+    check(not said and "Добавить голоса" in t1 or (not said and "Нет голоса" in t1), f"[{name}] озвучка: нет китайского голоса - понятное сообщение, без чужого голоса ({t1[:60]}…)")
+    await pg.click("#toast"); await pg.click("#ctab .spk >> nth=1"); await pg.wait_for_timeout(300)
+    t2 = await pg.inner_text("#toast")
+    check("Нет голоса" in t2 and "Параметры" not in t2 and "Добавьте" not in t2, f"[{name}] озвучка: подробная подсказка - один раз, дальше коротко ({t2})")
+    await pg.evaluate("sessionStorage.removeItem('__voiceLangs'); sessionStorage.removeItem('kartochki_novoice')")
+
+    # клавиатура: фокус на поле ввода ставится в том же нажатии «Начать»/«Далее» (иначе iPhone не откроет клавиатуру)
+    await pg.evaluate("localStorage.setItem('kartochki_write_opts2', JSON.stringify({n:'all',dir:'wtd',tonesReq:true}))")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/write"); await pg.wait_for_timeout(400)
+    f1 = await pg.evaluate("(()=>{ document.querySelector('#go').click(); return document.activeElement&&document.activeElement.id; })()")
+    check(f1 == "ans", f"[{name}] ввод: поле в фокусе сразу после «Начать» ({f1})")
+    await pg.fill("#ans", "x"); await pg.click("#chk"); await pg.wait_for_timeout(150)
+    f2 = await pg.evaluate("(()=>{ document.querySelector('#nx').click(); return document.activeElement&&document.activeElement.id; })()")
+    check(f2 == "ans", f"[{name}] ввод: поле в фокусе сразу после «Далее» ({f2})")
+
+    # звуки ответа: после сворачивания приложения создаётся новый AudioContext, закрытый/прерванный заменяется
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/test"); await pg.wait_for_timeout(400)
+    await pg.reload(); await pg.wait_for_timeout(500)   # новая страница - ещё ни одного AudioContext
+    await pg.click("#go"); await pg.wait_for_timeout(300); await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(200)
+    c1 = await pg.evaluate("window.__ctx")
+    await pg.evaluate("""(()=>{ Object.defineProperty(document,'hidden',{configurable:true,get:()=>true}); document.dispatchEvent(new Event('visibilitychange'));
+      Object.defineProperty(document,'hidden',{configurable:true,get:()=>false}); document.dispatchEvent(new Event('visibilitychange')); })()""")
+    await pg.click("#nx"); await pg.wait_for_timeout(200); await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(200)
+    c2 = await pg.evaluate("window.__ctx")
+    await pg.evaluate("window.__lastCtx.close()"); await pg.wait_for_timeout(100)
+    await pg.click("#nx"); await pg.wait_for_timeout(200); await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(200)
+    c3 = await pg.evaluate("window.__ctx"); st = await pg.evaluate("window.__lastCtx.state")
+    check(c1 == 1 and c2 == 2 and c3 == 3 and st != "closed", f"[{name}] звуки ответа: новый AudioContext после сворачивания и после закрытия ({c1},{c2},{c3},{st})")
+    await pg.evaluate("delete document.hidden")
+
+    if mobile:
+        # смахивание: горизонтальный жест отменяется (страница не едет), вертикальный - нет; страница не шире экрана
+        await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/cards"); await pg.wait_for_timeout(500)
+        r = await pg.evaluate("""(()=>{ const el=document.querySelector('#card'), b=el.getBoundingClientRect(), x=b.left+b.width/2, y=b.top+b.height/2;
+          const t=(cx,cy)=>new Touch({identifier:1,target:el,clientX:cx,clientY:cy});
+          const ev=(type,cx,cy)=>el.dispatchEvent(new TouchEvent(type,{touches:type==='touchend'?[]:[t(cx,cy)],changedTouches:[t(cx,cy)],bubbles:true,cancelable:true}));
+          ev('touchstart',x,y); ev('touchmove',x-12,y); const horiz=!ev('touchmove',x-160,y);
+          const wide=document.documentElement.scrollWidth-innerWidth, sx=scrollX; el.style.transform=''; ev('touchend',x-20,y);
+          ev('touchstart',x,y); ev('touchmove',x,y+14); const vert=!ev('touchmove',x,y+60); ev('touchend',x,y+60);
+          return {horiz,vert,wide,sx}; })()""")
+        check(r["horiz"] and not r["vert"] and r["wide"] <= 0 and r["sx"] == 0, f"[{name}] смахивание: страница не едет вбок, вертикальная прокрутка работает ({r})")
+
     check(not errs, f"[{name}] нет ошибок JavaScript: {errs[:3]}")
     await ctx.close()
 
