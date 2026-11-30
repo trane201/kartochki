@@ -54,6 +54,9 @@ def zh_py(n):
 ZH2N = {zh_num(n): n for n in range(101)}
 PY2N = {zh_py(n): n for n in range(101)}
 
+# текст элемента без рукописного варианта иероглифа (.hw стоит рядом с печатным)
+PRINTED = "el => { const c=el.cloneNode(true); c.querySelectorAll('.hw').forEach(x=>x.remove()); return c.innerText.trim(); }"
+
 problems = []
 def check(cond, msg):
     print(("OK   " if cond else "FAIL ") + msg)
@@ -73,6 +76,8 @@ async def run(browser, name, viewport, mobile):
     ctx = await browser.new_context(viewport=viewport, has_touch=mobile, is_mobile=mobile)
     pg = await ctx.new_page(); errs = []
     await ctx.route("**/config.js", lambda r: r.fulfill(content_type="application/javascript", body="window.FIREBASE_CONFIG={};"))
+    # рукописный шрифт с jsDelivr: тест не зависит от сети - отдаём пустой CSS (настоящая загрузка проверяется отдельно)
+    await ctx.route("https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@*/**", lambda r: r.fulfill(content_type="text/css", body="/* test */", headers={"Access-Control-Allow-Origin": "*"}))
     await pg.add_init_script(STUB)
     pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.on("console", lambda m: m.type == "error" and errs.append(m.text))
@@ -112,7 +117,7 @@ async def run(browser, name, viewport, mobile):
             if await pg.query_selector("#mg"):
                 await pg.click("#mg"); await pg.wait_for_timeout(300)
                 m = {c["t"]: c["d"] for c in await pg.evaluate(f"JSON.parse(localStorage.getItem('kartochki_demo_sets_v1'))['{sid}'].cards")}
-                tiles = await pg.evaluate("[...document.querySelectorAll('.mt')].map(b=>b.innerText)")
+                tiles = await pg.evaluate("[...document.querySelectorAll('.mt')].map(b=>{ const c=b.cloneNode(true); c.querySelectorAll('.hw').forEach(x=>x.remove()); return c.innerText.trim(); })")
                 defs = {x: i for i, x in enumerate(tiles) if x not in m}
                 for i, x in enumerate(tiles):
                     if x in m:
@@ -343,7 +348,7 @@ async def run(browser, name, viewport, mobile):
     inp = await pg.evaluate("(()=>{ const a=document.activeElement; return [a&&a.id, a&&a.inputMode]; })()")
     check(inp == ["ans", "numeric"], f"[{name}] числа: обратный - поле в фокусе, цифровая клавиатура ({inp})")
     for k in range(3):
-        zh = await pg.inner_text("#qp .big")
+        zh = await pg.eval_on_selector("#qp .big", PRINTED)
         await pg.fill("#ans", str(ZH2N[zh])); await pg.click("#chk"); await pg.wait_for_timeout(150)
         check("right" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] числа: обратный ввод {zh} = {ZH2N[zh]}")
         f2 = await pg.evaluate("(()=>{ document.querySelector('#nx').click(); return document.activeElement&&document.activeElement.id; })()")
@@ -362,7 +367,7 @@ async def run(browser, name, viewport, mobile):
     await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/choice"); await pg.wait_for_timeout(300)
     check(await pg.evaluate("document.querySelectorAll('.opt').length") == 4, f"[{name}] числа: выбор из 4 вариантов")
     for k in range(10):
-        zh = await pg.inner_text("#qp .big"); want = str(ZH2N[zh])
+        zh = await pg.eval_on_selector("#qp .big", PRINTED); want = str(ZH2N[zh])
         idx = await pg.evaluate("w => [...document.querySelectorAll('.opt b')].findIndex(b=>b.innerText===w)", want)
         await pg.click(f".opt >> nth={idx}"); await pg.wait_for_timeout(100); await pg.click("#nx"); await pg.wait_for_timeout(100)
     check("100%" in await pg.inner_text("main"), f"[{name}] числа: итог выбора - все верно")
@@ -422,7 +427,7 @@ async def run(browser, name, viewport, mobile):
     pron_in_opts = await pg.evaluate("document.querySelectorAll('.opt .pron, .opt .t1, .opt .t2, .opt .t3, .opt .t4').length")
     check("Пиньинь" in await pg.inner_text("#qp") and said_before == 0 and pron_in_opts == 0 and not await pg.query_selector("#qp .spk"),
           f"[{name}] пиньинь → иероглиф: показан пиньинь, без пиньиня в вариантах и без озвучки до ответа ({q}, озвучено {said_before})")
-    idx = await pg.evaluate("w => [...document.querySelectorAll('.opt')].findIndex(b=>b.innerText.replace(/^\\d+\\s*/,'').trim()===w)", py2t[q])
+    idx = await pg.evaluate("w => [...document.querySelectorAll('.opt')].findIndex(b=>{ const c=b.cloneNode(true); c.querySelectorAll('.hw,.k').forEach(x=>x.remove()); return c.innerText.trim()===w; })", py2t[q])
     await pg.click(f".opt >> nth={idx}"); await pg.wait_for_timeout(200)
     check("right" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] пиньинь → иероглиф: правильный ответ ({q} = {py2t[q]})")
     await pg.evaluate("localStorage.setItem('kartochki_test_opts', JSON.stringify({dir:'mix',n:'all'}))")
@@ -454,7 +459,7 @@ async def run(browser, name, viewport, mobile):
     check(await pg.query_selector("[data-o='tonesReq'][data-v='false'].on") is not None, f"[{name}] бесконечный: настройки на месте после перезапуска")
     t2py = {v: k for k, v in py2t.items()}
     await pg.click("#go"); await pg.wait_for_timeout(300)
-    term = (await pg.inner_text("#qp .big")) if await pg.query_selector("#qp .big") else (await pg.inner_text("#qp")).split("\n")[1]
+    term = (await pg.eval_on_selector("#qp .big", PRINTED)) if await pg.query_selector("#qp .big") else (await pg.inner_text("#qp")).split("\n")[1]
     import unicodedata
     plain = "".join(ch for ch in unicodedata.normalize("NFD", t2py.get(term.strip(), "")) if unicodedata.category(ch) != "Mn")
     await pg.fill("#ans", plain); await pg.click("#chk"); await pg.wait_for_timeout(150)
@@ -515,6 +520,36 @@ async def run(browser, name, viewport, mobile):
     await pg.go_back(); await pg.wait_for_timeout(700)
     y1 = await pg.evaluate("scrollY")
     check(y0 > 100 and abs(y1 - y0) < 30, f"[{name}] «назад» возвращает прокрутку страницы набора ({y0} → {y1})")
+
+    # ---------- рукописный вариант иероглифов ----------
+    await pg.evaluate("localStorage.setItem('kartochki_settings', JSON.stringify({...JSON.parse(localStorage.getItem('kartochki_settings')||'{}'), hand:true}))")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/set/{sid}"); await pg.wait_for_timeout(400)
+    hw = await pg.evaluate("""(()=>{ const h=document.querySelector('#ctab .hw'); return {n:document.querySelectorAll('#ctab .hw').length,
+      same:h&&h.textContent===h.previousElementSibling.textContent, ff:h&&getComputedStyle(h).fontFamily,
+      color:h&&getComputedStyle(h).color!==getComputedStyle(h.previousElementSibling).color,
+      css:(document.getElementById('handcss')||{}).href||''}; })()""")
+    check(hw["n"] == 9 and hw["same"] and "LXGW WenKai" in hw["ff"] and hw["color"] and "lxgw-wenkai-webfont" in hw["css"],
+          f"[{name}] рукописный: в списке карточек рядом с печатным, шрифт LXGW WenKai, другим цветом ({hw})")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/cards"); await pg.wait_for_timeout(400)
+    check(await pg.evaluate("document.querySelectorAll('.face .hw').length") >= 1, f"[{name}] рукописный: на карточке")
+    await pg.evaluate("localStorage.setItem('kartochki_test_opts', JSON.stringify({dir:'dt',n:'all'}))")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/test"); await pg.wait_for_timeout(300); await pg.click("#go"); await pg.wait_for_timeout(200)
+    check(await pg.evaluate("[...document.querySelectorAll('.opt')].every(o=>o.querySelector('.hw'))"), f"[{name}] рукописный: в вариантах ответа с иероглифами")
+    check(not await pg.evaluate(overflow), f"[{name}] рукописный: варианты помещаются по ширине")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/match"); await pg.wait_for_timeout(300)
+    check(await pg.evaluate("document.querySelectorAll('.mt .hw').length") >= 1 and not await pg.evaluate(overflow), f"[{name}] рукописный: в «Подборе», ничего не вылезает")
+    # выключение: в шестерёнке «Карточек» и флажком на странице набора
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/cards"); await pg.wait_for_timeout(300)
+    await pg.click("#gear"); await pg.wait_for_timeout(150); await pg.click("#sheet [data-o='hand'][data-v='false']"); await pg.wait_for_timeout(150); await pg.click("#shok")
+    check(await pg.evaluate("document.querySelectorAll('.hw').length") == 0, f"[{name}] рукописный: выключается в настройках (карточки)")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/test"); await pg.wait_for_timeout(300)
+    check(await pg.query_selector("[data-o='hand'][data-v='false'].on") is not None, f"[{name}] рукописный: настройка общая для всех тренажёров")
+    await pg.click("#go"); await pg.wait_for_timeout(200)
+    check(await pg.evaluate("document.querySelectorAll('.hw').length") == 0, f"[{name}] рукописный: выключен и в тесте")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/set/{sid}"); await pg.wait_for_timeout(400)
+    check(not await pg.is_checked("#hwc") and await pg.evaluate("document.querySelectorAll('.hw').length") == 0, f"[{name}] рукописный: на странице набора тоже выключен")
+    await pg.check("#hwc"); await pg.wait_for_timeout(200)
+    check(await pg.evaluate("document.querySelectorAll('#ctab .hw').length") == 9, f"[{name}] рукописный: флажок на странице набора включает обратно")
 
     check(not errs, f"[{name}] нет ошибок JavaScript: {errs[:3]}")
     await ctx.close()
