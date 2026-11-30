@@ -35,6 +35,25 @@ window.SpeechSynthesisUtterance=class{ constructor(t){ this.text=t; this.lang=''
 window.__ctx=0; { const AC0=window.AudioContext; if(AC0) window.AudioContext=window.webkitAudioContext=class extends AC0{ constructor(...a){ super(...a); window.__ctx++; window.__lastCtx=this; } }; }
 speechSynthesis.speak=u=>{window.__said.push({text:u.text,lang:u.lang,voice:u.voice&&u.voice.lang}); setTimeout(()=>{ u.onstart&&u.onstart(); u.onend&&u.onend(); },30)}; speechSynthesis.cancel=()=>{};"""
 
+# ожидаемые записи китайских чисел 0-100 - считаем независимо от кода сайта
+_D = "零一二三四五六七八九"
+_PY = {"零":"líng","一":"yī","二":"èr","三":"sān","四":"sì","五":"wǔ","六":"liù","七":"qī","八":"bā","九":"jiǔ","十":"shí","百":"bǎi"}
+def zh_num(n):
+    if n == 100: return "一百"
+    if n < 10: return _D[n]
+    if n == 10: return "十"
+    if n < 20: return "十" + _D[n - 10]
+    t, u = divmod(n, 10)
+    return _D[t] + "十" + (_D[u] if u else "")
+def zh_py(n):
+    out = ""
+    for ch in zh_num(n):
+        s = _PY[ch]
+        out += ("'" if out and s[0] in "aoeāáǎàōóǒòēéěè" else "") + s
+    return out
+ZH2N = {zh_num(n): n for n in range(101)}
+PY2N = {zh_py(n): n for n in range(101)}
+
 problems = []
 def check(cond, msg):
     print(("OK   " if cond else "FAIL ") + msg)
@@ -282,6 +301,88 @@ async def run(browser, name, viewport, mobile):
           ev('touchstart',x,y); ev('touchmove',x,y+14); const vert=!ev('touchmove',x,y+60); ev('touchend',x,y+60);
           return {horiz,vert,wide,sx}; })()""")
         check(r["horiz"] and not r["vert"] and r["wide"] <= 0 and r["sx"] == 0, f"[{name}] смахивание: страница не едет вбок, вертикальная прокрутка работает ({r})")
+
+    # ---------- раздел «Числа» ----------
+    await pg.goto(URL + "#/"); await pg.wait_for_timeout(500)
+    check(await pg.query_selector("a.numtile[href='#/numbers']") is not None, f"[{name}] числа: блок на главной")
+    gen = await pg.evaluate("[...Array(101)].map((_,n)=>[kartochkiNumbers.hanzi(n),kartochkiNumbers.pinyin(n)])")
+    bad = [(n, gen[n], (zh_num(n), zh_py(n))) for n in range(101) if tuple(gen[n]) != (zh_num(n), zh_py(n))]
+    check(not bad, f"[{name}] числа: правильные иероглифы и пиньинь для всех 0-100 {bad[:3]}")
+    check(gen[11][0] == "十一" and gen[20][0] == "二十" and gen[21][0] == "二十一" and gen[100][0] == "一百" and gen[12][1] == "shí'èr", f"[{name}] числа: 十一, 二十, 二十一, 一百, shí'èr")
+    opts = "localStorage.setItem('kartochki_numbers_opts', JSON.stringify(%s))"
+    await pg.evaluate(opts % json.dumps({"lv": ["1","2","3","4","5"], "py": True, "show": ["h"], "dir": "cz", "n": "10", "modes": ["build","read","choice"]}))
+    await pg.goto(URL + "#/numbers"); await pg.wait_for_timeout(400)
+    check(not await pg.evaluate(overflow), f"[{name}] числа: страница раздела помещается по ширине")
+    check("101 число" in await pg.inner_text("main"), f"[{name}] числа: все уровни - 101 число")
+
+    # сборка: правильная и неправильная
+    await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/build"); await pg.wait_for_timeout(400)
+    if mobile:
+        kp = await pg.evaluate("(()=>{ const k=document.querySelector('.keypad'), b=k.querySelector('.btn').getBoundingClientRect(); return [getComputedStyle(k).gridTemplateColumns.split(' ').length, b.height, b.width]; })()")
+        check(kp[0] in (4, 5) and kp[1] >= 56 and kp[2] >= 56, f"[{name}] числа: кнопки сборки крупные, {kp[0]} столбцов ({kp})")
+    check(not await pg.evaluate(overflow), f"[{name}] числа: сборка помещается по ширине")
+    n = int(await pg.inner_text(".numbig"))
+    for ch in zh_num(n): await pg.click(f"[data-nk='{ch}']")
+    check(await pg.inner_text("#nbh") == zh_num(n), f"[{name}] числа: собранное видно ({n} = {zh_num(n)})")
+    await pg.click("#chk"); await pg.wait_for_timeout(200)
+    check("right" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] числа: правильная сборка засчитана ({n})")
+    await pg.click("#nx"); await pg.wait_for_timeout(200)
+    n = int(await pg.inner_text(".numbig"))
+    await pg.click("[data-nk='百']"); await pg.click("[data-nk='百']"); await pg.click("#nbs")   # 百百 → стереть последний → 百
+    check(await pg.inner_text("#nbh") == "百", f"[{name}] числа: «стереть последний»")
+    await pg.click("[data-nk='零']"); await pg.click("#nbc")
+    check(await pg.inner_text("#nbh") == "…", f"[{name}] числа: «очистить»")
+    await pg.click("[data-nk='百']"); await pg.click("[data-nk='零']"); await pg.click("#chk"); await pg.wait_for_timeout(200)
+    fb = await pg.inner_text("#fb")
+    check("wrong" in await pg.evaluate("document.querySelector('#qp').className") and "百零" in fb and zh_num(n) in fb and zh_py(n) in fb, f"[{name}] числа: ошибочная сборка показана с правильным вариантом")
+
+    # обратный: иероглифы → цифры, цифровая клавиатура и фокус сразу
+    await pg.goto(URL + "#/numbers"); await pg.wait_for_timeout(300)
+    f = await pg.evaluate("(()=>{ document.querySelector('a[href=\"#/numbers/read\"]').click(); return 1; })()")
+    await pg.wait_for_timeout(300)
+    inp = await pg.evaluate("(()=>{ const a=document.activeElement; return [a&&a.id, a&&a.inputMode]; })()")
+    check(inp == ["ans", "numeric"], f"[{name}] числа: обратный - поле в фокусе, цифровая клавиатура ({inp})")
+    for k in range(3):
+        zh = await pg.inner_text("#qp .big")
+        await pg.fill("#ans", str(ZH2N[zh])); await pg.click("#chk"); await pg.wait_for_timeout(150)
+        check("right" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] числа: обратный ввод {zh} = {ZH2N[zh]}")
+        f2 = await pg.evaluate("(()=>{ document.querySelector('#nx').click(); return document.activeElement&&document.activeElement.id; })()")
+        check(f2 == "ans", f"[{name}] числа: после «Далее» поле снова в фокусе")
+    await pg.fill("#ans", "abc"); await pg.click("#chk"); await pg.wait_for_timeout(150)
+    check("wrong" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] числа: буквы вместо цифр не засчитываются")
+
+    # пиньинь → цифры
+    await pg.evaluate(opts % json.dumps({"lv": ["4"], "py": True, "show": ["p"], "dir": "zc", "n": "10", "modes": ["read"]}))
+    await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/read"); await pg.wait_for_timeout(300)
+    pyq = await pg.inner_text("#qp .numpy")
+    await pg.fill("#ans", str(PY2N[pyq])); await pg.click("#chk"); await pg.wait_for_timeout(150)
+    check("right" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] числа: пиньинь → цифры ({pyq})")
+
+    # выбор: китайский → число, 4 варианта, правильный засчитывается; «Повторить» - тот же тренажёр
+    await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/choice"); await pg.wait_for_timeout(300)
+    check(await pg.evaluate("document.querySelectorAll('.opt').length") == 4, f"[{name}] числа: выбор из 4 вариантов")
+    for k in range(10):
+        zh = await pg.inner_text("#qp .big"); want = str(ZH2N[zh])
+        idx = await pg.evaluate("w => [...document.querySelectorAll('.opt b')].findIndex(b=>b.innerText===w)", want)
+        await pg.click(f".opt >> nth={idx}"); await pg.wait_for_timeout(100); await pg.click("#nx"); await pg.wait_for_timeout(100)
+    check("100%" in await pg.inner_text("main"), f"[{name}] числа: итог выбора - все верно")
+    await pg.click("#ag"); await pg.wait_for_timeout(300)
+    check(await pg.query_selector(".opt") is not None and "по-китайски → число" in (await pg.inner_text("main")).lower() or await pg.query_selector("#qp .big") is not None, f"[{name}] числа: «Повторить» запускает тот же тренажёр")
+
+    # карточки 0-10 и бесконечный
+    await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/cards"); await pg.wait_for_timeout(400)
+    check((await pg.inner_text(".study-top")).strip().endswith("1 / 11"), f"[{name}] числа: карточки 0-10")
+    await pg.evaluate(opts % json.dumps({"lv": ["1","2"], "py": False, "show": ["h"], "dir": "mix", "n": "10", "modes": ["build","choice"]}))
+    await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/endless"); await pg.wait_for_timeout(300)
+    for k in range(4):
+        if await pg.query_selector("[data-nk]"):
+            check(await pg.query_selector("[data-nk] small") is None, f"[{name}] числа: пиньинь на кнопках отключается")
+            await pg.click("[data-nk='一']"); await pg.click("#chk")
+        else: await pg.click(".opt >> nth=0")
+        await pg.wait_for_timeout(100); await pg.click("#nx"); await pg.wait_for_timeout(100)
+    await pg.click("#stop"); await pg.wait_for_timeout(300)
+    check("итог" in (await pg.inner_text("main")).lower(), f"[{name}] числа: бесконечный останавливается «Стоп»")
+    check(not await pg.evaluate(overflow), f"[{name}] числа: итог помещается по ширине")
 
     check(not errs, f"[{name}] нет ошибок JavaScript: {errs[:3]}")
     await ctx.close()
