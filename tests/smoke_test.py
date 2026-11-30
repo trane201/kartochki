@@ -76,8 +76,6 @@ async def run(browser, name, viewport, mobile):
     ctx = await browser.new_context(viewport=viewport, has_touch=mobile, is_mobile=mobile)
     pg = await ctx.new_page(); errs = []
     await ctx.route("**/config.js", lambda r: r.fulfill(content_type="application/javascript", body="window.FIREBASE_CONFIG={};"))
-    # рукописный шрифт с jsDelivr: тест не зависит от сети - отдаём пустой CSS (настоящая загрузка проверяется отдельно)
-    await ctx.route("https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@*/**", lambda r: r.fulfill(content_type="text/css", body="/* test */", headers={"Access-Control-Allow-Origin": "*"}))
     await pg.add_init_script(STUB)
     pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.on("console", lambda m: m.type == "error" and errs.append(m.text))
@@ -528,8 +526,15 @@ async def run(browser, name, viewport, mobile):
       same:h&&h.textContent===h.previousElementSibling.textContent, ff:h&&getComputedStyle(h).fontFamily,
       color:h&&getComputedStyle(h).color!==getComputedStyle(h.previousElementSibling).color,
       css:(document.getElementById('handcss')||{}).href||''}; })()""")
-    check(hw["n"] == 9 and hw["same"] and "LXGW WenKai" in hw["ff"] and hw["color"] and "lxgw-wenkai-webfont" in hw["css"],
-          f"[{name}] рукописный: в списке карточек рядом с печатным, шрифт LXGW WenKai, другим цветом ({hw})")
+    check(hw["n"] == 9 and hw["same"] and hw["ff"].startswith('"AR PL KaitiM GB Web"') and "KaiTi" in hw["ff"] and hw["color"] and hw["css"].endswith("fonts/kaiti/kaiti.css"),
+          f"[{name}] рукописный: в списке карточек рядом с печатным, шрифт кайшу AR PL KaitiM GB, другим цветом ({hw})")
+    # шрифт кайшу действительно загружается из fonts/kaiti/ - только нужные части - и рисует иначе, чем печатный
+    kf = await pg.evaluate("""(async()=>{ await document.fonts.ready; await document.fonts.load('40px "AR PL KaitiM GB Web"','你好老师');
+      const parts=performance.getEntriesByType('resource').map(r=>r.name).filter(n=>/fonts\\/kaiti\\/kaiti-\\d+\\.woff2/.test(n));
+      const c=document.createElement('canvas'); c.width=240; c.height=60; const x=c.getContext('2d');
+      const draw=f=>{ x.clearRect(0,0,240,60); x.font='40px '+f; x.fillText('你好老师',0,45); return x.getImageData(0,0,240,60).data.join(','); };
+      return {ok:document.fonts.check('40px "AR PL KaitiM GB Web"','你好老师'), parts:parts.length, differs:draw('"AR PL KaitiM GB Web"')!==draw('sans-serif')}; })()""")
+    check(kf["ok"] and kf["differs"] and 1 <= kf["parts"] <= 20, f"[{name}] рукописный: шрифт кайшу загружен, отличается от печатного, скачано частей: {kf['parts']} из 46 ({kf})")
     await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/cards"); await pg.wait_for_timeout(400)
     check(await pg.evaluate("document.querySelectorAll('.face .hw').length") >= 1, f"[{name}] рукописный: на карточке")
     await pg.evaluate("localStorage.setItem('kartochki_test_opts', JSON.stringify({dir:'dt',n:'all'}))")
