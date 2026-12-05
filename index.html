@@ -117,6 +117,11 @@ td .pron{font-size:13px;margin-top:2px}
 .grades .btn small{font-weight:400;font-size:12px;opacity:.85}
 .opts{display:grid;gap:10px;margin-top:14px}
 .opts.two{grid-template-columns:1fr 1fr}
+.fc{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.fc span{display:flex;flex-direction:column;background:var(--accent-soft);border-radius:8px;padding:6px 2px;min-width:0}
+.fc b{font-size:18px} .fc small{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.leech{display:inline-block;margin:0 0 6px}
+.cmp table{min-width:420px} .cmp th{font-size:13px;color:var(--muted);text-align:left;padding:8px;font-weight:600}
 /* раздел «Числа» */
 .dailytile{justify-content:space-between;margin:0 0 14px;color:var(--text);gap:12px;flex-wrap:nowrap}
 .numtile{justify-content:space-between;margin:0 0 14px;color:var(--text);gap:12px;flex-wrap:nowrap}
@@ -254,6 +259,7 @@ html.sheet-open{overflow:hidden}
 
 <!-- Настройки Firebase лежат в config.js (window.FIREBASE_CONFIG). Если файла нет - сайт работает в демо-режиме. -->
 <script src="config.js"></script>
+<script src="ts-fsrs.umd.js" defer></script>
 <script type="module">
 const firebaseConfig = window.FIREBASE_CONFIG || {};
 
@@ -284,14 +290,16 @@ const dayStr = n => new Date(n*864e5).toISOString().slice(0,10);         // но
 const fmtDay = n => new Date(n*864e5).toLocaleDateString("ru-RU",{day:"numeric",month:"short",timeZone:"UTC"});
 
 /* ---------- Настройки (в браузере) ---------- */
-const settings = { hand:true, nOpts:"6", tones:true, autoSpeak:false, front:"t", revFront:"t", pron:"front", shuffle:false, onlyNew:false, decomp:false, sound:true, showPron:true, sayAsk:true, toneSound:false, ...LS.get("kartochki_settings",{}) };
-const saveSettings = () => { LS.set("kartochki_settings", settings); if(settings.hand) loadHandFont(); };
+const settings = { beta:false, hand:true, nOpts:"6", tones:true, autoSpeak:false, front:"t", revFront:"t", pron:"front", shuffle:false, onlyNew:false, decomp:false, sound:true, showPron:true, sayAsk:true, toneSound:false, ...LS.get("kartochki_settings",{}) };
+const saveSettings = () => { LS.set("kartochki_settings", settings); if(settings.hand) loadHandFont();
+  if(saveSettings.beta!==settings.beta){ saveSettings.beta=settings.beta; if(typeof store!=="undefined"&&store&&user&&store.savePrefs) store.savePrefs({beta:!!settings.beta}); } };   // бета-режим - в профиле
 /* Рукописный вариант иероглифов: классический печатный кайшу 楷体 - AR PL KaitiM GB (Arphic Public License), fonts/kaiti/.
    Шрифт нарезан на 46 частей по unicode-range (tools/build_kaiti.py) - браузер скачивает только части с нужными знаками. */
 const HAND_CSS="fonts/kaiti/kaiti.css";
 function loadHandFont(){ if(document.getElementById("handcss")) return;
   const l=document.createElement("link"); l.id="handcss"; l.rel="stylesheet"; l.href=HAND_CSS; document.head.appendChild(l); }
 if(settings.hand) loadHandFont();
+saveSettings.beta=settings.beta;
 
 /* ---------- Пиньинь: тоны, цвета, сравнение ---------- */
 const TONE_MAP={};
@@ -451,6 +459,7 @@ function applyPatch(p, patch){
   if(patch.srs) p.srs={...(p.srs||{}),...patch.srs};
   if(patch.miss) p.miss={...(p.miss||{}),...patch.miss};
   if(patch.missAt) p.missAt={...(p.missAt||{}),...patch.missAt};
+  if(patch.fsrs) p.fsrs={...(p.fsrs||{}),...patch.fsrs};
   if(patch.title!=null) p.title=patch.title;
   if(patch.opened!=null) p.opened=patch.opened;
   return p;
@@ -476,7 +485,8 @@ function demoStore(){
     async removeStudying(id){ localProg.remove(id); },
     async getStats(){ return localStats.get(); },
     saveStats(pend){ localStats.add(pend); },
-    saveDaily(d,run){ localStats.addDaily(d,run); }
+    saveDaily(d,run){ localStats.addDaily(d,run); },
+    async getPrefs(){ return {}; }, savePrefs(){}
   };
 }
 
@@ -533,6 +543,7 @@ async function firebaseStore(cfg){
       if(has(patch.srs)) a.srs=patch.srs;
       if(has(patch.miss)) a.miss=patch.miss;
       if(has(patch.missAt)) a.missAt=patch.missAt;
+      if(has(patch.fsrs)) a.fsrs=patch.fsrs;
       if(patch.title!=null) a.title=patch.title;
       if(patch.opened!=null) a.opened=patch.opened;
       const w=F.writeBatch(db); w.set(progDoc(id),a,{merge:true}); if(has(b)) w.set(progDoc(id),b,{merge:true}); bg(w.commit());
@@ -549,6 +560,8 @@ async function firebaseStore(cfg){
     },
     async removeStudying(id){ if(!me) return localProg.remove(id); bg(F.deleteDoc(progDoc(id))); },
     async getStats(){ if(!me) return localStats.get(); try{ const s=await get(F.doc(db,"users",me.uid,"meta","stats")); return s.exists()?{days:{},...s.data()}:{days:{}}; }catch{ return {days:{}}; } },
+    async getPrefs(){ if(!me) return {}; try{ const s=await get(F.doc(db,"users",me.uid,"meta","prefs")); return s.exists()?s.data():{}; }catch{ return {}; } },
+    savePrefs(pr){ if(!me) return; bg(F.setDoc(F.doc(db,"users",me.uid,"meta","prefs"),pr,{merge:true})); },
     saveDaily(d,run){ if(!me) return localStats.addDaily(d,run);   // попытки дня копятся списком
       bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),{daily:{[d]:{runs:F.arrayUnion(run)}}},{merge:true})); },
     saveStats(pend){ if(!me) return localStats.add(pend);
@@ -573,6 +586,37 @@ function recordAnswer(ok, fix){                    // fix - «засчитать
 }
 function flushStats(){ clearTimeout(statsDirty); statsDirty=null; if(!Object.keys(statsPend).length) return; const p=statsPend; statsPend={}; store.saveStats(p); }
 function streak(){ let n=0, d=today(); if(!stats.days[dayStr(d)]) d--; while(stats.days[dayStr(d)]?.n){ n++; d--; } return n; }
+
+/* ---------- Научное повторение: FSRS (ts-fsrs, параллельно с SM-2) ----------
+   Оба расписания живут рядом: srs{} - SM-2 (как раньше), fsrs{} - FSRS. FSRS обновляется при каждом ответе в любом тренажёре
+   (в расчёт идёт первый ответ дня по карточке), SM-2 - там же, где раньше. Переключатель settings.beta выбирает,
+   по какому расписанию отбирать карточки («к повторению», «Повторение», ежедневный тест). */
+const FSRS_RETENTION=0.9;        // request_retention
+const FSRS_NEW_PER_DAY=10;       // новых карточек в ежедневном тесте (бета)
+const FSRS_LEECH=6;              // «пиявка» - столько и больше провалов (lapses)
+const FSRS_FAMILIAR_S=3;         // знакомая карточка - стабильность от 3 дней
+let FSL=null, FSX=null;          // библиотека и планировщик (ts-fsrs грузится отдельным скриптом)
+function fsrsApi(){ if(!FSX&&window.FSRS){ FSL=window.FSRS; FSX=FSL.fsrs(FSL.generatorParameters({request_retention:FSRS_RETENTION,enable_fuzz:true})); } return FSX; }
+const dayMs=d=>d*864e5+tzMs();                      // начало локального дня (номер дня → мс)
+const fsDay=ms=>Math.floor((ms-tzMs())/864e5);      // мс → номер локального дня
+const r4=x=>Math.round(x*1e4)/1e4;
+// компактное хранение: due/last - мс, stab - стабильность (дни), diff - сложность 1-10, state 0 новая/1 изучение/2 повторение/3 переучивание
+const fsToCard=x=>({due:new Date(x.due),stability:x.stab,difficulty:x.diff,elapsed_days:0,scheduled_days:0,reps:x.reps||0,lapses:x.lapses||0,
+  state:x.state,learning_steps:x.step||0,last_review:x.last?new Date(x.last):undefined});
+const fsFromCard=c=>({due:+c.due,stab:r4(c.stability),diff:r4(c.difficulty),reps:c.reps,lapses:c.lapses,state:c.state,last:c.last_review?+c.last_review:null,step:c.learning_steps||0});
+// перенос из SM-2: при удержании 0.9 вероятность вспомнить падает до 0.9 ровно через «стабильность» дней,
+// поэтому стабильность ≈ текущему интервалу; сложность - из коэффициента лёгкости (2.5 → 5, 1.3 → 9, 3.0 → 3.3)
+function fsFromSm2(r){
+  const int=Math.max(0,r.int||0), stab=Math.max(0.5,int||0.5), diff=Math.min(10,Math.max(1,5+(2.5-(r.ease||2.5))*10/3));
+  return {due:dayMs(r.due),stab:r4(stab),diff:r4(diff),reps:r.reps||0,lapses:r.lapses||0,state:r.reps&&int>=1?2:1,last:dayMs(r.due-int)+432e5,step:0};
+}
+// оценка ответа: неверно - Again; верно медленно (выбор > 10 с, ввод > 20 с) или после подсказки - Hard; быстро (< 3 с / < 6 с) - Easy; иначе Good
+function fsRating(ok,ms,kind,hint){
+  if(!ok) return 1; if(hint) return 2;
+  const slow=kind==="write"?20000:10000, fast=kind==="write"?6000:3000;
+  return ms>slow?2:ms<fast?4:3;
+}
+const fsRetr=x=>{ const f=fsrsApi(); if(!f||!x) return 1; try{ return f.retrievability(fsToCard(x),new Date(),false); }catch{ return 1; } };
 
 /* ---------- Интервальное повторение (упрощённый SM-2) ---------- */
 function nextSrs(st, grade){                   // grade: 0 не помню, 1 трудно, 2 помню, 3 легко
@@ -605,8 +649,8 @@ function loadHanzi(){
 }
 const RAD_RU={"人":"человек","亻":"человек","入":"входить","八":"восемь","儿":"ноги","冂":"рамка","冖":"покров","冫":"лёд","几":"столик","凵":"яма","刀":"нож","刂":"нож","力":"сила","勹":"обёртывать","匕":"ложка","匚":"ящик","十":"десять","卜":"гадать","卩":"печать","厂":"обрыв","厶":"личный","又":"рука, снова","口":"рот","囗":"ограда","土":"земля","士":"учёный","夂":"идти медленно","夕":"вечер","大":"большой","女":"женщина","子":"ребёнок","宀":"крыша","寸":"вершок","小":"маленький","尸":"тело","山":"гора","巛":"река","川":"река","工":"работа","己":"сам","巾":"ткань","干":"щит","幺":"маленький","广":"навес","廴":"шагать","弓":"лук","彡":"узор","彳":"шаг","心":"сердце","忄":"сердце","戈":"алебарда","户":"дверь","手":"рука","扌":"рука","支":"ветвь","攵":"действие","文":"письмена","斗":"ковш","斤":"топор","方":"сторона","日":"солнце","曰":"говорить","月":"луна, плоть","木":"дерево","欠":"нехватка","止":"стоять","歹":"смерть","殳":"оружие","毛":"шерсть","气":"пар","水":"вода","氵":"вода","火":"огонь","灬":"огонь","爪":"когти","父":"отец","片":"пластина","牛":"бык","牜":"бык","犬":"собака","犭":"зверь","玉":"яшма","王":"царь, яшма","瓦":"черепица","甘":"сладкий","生":"жизнь","用":"использовать","田":"поле","疒":"болезнь","白":"белый","皮":"кожа","皿":"сосуд","目":"глаз","矛":"копьё","矢":"стрела","石":"камень","示":"алтарь","礻":"алтарь","禾":"злак","穴":"пещера","立":"стоять","竹":"бамбук","⺮":"бамбук","米":"рис","糸":"шёлк","纟":"шёлк","缶":"кувшин","网":"сеть","罒":"сеть","羊":"баран","羽":"перо","老":"старый","耳":"ухо","肉":"мясо","臣":"слуга","自":"сам","至":"достигать","舌":"язык","舟":"лодка","色":"цвет","艹":"трава","虍":"тигр","虫":"насекомое","血":"кровь","行":"идти","衣":"одежда","衤":"одежда","西":"запад","见":"видеть","見":"видеть","角":"рог","言":"речь","讠":"речь","谷":"долина","豆":"боб","豕":"свинья","贝":"раковина, деньги","貝":"раковина, деньги","赤":"красный","走":"идти","足":"нога","⻊":"нога","身":"тело","车":"повозка","車":"повозка","辛":"горький","辰":"время","辶":"движение","阝":"холм, город","酉":"сосуд","里":"деревня","金":"металл","钅":"металл","长":"длинный","门":"дверь","門":"дверь","隹":"птица","雨":"дождь","青":"синий","非":"не","面":"лицо","革":"кожа","音":"звук","页":"голова","頁":"голова","风":"ветер","飞":"летать","食":"еда","饣":"еда","首":"голова","香":"аромат","马":"лошадь","馬":"лошадь","骨":"кость","高":"высокий","鬼":"дух","鱼":"рыба","魚":"рыба","鸟":"птица","鳥":"птица","鹿":"олень","黄":"жёлтый","黑":"чёрный","鼻":"нос","齿":"зуб","龙":"дракон","一":"один","丨":"вертикальная черта","丶":"точка","丿":"откидная черта","乙":"изгиб","亅":"крюк","二":"два","亠":"крышка","中":"середина","也":"тоже"};
 function compsOf(ch){ const e=HANZI&&HANZI[ch]; if(e==null) return null; const [dec,rad]=e.split("|"); return {parts:[...dec.replace(/[⿰-⿿？]/g,"")], rad:rad||""}; }
-function decompHtml(c, deck){
-  if(!settings.decomp) return "";
+function decompHtml(c, deck, force){
+  if(!settings.decomp&&!force) return "";
   const chars=[...c.t].filter(ch=>/[㐀-鿿]/.test(ch));
   if(!chars.length) return "";
   if(!HANZI) return `<div class="decomp muted">Загрузка разбора…</div>`;
@@ -684,18 +728,20 @@ async function loadDeck(idsStr, starOnly){
   if(!sets.length){ if(lv()) notFound(); return null; }
   const progs={}, own={}, timers={}, dirty={};
   await Promise.all(sets.map(async s=>{ const p=await store.getProgress(s.id);
-    progs[s.id]={known:new Set(p.known||[]),srs:p.srs||{},miss:p.miss||{},missAt:p.missAt||{},starred:new Set(p.starred||[])}; own[s.id]=!!user&&s.ownerId===user.uid; }));
+    progs[s.id]={known:new Set(p.known||[]),srs:p.srs||{},fsrs:p.fsrs||{},miss:p.miss||{},missAt:p.missAt||{},starred:new Set(p.starred||[])}; own[s.id]=!!user&&s.ownerId===user.uid; }));
   let cards=[]; sets.forEach(s=>s.cards.forEach(c=>cards.push({...c,sid:s.id,lang:s.lang||"auto"})));
   if(starOnly){ cards=cards.filter(c=>progs[c.sid].starred.has(c.id));
     if(!cards.length){ if(lv()) app.innerHTML=`<p class="small"><a href="#/">← Назад</a></p><div class="panel">Отмеченных карточек нет. Отмечайте трудные карточки звёздочкой ☆ во время занятий или в списке карточек.</div>`; return null; } }
   // dirty[sid] - что изменилось с последней записи; на сервер уходят только эти изменения
-  const mark=(sid,kind,id)=>{ const d=dirty[sid]||={known:new Set(),starred:new Set(),srs:new Set(),miss:new Set()}; d[kind].add(id); };
+  const mark=(sid,kind,id)=>{ const d=dirty[sid]||={known:new Set(),starred:new Set(),srs:new Set(),fsrs:new Set(),miss:new Set()}; d[kind].add(id); };
+  const fsPrev=new Map();   // состояние FSRS до сегодняшнего ответа - чтобы «засчитать» мог заменить оценку
   // старые данные без missAt: такие ошибки просто не считаются «недавними»
   const flush=sid=>{ clearTimeout(timers[sid]); delete timers[sid]; const d=dirty[sid]; if(!d) return; delete dirty[sid];
     const p=progs[sid], s=sets.find(x=>x.id===sid), patch={};
     if(d.known.size){ patch.knownAdd=[...d.known].filter(x=>p.known.has(x)); patch.knownDel=[...d.known].filter(x=>!p.known.has(x)); }
     if(d.starred.size){ patch.starAdd=[...d.starred].filter(x=>p.starred.has(x)); patch.starDel=[...d.starred].filter(x=>!p.starred.has(x)); }
     if(d.srs.size) patch.srs=Object.fromEntries([...d.srs].map(x=>[x,p.srs[x]]));
+    if(d.fsrs.size) patch.fsrs=Object.fromEntries([...d.fsrs].map(x=>[x,p.fsrs[x]]));
     if(d.miss.size){ patch.miss=Object.fromEntries([...d.miss].map(x=>[x,p.miss[x]||0]));
       const at=[...d.miss].filter(x=>p.missAt[x]!=null); if(at.length) patch.missAt=Object.fromEntries(at.map(x=>[x,p.missAt[x]])); }
     if(!own[sid]){ patch.title=s.title; patch.opened=Date.now(); }
@@ -712,6 +758,19 @@ async function loadDeck(idsStr, starOnly){
     toggleStar(c){ const st=progs[c.sid].starred, on=!st.has(c.id); on?st.add(c.id):st.delete(c.id); mark(c.sid,"starred",c.id); this.save(c.sid); return on; },
     miss(c){ const m=progs[c.sid].miss; m[c.id]=(m[c.id]||0)+1; progs[c.sid].missAt[c.id]=today(); mark(c.sid,"miss",c.id); this.save(c.sid); },
     missN:c=>progs[c.sid].miss[c.id]||0,
+    // FSRS: сохранённое состояние, иначе - перенос из SM-2 (не сохраняется, пока не будет ответа), иначе null (новая)
+    fsrsState:c=>{ const p=progs[c.sid]; return p.fsrs[c.id]||(p.srs[c.id]?fsFromSm2(p.srs[c.id]):null); },
+    // ответ по карточке для FSRS: в расчёт идёт первый ответ дня; replace - заменить сегодняшнюю оценку (кнопка «засчитать»)
+    fsrsReview(c,rating,replace){
+      const f=fsrsApi(); if(!f) return; const p=progs[c.sid], key=c.sid+"\u0001"+c.id;
+      let cur=p.fsrs[c.id];
+      if(replace){ if(!fsPrev.has(key)) return; cur=fsPrev.get(key); }
+      else { if(cur&&cur.last&&fsDay(cur.last)===today()) return; fsPrev.set(key,cur||null); }
+      if(!cur&&p.srs[c.id]) cur=fsFromSm2(p.srs[c.id]);
+      const now=new Date();
+      p.fsrs[c.id]=fsFromCard(f.next(cur?fsToCard(cur):FSL.createEmptyCard(now),now,rating).card);
+      mark(c.sid,"fsrs",c.id); this.save(c.sid);
+    },
     missAt:c=>progs[c.sid].missAt[c.id],
     unmiss(c){ const m=progs[c.sid].miss; if(m[c.id]){ m[c.id]--; mark(c.sid,"miss",c.id); this.save(c.sid); } },
     save(sid){ clearTimeout(timers[sid]); timers[sid]=setTimeout(()=>flush(sid),700); },
@@ -723,6 +782,16 @@ function notFound(){
   app.innerHTML=`<div class="panel center" style="padding:30px"><h1>Набор не найден</h1>
   <p class="muted">Возможно, его удалили или автор закрыл доступ по ссылке.</p>${user?"":`<p>Если это ваш набор - <a href="#/login">войдите</a>.</p>`}<p><a href="#/">На главную</a></p></div>`;
 }
+// состояние FSRS из прогресса (без колоды): сохранённое или перенос из SM-2
+const progFs=(p,id)=>(p.fsrs&&p.fsrs[id])||(p.srs&&p.srs[id]?fsFromSm2(p.srs[id]):null);
+// подошёл ли срок карточки: в бета-режиме - по FSRS, иначе - по SM-2 (p - прогресс набора)
+const progDue=(p,id,t=today())=>{ if(settings.beta){ const x=progFs(p,id); return !!x&&fsDay(x.due)<=t; } const r=p.srs&&p.srs[id]; return !!r&&r.due<=t; };
+const isDue=(deck,c,t=today())=>{ if(settings.beta){ const x=deck.fsrsState(c); return !!x&&fsDay(x.due)<=t; } const r=deck.srs(c); return !!r&&r.due<=t; };
+// прогноз на 7 дней (бета): сколько карточек подойдёт в каждый день; просроченные - в «сегодня»
+function forecast7(list){ const t=today(), out=Array(7).fill(0); list.forEach(x=>{ if(!x) return; const d=Math.max(0,fsDay(x.due)-t); if(d<7) out[d]++; }); return out; }
+const WK=["вс","пн","вт","ср","чт","пт","сб"];
+const forecastHtml=f=>`<div class="fc">${f.map((n,k)=>`<span><b>${n}</b><small>${k?k===1?"завт.":WK[new Date((today()+k)*864e5).getUTCDay()]:"сег."}</small></span>`).join("")}</div>`;
+const leech=x=>!!x&&(x.lapses||0)>=FSRS_LEECH;
 const dueInfo=(cards,getSrs)=>{ const t=today(); let due=0,fresh=0,long=0; cards.forEach(c=>{ const s=getSrs(c); if(!s) fresh++; else { if(s.due<=t) due++; if(s.int>=21) long++; } }); return {due,fresh,long}; };
 
 /* ---------- Разбор вставленного списка ---------- */
@@ -786,7 +855,7 @@ window.addEventListener("offline",()=>{ renderHeader(); toast("Нет интер
 const demoNote=()=>store.demo?`<div class="note"><b>Демо-режим.</b> Данные хранятся только в этом браузере. Чтобы включить вход, синхронизацию между iPhone и компьютером и доступ для других людей, подключите Firebase по инструкции.</div>`:"";
 const loading=()=>{ app.innerHTML=`<div class="spin">Загрузка…</div>`; };
 const seg=(obj,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button data-o="${key}" data-v="${v}" class="${String(obj[key])===String(v)?"on":""}">${l}</button>`).join("")}</span>`;
-const GLOBAL_KEYS=new Set(["hand","front","pron","shuffle","onlyNew","revFront","nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp"]);   // общие настройки хранятся в settings
+const GLOBAL_KEYS=new Set(["beta","hand","front","pron","shuffle","onlyNew","revFront","nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp"]);   // общие настройки хранятся в settings
 const bindSeg=(obj,onChange,root=document)=>$$("[data-o]",root).forEach(b=>b.onclick=()=>{ const k=b.dataset.o, v=b.dataset.v, val=v==="true"?true:v==="false"?false:v;
   const target=GLOBAL_KEYS.has(k)?settings:obj; target[k]=val; if(target===settings) saveSettings(); onChange(k); });
 
@@ -879,8 +948,8 @@ async function viewHome(fromRoute){
   // к повторению сегодня: по прогрессу всех наборов
   const t=today(), stMap=Object.fromEntries(st.map(x=>[x.id,x]));
   let due=0;
-  [...mine,...shared,...avail].forEach(s=>{ const srs=stMap[s.id]?.srs||{}; s.cards.forEach(c=>{ if(srs[c.id]&&srs[c.id].due<=t) due++; }); });
-  const anySrs=st.some(x=>x.srs&&Object.keys(x.srs).length);
+  [...mine,...shared,...avail].forEach(s=>{ const pr=stMap[s.id]||{}; s.cards.forEach(c=>{ if(progDue(pr,c.id,t)) due++; }); });
+  const anySrs=st.some(x=>(x.srs&&Object.keys(x.srs).length)||(settings.beta&&x.fsrs&&Object.keys(x.fsrs).length));
   let stars=0;
   [...mine,...shared,...avail].forEach(s=>{ const sr=new Set(stMap[s.id]?.starred||[]); s.cards.forEach(c=>{ if(sr.has(c.id)) stars++; }); });
   const sel=homeSel;
@@ -893,7 +962,7 @@ async function viewHome(fromRoute){
     const useFolders=names.length>1||(names.length===1&&names[0]!=="");
     return useFolders?names.map(f=>`<div class="folder-h"><h3 style="margin:18px 0 8px">${f?esc(f):"Без папки"}</h3>${sel?`<a href="#" class="small" data-selfolder="${esc(pref+":"+f)}">выбрать всю папку</a>`:""}</div>
       <div class="grid">${groups[f].map(setTile).join("")}</div>`).join(""):`<div class="grid">${list.map(setTile).join("")}</div>`; };
-  const setTile=s=>{ const srs=stMap[s.id]?.srs||{}; const d=s.cards.filter(c=>srs[c.id]&&srs[c.id].due<=t).length;
+  const setTile=s=>{ const pr=stMap[s.id]||{}; const d=s.cards.filter(c=>progDue(pr,c.id,t)).length;
     return `<a class="panel setcard ${sel&&sel.has(s.id)?"sel":""}" href="#/set/${s.id}" data-id="${s.id}">${sel?`<span class="chk"></span>`:""}
       <b>${esc(s.title)}</b><span class="muted small">${plural(s.cards.length,"карточка","карточки","карточек")}</span>
       ${s.shared?` <span class="badge">общий</span>`:s.public?` <span class="badge">по ссылке</span>`:""}${d?` <span class="badge warn">повторить ${d}</span>`:""}</a>`; };
@@ -1068,13 +1137,16 @@ async function viewSet(id){
   const deck=await loadDeck(id); if(!lv()||!deck) return;
   const s=deck.sets[0], own=!!user&&s.ownerId===user.uid;
   const known=deck.cards.filter(deck.isKnown).length, N=s.cards.length;
-  const di=dueInfo(deck.cards,deck.srs), stars=deck.cards.filter(deck.isStar).length;
+  const di=settings.beta
+    ? (()=>{ let due=0,fresh=0,long=0; deck.cards.forEach(c=>{ const x=deck.fsrsState(c); if(!x) fresh++; else { if(isDue(deck,c)) due++; if(x.stab>=21) long++; } }); return {due,fresh,long}; })()
+    : dueInfo(deck.cards,deck.srs), stars=deck.cards.filter(deck.isStar).length;
   if(!own) store.saveProgress(id,{title:s.title,opened:Date.now()});
-  const rowHtml=c=>`<tr data-cid="${esc(c.id)}"><td>${hz(c.t)}${spkBtn(c,"inline")}${pronHtml(c)}</td><td>${esc(c.d)}${noteHtml(c)}</td><td class="acts">${starHtml(deck.isStar(c))}${own?`<button class="iconb" data-edit title="Изменить карточку" aria-label="Изменить">✎</button>`:""}</td></tr>`;
+  const rowHtml=c=>`<tr data-cid="${esc(c.id)}"><td>${hz(c.t)}${spkBtn(c,"inline")}${settings.beta&&leech(deck.fsrsState(c))?` <span class="badge warn" title="Часто забывается">трудная</span>`:""}${pronHtml(c)}</td><td>${esc(c.d)}${noteHtml(c)}</td><td class="acts">${starHtml(deck.isStar(c))}${own?`<button class="iconb" data-edit title="Изменить карточку" aria-label="Изменить">✎</button>`:""}</td></tr>`;
   app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a>${s.folder?` <span class="muted">· ${esc(s.folder)}</span>`:""}</p>
     <h1>${esc(s.title)}</h1>${s.description?`<p class="muted">${esc(s.description)}</p>`:""}
     <div class="panel"><div class="row" style="justify-content:space-between"><span>${plural(N,"карточка","карточки","карточек")}</span><span class="muted small">знаю ${known} из ${N} · в долгой памяти ${di.long}</span></div>
-    <div class="progress"><i style="width:${N?di.long/N*100:0}%"></i><i class="b" style="width:${N?Math.max(0,known-di.long)/N*100:0}%"></i></div></div>
+    <div class="progress"><i style="width:${N?di.long/N*100:0}%"></i><i class="b" style="width:${N?Math.max(0,known-di.long)/N*100:0}%"></i></div>
+    ${settings.beta?`<p class="small" style="margin:10px 0 4px"><b>Сегодня к повторению: ${di.due}</b> <span class="badge">бета</span></p>${forecastHtml(forecast7(deck.cards.map(deck.fsrsState)))}`:""}</div>
     <div class="modes">
       <a class="panel mode" href="#/study/${id}/review"><b>Повторение</b><span class="muted small">${di.due?`<span class="badge warn">${di.due} к повторению</span> `:""}${di.fresh?`новых: ${di.fresh}`:di.due?"":"на сегодня всё"}</span></a>
       <a class="panel mode" href="#/study/${id}/cards"><b>Карточки</b><span class="muted small">Переворачивайте и отмечайте, что знаете</span></a>
@@ -1226,7 +1298,7 @@ function viewCards(deck){
   function flip(){ flipped=!flipped; $("#card")?.classList.toggle("flipped",flipped); if(flipped&&opt.front==="d") autoSay(order[i]); }
   function mark(k){
     const c=order[i]; if(!c) return;
-    deck.setKnown(c,k); recordAnswer(k);
+    deck.setKnown(c,k); recordAnswer(k); if(deck.fsrsReview) deck.fsrsReview(c,k?3:1);
     if(k) round.k++; else { round.u++; unknown.push(c); deck.miss(c); }
     i++; flipped=false; render(true);
   }
@@ -1300,6 +1372,8 @@ const SB={
       <p class="muted small" style="margin:8px 0 0">Пиньинь можно вводить с цифрами тонов: <code>ding1</code>, <code>zhong1guo2</code>, <code>lv4</code> - это то же, что <code>dīng</code>, <code>zhōngguó</code>, <code>lǜ</code>. Пробелы не важны.</p>`,
   toneSound:()=>canSpeak?`<label>Тоны: подсказка звуком</label>${seg(settings,"toneSound",[[false,"Без звука"],[true,"Озвучивать слово"]])}<p class="muted small" style="margin:6px 0 0">Со звуком тренируется слух, без звука - память.</p>`:"",
   toneColors:()=>`<label>Цвета тонов</label>${seg(settings,"tones",[[true,"Цветом"],[false,"Без цвета"]])}`,
+  beta:()=>`<label>Научное повторение (бета)</label>${seg(settings,"beta",[[false,"Выкл"],[true,"Вкл"]])}
+    <p class="muted small" style="margin:6px 0 0">Интервальное повторение FSRS, режим «вспомни сам», похожие варианты ответов. Тестовый режим.</p>`,
   hand:()=>`<label>Рукописный вариант иероглифов</label>${seg(settings,"hand",[[true,"Вкл"],[false,"Выкл"]])}`
 };
 const GEAR_SVG=`<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5L19.4 13zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" transform="translate(-1 0)"/></svg>`;
@@ -1389,8 +1463,30 @@ const QT={
   nrp:{num:true,name:"Числа: пиньинь → цифры",need:c=>c.num!=null},
   nra:{num:true,name:"Числа: на слух → цифры",need:c=>c.num!=null&&canSpeak},
   ncz:{num:true,name:"Числа: число → по-китайски",need:c=>c.num!=null,kind:"choice"},
-  nzc:{num:true,name:"Числа: по-китайски → число",need:c=>c.num!=null,kind:"choice"}
+  nzc:{num:true,name:"Числа: по-китайски → число",need:c=>c.num!=null,kind:"choice"},
+  // «вспомни сам» (бета): пользователь вспоминает и оценивает себя сам
+  rct:{name:"Вспомни: иероглиф → перевод и пиньинь",need:()=>true,kind:"recall"},
+  rcd:{name:"Вспомни: перевод → иероглиф",need:()=>true,kind:"recall"},
+  rcl:{name:"Вспомни: на слух",need:()=>canSpeak,kind:"recall"}
 };
+const RECALL_TYPES=["rct","rcd","rcl"];
+const RECALL_GRADES=["Не вспомнил","Трудно","Вспомнил","Легко"];
+// похожие неправильные варианты (бета): общий ключ или компонент (hanzi.json), тот же слог пиньиня в другом тоне, похожий перевод
+function simScore(c,x){
+  let sc=0;
+  if(HANZI){ const ca=[...c.t].map(compsOf).filter(Boolean), xa=[...x.t].map(compsOf).filter(Boolean);
+    const cp=new Set(ca.flatMap(d=>d.parts)), cr=new Set(ca.map(d=>d.rad).filter(Boolean));
+    if(xa.some(d=>d.parts.some(p=>cp.has(p)))) sc+=3; if(xa.some(d=>d.rad&&cr.has(d.rad))) sc+=2; }
+  if(c.p&&x.p){ const a=pinyinKey(c.p,false), b=pinyinKey(x.p,false);
+    if(a&&a===b) sc+=3; else if(a.split("|").filter(Boolean).some(y=>b.split("|").includes(y))) sc+=2; }
+  const w=v=>normAns(v).split(" ").filter(z=>z.length>=3), cw=new Set(w(c.d)); if(w(x.d).some(z=>cw.has(z))) sc+=2;
+  return sc;
+}
+function pickWrong(pool,c,field,deck,k){
+  if(!deck.similar) return shuffle(pool).slice(0,k);
+  const byVal=new Map(); deck.cards.forEach(x=>{ const v=x[field]; if(pool.includes(v)&&!byVal.has(v)) byVal.set(v,x); });
+  return [...byVal.entries()].map(([v,x])=>[v,simScore(c,x)+Math.random()*0.9]).sort((a,b)=>b[1]-a[1]).slice(0,k).map(a=>a[0]);
+}
 const Q_FIELD={td:"d",dt:"t",tp:"p",lt:"t",ld:"d",pt:"p"};
 const enoughOpts=(deck,t)=>!Q_FIELD[t]||new Set(deck.cards.map(c=>c[Q_FIELD[t]]).filter(Boolean)).size>=2;
 // неправильные варианты «пиньинь → иероглиф»: без омофонов (тот же пиньинь - иначе правильных ответов два)
@@ -1407,7 +1503,13 @@ function makeQ(type,c,deck,o={}){
   }
   if(type==="pt"){   // пиньинь → иероглиф: под вариантами пиньинь не показываем и до ответа не озвучиваем
     return {type,kind:"choice",card:c,head:"Пиньинь",prompt:"Выберите иероглиф",askHtml:`<div class="pybig">${toneHtml(c.p)}</div>`,
-      ans:c.t,options:shuffle([c.t,...shuffle(ptPool(c,deck)).slice(0,nOpts()-1)]),optHtml:v=>fieldHtml("t",v),say:ex?"none":"after",ansHtml:fieldHtml("t",c.t)};
+      ans:c.t,options:shuffle([c.t,...pickWrong(ptPool(c,deck),c,"t",deck,nOpts()-1)]),optHtml:v=>fieldHtml("t",v),say:ex?"none":"after",ansHtml:fieldHtml("t",c.t)};
+  }
+  if(QT[type]&&QT[type].kind==="recall"){   // «вспомни сам»: показан иероглиф, перевод или звук; ответ - после «Показать»
+    const listen=type==="rcl";
+    return {type,kind:"recall",card:c,head:listen?"Прослушайте и вспомните":type==="rcd"?"Перевод":"Иероглиф",
+      prompt:type==="rcd"?"Вспомните иероглиф и пиньинь, затем нажмите «Показать»":"Вспомните перевод и пиньинь, затем нажмите «Показать»",
+      askHtml:listen?"":type==="rcd"?esc(c.d):term(false),say:listen?"listen":"none",ans:"",ansHtml:`${hz(c.t)} ${toneHtml(c.p||"")} - ${esc(c.d)}`};
   }
   if(["td","dt","tp","lt","ld"].includes(type)){
     const field={td:"d",dt:"t",tp:"p",lt:"t",ld:"d"}[type], listen=type==="lt"||type==="ld";
@@ -1416,7 +1518,7 @@ function makeQ(type,c,deck,o={}){
     const say=listen?"listen":type==="dt"?(ex?"none":"after"):type==="tp"?(ex?"none":sayAsk?"ask":"after"):(sayAsk?"ask":"after");
     return {type,kind:"choice",card:c,head:listen?"Прослушайте":type==="dt"?"Перевод":"Иероглиф",
       prompt:listen?(type==="lt"?"Что прозвучало?":"Что означает услышанное слово?"):"Выберите "+{td:"перевод",dt:"иероглиф",tp:"пиньинь"}[type],
-      askHtml:listen?"":type==="dt"?esc(c.d):term(type==="td"&&showPron),ans,options:shuffle([ans,...shuffle(pool).slice(0,nOpts()-1)]),optHtml,say,ansHtml:fieldHtml(field,ans)};
+      askHtml:listen?"":type==="dt"?esc(c.d):term(type==="td"&&showPron),ans,options:shuffle([ans,...pickWrong(pool,c,field,deck,nOpts()-1)]),optHtml,say,ansHtml:fieldHtml(field,ans)};
   }
   const dir={wtp:"tp",wdt:"dt",wtd:"td"}[type], ans=dir==="tp"?c.p:dir==="dt"?c.t:c.d;
   return {type,kind:"write",card:c,dir,head:dir==="dt"?"Перевод":"Иероглиф",prompt:{tp:"Напишите пиньинь",dt:"Напишите иероглиф",td:"Напишите перевод"}[dir],
@@ -1441,12 +1543,12 @@ const qSummary=q=>`<b>${hz(q.card.t)}</b>${q.card.p&&!["tp","wtp","tone"].includ
 let quizKey=null;
 function runQuiz(deck,cfg){
   const live=alive();
-  let i=0, q=null, answered=false, selK=null, right=0, done=false;
+  let i=0, q=null, answered=false, selK=null, right=0, done=false, shownAt=0;
   const wrong=[], log=[];
   function show(){
     if(!live()||done) return;
     q=cfg.next(i,log); if(!q) return finish();
-    answered=false; selK=null;
+    answered=false; selK=null; shownAt=Date.now(); recallShown=false;
     const listen=q.say==="listen", hoverless=matchMedia("(hover:none)").matches;
     app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${cfg.exam||deck.noStar?"":starHtml(deck.isStar(q.card))}<span class="muted small" id="qcnt">${cfg.counter?cfg.counter(i,q):cfg.total?`${i+1} / ${cfg.total}`:`№ ${i+1} · верно ${right}`}</span>${cfg.settings?gearBtn():""}${cfg.endless?`<button class="btn small" id="stop">Стоп</button>`:""}</span></div>
       ${cfg.progress?`<div class="progress"><i class="b" style="width:${cfg.progress(i)*100}%"></i></div>`:cfg.total?`<div class="progress"><i class="b" style="width:${i/cfg.total*100}%"></i></div>`:""}
@@ -1455,7 +1557,7 @@ function runQuiz(deck,cfg){
       <div class="panel question" id="qp">${q.say==="ask"?spkBtn({...q.card,lang:q.card.lang==="off"?"auto":q.card.lang}):""}<div class="muted small" style="margin-bottom:8px">${q.head}</div>
         ${listen?`<button class="bigplay spk" data-say="${esc(q.card.t)}" data-lang="${esc(sayLang(q.card))}" aria-label="Прослушать">${PLAY_SVG}</button><div class="muted small">нажмите, чтобы прослушать ещё раз${hoverless?"":" (пробел)"}</div>`:q.askHtml}</div>
       <p class="muted small" style="margin:14px 0 0">${q.prompt}${q.kind==="choice"&&!hoverless?` · клавиши 1-${Math.min(9,q.options.length)}`:""}</p>
-      ${q.kind==="build"?buildHtml(q,cfg):q.kind==="choice"?`<div class="opts${q.options.length>4&&q.options.every(o=>[...String(o)].length<=14)?" two":""}">${q.options.map((o,k)=>`<button class="opt" data-k="${k}"><span class="k">${k+1}</span><span class="ot">${q.optHtml(o)}</span></button>`).join("")}</div>`
+      ${q.kind==="recall"?`<div class="row" style="margin-top:14px"><button class="btn primary" id="rshow" style="width:100%">Показать</button></div>`:q.kind==="build"?buildHtml(q,cfg):q.kind==="choice"?`<div class="opts${q.options.length>4&&q.options.every(o=>[...String(o)].length<=14)?" two":""}">${q.options.map((o,k)=>`<button class="opt" data-k="${k}"><span class="k">${k+1}</span><span class="ot">${q.optHtml(o)}</span></button>`).join("")}</div>`
         :`<form id="af" autocomplete="off"><input type="text" class="answer-in" id="ans" placeholder="${q.placeholder}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"${q.numeric?' inputmode="numeric" maxlength="3"':""}>
           <div class="row" style="margin-top:12px"><button class="btn primary" type="submit" id="chk">${cfg.exam?"Далее":"Ответить"}</button>${cfg.exam?"":`<button class="btn ghost" type="button" id="idk">Не знаю</button>`}</div></form>`}
       <div id="fb"></div><div id="nxw" class="row" style="margin-top:12px"></div>`;
@@ -1464,6 +1566,7 @@ function runQuiz(deck,cfg){
     const st=$("#stop"); if(st) st.onclick=finish;
     const gr=$("#gear"); if(gr) gr.onclick=()=>openSheet(cfg.settings,()=>{ const inp=$("#ans"); if(inp&&!answered) try{ inp.focus({preventScroll:true}); }catch{} });
     if(q.kind==="choice") $$(".opt").forEach(b=>b.onclick=()=>choose(+b.dataset.k));
+    else if(q.kind==="recall") $("#rshow").onclick=showRecall;
     else if(q.kind==="build"){ built=[]; drawBuilt();
       $$("[data-nk]").forEach(b=>b.onclick=()=>pressKey(b.dataset.nk));
       $("#nbs").onclick=()=>pressKey("back"); $("#nbc").onclick=()=>pressKey("clear");
@@ -1475,6 +1578,16 @@ function runQuiz(deck,cfg){
       $("#af").onsubmit=e=>{ e.preventDefault(); if(answered) return next(); if(cfg.exam||inp.value.trim()) submit(inp.value); };
       const idk=$("#idk"); if(idk) idk.onclick=()=>{ if(!answered) submit(""); }; }
     if(listen) speak(q.card.t,sayLang(q.card)); else if(q.say==="ask") autoSay(q.card);
+  }
+  // «вспомни сам»: «Показать» открывает ответ и 4 оценки
+  let recallShown=false;
+  function showRecall(){
+    if(answered||recallShown||q.kind!=="recall") return; recallShown=true; const c=q.card;
+    $("#rshow").parentNode.remove();
+    $("#fb").innerHTML=`<div class="fb"><div class="reveal-card"><span class="rv-t">${hz(c.t)}</span>${c.p?` <span class="rv-p">${toneHtml(c.p)}</span>`:""} - ${esc(c.d)}</div>${cfg.rich?decompHtml(c,deck,true):""}</div>`;
+    $("#nxw").innerHTML=`<div class="grades" style="width:100%">${RECALL_GRADES.map((l,g)=>`<button class="btn ${["dont","hard","know","easy"][g]}" data-rg="${g}">${l}</button>`).join("")}</div>`;
+    $$("[data-rg]").forEach(b=>b.onclick=()=>submit(+b.dataset.rg));
+    if(q.say!=="listen") autoSay(c);
   }
   // сборка числа: built - нажатые иероглифы
   let built=[];
@@ -1493,24 +1606,28 @@ function runQuiz(deck,cfg){
   function submit(given){
     if(answered) return; answered=true;
     let ok, note="";
-    if(q.kind==="choice"||q.kind==="build") ok=given===q.ans; else ({ok,note}=checkWrite(q,given,(typeof cfg.tonesReq==="function"?cfg.tonesReq():cfg.tonesReq)!==false));
+    if(q.kind==="recall") ok=given>0;
+    else if(q.kind==="choice"||q.kind==="build") ok=given===q.ans; else ({ok,note}=checkWrite(q,given,(typeof cfg.tonesReq==="function"?cfg.tonesReq():cfg.tonesReq)!==false));
     recordAnswer(ok);
     const entry={q,ok,given}; log.push(entry);
     if(cfg.onAnswer) cfg.onAnswer(q,ok,entry);
-    const givenHtml=given?(q.type==="tone"||q.dir==="tp"?toneHtml(given):q.kind==="choice"?q.optHtml(given):q.kind==="build"?`${esc(given)} <span class="small">${toneHtml(joinPy([...given].map(ch=>NUM_PY[ch]||"")))}</span>`:esc(given)):"-";
+    if(deck.fsrsReview&&!q.card.num) deck.fsrsReview(q.card,q.kind==="recall"?given+1:fsRating(ok,Date.now()-shownAt,q.kind,false));
+    const givenHtml=q.kind==="recall"?esc(RECALL_GRADES[given]||""):given?(q.type==="tone"||q.dir==="tp"?toneHtml(given):q.kind==="choice"?q.optHtml(given):q.kind==="build"?`${esc(given)} <span class="small">${toneHtml(joinPy([...given].map(ch=>NUM_PY[ch]||"")))}</span>`:esc(given)):"-";
     if(ok) right++; else { deck.miss(q.card); wrong.push({card:q.card,type:q.type,ask:qSummary(q),ans:q.ansHtml,given:givenHtml}); }
     if(cfg.exam){ i++; return show(); }
     sfx(ok);
     $("#qp").classList.add(ok?"right":"wrong");
     if(q.kind==="choice") $$(".opt").forEach((b,j)=>{ b.disabled=true; if(q.options[j]===q.ans) b.classList.add("right"); else if(q.options[j]===given) b.classList.add("wrong"); });
+    else if(q.kind==="recall"){}
     else if(q.kind==="build"){ $("#nbd").classList.add(ok?"right":"wrong"); $$("#af .keypad button").forEach(b=>b.disabled=true); $("#chk").style.display="none"; const idk=$("#idk"); if(idk) idk.style.display="none"; }
     else { const inp=$("#ans"); inp.readOnly=true; inp.blur(); inp.classList.add(ok?"right":"wrong"); $("#chk").style.display="none"; const idk=$("#idk"); if(idk) idk.style.display="none"; }
     const c=q.card;
     $("#fb").innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":given?"Неверно":"Правильный ответ"}</b>${note?` <span class="small">${note}</span>`:""}${!ok&&given&&(q.kind==="build"||q.numeric)?`<div class="small" style="margin-top:4px">ваш ответ: <span class="ans">${givenHtml}</span>, правильно:</div>`:""}
-      <div class="reveal-card"><span class="rv-t">${hz(c.t)}</span>${c.p?` <span class="rv-p">${toneHtml(c.p)}</span>`:""} - ${esc(c.d)}</div></div>`;
+      <div class="reveal-card"><span class="rv-t">${hz(c.t)}</span>${c.p?` <span class="rv-p">${toneHtml(c.p)}</span>`:""} - ${esc(c.d)}${cfg.rich&&!ok?spkBtn(c,"inline"):""}</div>${cfg.rich&&!ok?decompHtml(c,deck,true):""}</div>`;
+    if(cfg.rich&&!ok&&q.say!=="listen") speak(c.t,langFor(c.t,c.lang));
     $("#nxw").innerHTML=`<button class="btn primary" id="nx">Далее</button>${!ok&&given&&q.kind==="write"&&!q.numeric?`<button class="btn ghost" id="ovr">Я ответил верно - засчитать</button>`:""}`;
     $("#nx").onclick=next; try{ $("#nx").focus({preventScroll:true}); }catch{}
-    const ov=$("#ovr"); if(ov) ov.onclick=()=>{ wrong.pop(); right++; entry.ok=true; deck.unmiss(c); recordAnswer(true,true); sfx(true); next(); };
+    const ov=$("#ovr"); if(ov) ov.onclick=()=>{ wrong.pop(); right++; entry.ok=true; deck.unmiss(c); recordAnswer(true,true); if(deck.fsrsReview) deck.fsrsReview(c,2,true); sfx(true); next(); };
     if(q.say!=="listen"&&q.say!=="none") autoSay(c);
   }
   function next(){ if(!answered) return; i++; show(); }
@@ -1521,6 +1638,9 @@ function runQuiz(deck,cfg){
     if(e.target.matches("input")&&!(answered&&e.key==="Enter")) return;
     if(e.code==="Space"&&q.say==="listen"&&!answered){ e.preventDefault(); speak(q.card.t,sayLang(q.card),true); return; }
     if(q.kind==="choice"&&!answered&&/^[1-9]$/.test(e.key)&&+e.key<=q.options.length){ choose(+e.key-1); return; }
+    if(q.kind==="recall"&&!answered){
+      if(!recallShown&&(e.code==="Space"||e.key==="Enter")){ e.preventDefault(); return showRecall(); }
+      if(recallShown&&/^[1-4]$/.test(e.key)){ e.preventDefault(); return submit(+e.key-1); } }
     if(q.kind==="build"&&!answered){   // сборка с клавиатуры: цифры, T - 十, B - 百, Backspace, Esc
       const k=/^[0-9]$/.test(e.key)?NUM_KEYS_D[+e.key]:{t:"十",е:"十",b:"百",и:"百"}[e.key.toLowerCase()];
       if(k){ e.preventDefault(); return pressKey(k); }
@@ -1535,7 +1655,7 @@ function runQuiz(deck,cfg){
 }
 /* Фиксированный список вопросов (тренажёры и экзамен) */
 function runList(deck,makers,act,o={}){
-  runQuiz(deck,{total:makers.length,exam:o.exam,tonesReq:o.tonesReq,showType:o.showType,settings:o.settings,next:i=>i<makers.length?makers[i]():null,
+  runQuiz(deck,{total:makers.length,exam:o.exam,tonesReq:o.tonesReq,showType:o.showType,settings:o.settings,rich:o.rich,next:i=>i<makers.length?makers[i]():null,
     onFinish:o.onFinish||(res=>renderResult(deck,res,{...act,redo:res.wrong.length?()=>runList(deck,res.wrong.map(w=>()=>makeQ(w.type,w.card,deck)),act,o):null}))});
 }
 function renderResult(deck,res,act){
@@ -1614,7 +1734,7 @@ function viewTones(deck){
 function viewExam(deck){
   if(deck.cards.length<2) return needTwo(deck);
   const opt={n:"20",match:true,...LS.get("kartochki_exam_opts",{})};
-  const types=Object.keys(QT).filter(t=>deck.cards.some(QT[t].need)&&enoughOpts(deck,t));
+  const types=Object.keys(QT).filter(t=>QT[t].kind!=="recall"&&!QT[t].num&&deck.cards.some(QT[t].need)&&enoughOpts(deck,t));
   const seenT=new Set(), seenD=new Set(), uniq=deck.cards.filter(c=>{ if(seenT.has(c.t)||seenD.has(c.d)) return false; seenT.add(c.t); seenD.add(c.d); return true; });
   const maxN=types.reduce((a,t)=>a+deck.cards.filter(QT[t].need).length,0);
   const setup=()=>{
@@ -1718,12 +1838,13 @@ function viewEndless(deck){
 /* ---------- Режим «Повторение» (интервальное) ---------- */
 function viewReview(deck){
   const t=today();
-  const due=deck.cards.filter(c=>{ const s=deck.srs(c); return s&&s.due<=t; }).sort((a,b)=>deck.srs(a).due-deck.srs(b).due);
-  const fresh=deck.cards.filter(c=>!deck.srs(c));
+  const beta=settings.beta;
+  const due=deck.cards.filter(c=>isDue(deck,c,t)).sort((a,b)=>beta?fsRetr(deck.fsrsState(a))-fsRetr(deck.fsrsState(b)):deck.srs(a).due-deck.srs(b).due);
+  const fresh=deck.cards.filter(c=>beta?!deck.fsrsState(c):!deck.srs(c));
   let newCount=Math.min(NEW_PER_SESSION,fresh.length);
   let queue=[], shown=false, cnt={done:0,again:0}, started=false;
   function intro(){
-    app.innerHTML=`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p><h1>Повторение</h1>
+    app.innerHTML=`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p><h1>Повторение${beta?` <span class="badge">бета</span>`:""}</h1>
       <div class="panel">
         <p style="margin-top:0">К повторению сегодня: <b>${due.length}</b>${fresh.length?` · новых карточек: <b>${fresh.length}</b>`:""}</p>
         ${fresh.length?`<label>Сколько новых добавить</label>${seg({n:String(newCount)},"n",[...[0,5,10,20].filter(v=>v<fresh.length).map(v=>[String(v),String(v)]),[String(fresh.length),"Все ("+fresh.length+")"]])}`:""}
@@ -1771,7 +1892,9 @@ function viewReview(deck){
     if(shown) return; shown=true; const c=queue[0], st=deck.srs(c);
     $("#card").classList.add("flipped");
     if(settings.revFront==="d") autoSay(c);
-    const g=[0,1,2,3].map(k=>k===0?"сейчас":ivLabel(nextSrs(st,k).int));
+    const g=settings.beta&&fsrsApi()
+      ? [1,2,3,4].map(r=>{ const x=deck.fsrsState(c), now=new Date(), d=fsDay(+fsrsApi().next(x?fsToCard(x):FSL.createEmptyCard(now),now,r).card.due)-today(); return d<=0?"сегодня":ivLabel(d); })
+      : [0,1,2,3].map(k=>k===0?"сейчас":ivLabel(nextSrs(st,k).int));
     $("#ctl").innerHTML=`<div class="grades">
       <button class="btn dont" data-g="0">Не помню<small>${g[0]}</small></button><button class="btn hard" data-g="1">Трудно<small>${g[1]}</small></button>
       <button class="btn know" data-g="2">Помню<small>${g[2]}</small></button><button class="btn easy" data-g="3">Легко<small>${g[3]}</small></button></div>`;
@@ -1779,7 +1902,7 @@ function viewReview(deck){
   }
   function grade(g){
     const c=queue.shift(), ns=nextSrs(deck.srs(c),g);
-    deck.setSrs(c,ns); recordAnswer(g>0);
+    deck.setSrs(c,ns); recordAnswer(g>0); if(deck.fsrsReview) deck.fsrsReview(c,g+1);
     if(g===0){ queue.splice(Math.min(queue.length,3),0,c); cnt.again++; deck.miss(c); deck.setKnown(c,false); }
     else { cnt.done++; if(g>=2) deck.setKnown(c,true); }
     show();
@@ -1827,10 +1950,10 @@ function matchGame(deck,o){
     if(sel===null){ sel=k; b.classList.add("sel"); return; }
     if(sel===k){ sel=null; b.classList.remove("sel"); return; }
     const y=tiles[sel], bs=$(`.mt[data-k="${sel}"]`);
-    if(y.c===x.c&&y.type!==x.type){ b.classList.add("done"); bs.classList.add("done"); bs.classList.remove("sel"); sel=null; recordAnswer(true); if(!o.exam) sfx(true);
+    if(y.c===x.c&&y.type!==x.type){ b.classList.add("done"); bs.classList.add("done"); bs.classList.remove("sel"); sel=null; recordAnswer(true); if(deck.fsrsReview) deck.fsrsReview(x.c,3); if(!o.exam) sfx(true);
       if(--left===0){ clearInterval(matchTimer); const time=Date.now()-t0+miss*1000; setTimeout(()=>{ if(live()) o.onDone({pairs:pick.length,miss,time}); },350); } }
     else if(y.type===x.type){ bs.classList.remove("sel"); sel=k; b.classList.add("sel"); }
-    else { miss++; recordAnswer(false); if(!o.exam) sfx(false); deck.miss(x.type==="t"?x.c:y.c); b.classList.add("bad"); bs.classList.add("bad"); bs.classList.remove("sel"); sel=null;
+    else { miss++; recordAnswer(false); if(!o.exam) sfx(false); deck.miss(x.type==="t"?x.c:y.c); if(deck.fsrsReview) deck.fsrsReview(x.type==="t"?x.c:y.c,1); b.classList.add("bad"); bs.classList.add("bad"); bs.classList.remove("sel"); sel=null;
       setTimeout(()=>{ b.classList.remove("bad"); bs.classList.remove("bad"); },400); }
   });
   const prev=cleanup; cleanup=()=>{ clearInterval(matchTimer); document.removeEventListener("kartochki:pause",onPause); document.removeEventListener("kartochki:resume",onResume); prev&&prev(); };
@@ -1875,7 +1998,7 @@ async function loadDailyDeck(){
 const dRecent=(deck,c)=>{ const at=deck.missAt(c); return at!=null&&today()-at<DAILY_RECENT_DAYS; };
 const dIsNew=(deck,c)=>!deck.isKnown(c)&&!deck.srs(c)&&!deck.missN(c);
 // последний день, когда карточку повторяли (для «удержания»): по SM-2
-const dLastSeen=(deck,c)=>{ const r=deck.srs(c); return r&&r.reps?r.due-r.int:null; };
+const dLastSeen=(deck,c)=>{ const x=deck.progs[c.sid].fsrs[c.id]; if(x&&x.last) return fsDay(x.last); const r=deck.srs(c); return r&&r.reps?r.due-r.int:null; };
 // состав обычного теста: ~50% с ошибками (больше ошибок - раньше), ~25% новые, ~25% изученные; нехватку добираем из остальных
 function dailyPlanNormal(deck){
   const cards=deck.cards, recent=cards.filter(c=>dRecent(deck,c));
@@ -1892,6 +2015,28 @@ function dailyPlanNormal(deck){
   for(let k=0;rest>0&&uniq.length;k++,rest--) items.push({c:uniq[k%uniq.length],dup:true});   // карточек мало - та же карточка другим типом вопроса
   const why=[`${DAILY_BASE} базовых`]; if(recent.length) why.push(`+${Math.min(recent.length,DAILY_MAX-DAILY_BASE)} за карточки с ошибками за неделю`);
   return {N,items:items.slice(0,N),why:why.join(" "),parts:[["с ошибками",items.filter(x=>!x.dup&&deck.missN(x.c)>0).length],["новые",items.filter(x=>!x.dup&&dIsNew(deck,x.c)).length]]};
+}
+// научный состав (бета): 1) подошёл срок по FSRS - сначала с наименьшей вероятностью вспомнить; 2) ошибки за 7 дней;
+// 3) новые - не больше FSRS_NEW_PER_DAY; 4) случайные изученные. Остаток просроченных переходит на завтра.
+function dailyPlanBeta(deck){
+  const cards=deck.cards, t=today(), st=c=>deck.fsrsState(c);
+  const due=cards.filter(c=>isDue(deck,c,t)).sort((a,b)=>fsRetr(st(a))-fsRetr(st(b)));
+  const recent=cards.filter(c=>dRecent(deck,c));
+  const N=dailyCount({recentMiss:recent.length,overdue:due.length});
+  const used=new Set(), items=[];
+  const add=(list,max)=>{ let n=0; for(const c of list){ if(items.length>=N||n>=max) break; if(used.has(c)) continue; used.add(c); items.push({c}); n++; } return n; };
+  const nDue=add(due,N), nErr=add(recent,N), nNew=add(shuffle(cards.filter(c=>!st(c))),FSRS_NEW_PER_DAY);
+  add(shuffle(cards.filter(c=>st(c))),N);
+  const uniq=items.map(x=>x.c); for(let k=0;items.length<N&&uniq.length;k++) items.push({c:uniq[k%uniq.length],dup:true});
+  // знакомые (повторение, стабильность от 3 дней): не меньше половины их вопросов - «вспомни сам»; новые и изучаемые - выбор варианта
+  let alt=0; items.forEach(x=>{ const y=st(x.c); if(y&&(y.state===2||y.state===3)&&y.stab>=FSRS_FAMILIAR_S) x.recall=alt++%2===0; });
+  const why=[`${DAILY_BASE} базовых`];
+  if(recent.length) why.push(`+${recent.length} за карточки с ошибками за неделю`);
+  if(due.length>DAILY_BASE) why.push(`+${due.length-DAILY_BASE} за просроченные сверх базы`);
+  if(DAILY_BASE+recent.length+Math.max(0,due.length-DAILY_BASE)>DAILY_MAX) why.push(`(не больше ${DAILY_MAX})`);
+  const rest=due.length-nDue;
+  return {N,items,beta:true,why:why.join(" ")+(rest>0?`. Ещё ${plural(rest,"карточка","карточки","карточек")} к повторению перейдёт на завтра`:""),
+    parts:[["к повторению",nDue],["ошибки",nErr],["новые",nNew]]};
 }
 // порядок: одна карточка не дважды подряд и, где можно, не ближе 5 вопросов; наборы чередуются
 function dailyOrder(items){
@@ -1911,29 +2056,37 @@ function viewDaily(){
   return loadDailyDeck().then(async deck=>{
     if(!lv()) return;
     if(!deck||deck.cards.length<2){ app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Ежедневный тест</h1><div class="panel">Для ежедневного теста нужны наборы карточек - создайте свой или дождитесь общих наборов.</div>`; return; }
-    const plan=dailyPlanNormal(deck);
+    const beta=!!settings.beta;
+    if(beta&&!HANZI) await loadHanzi();   // похожие варианты и разбор иероглифов
+    if(!lv()) return;
+    deck.similar=beta;
+    const plan=beta?dailyPlanBeta(deck):dailyPlanNormal(deck);
     app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Ежедневный тест${settings.beta?` <span class="badge">бета</span>`:""}</h1>
       <div class="panel"><p style="margin-top:0;font-size:20px"><b>Сегодня ${plural(plan.N,"вопрос","вопроса","вопросов")}</b></p>
-      <p class="muted small">${esc(plan.why)}. Карточки - из ваших и общих наборов: около половины - с частыми ошибками, четверть - новые, четверть - уже изученные. Ошибка вернётся через несколько вопросов другим типом вопроса.</p>
+      <p class="muted small">${esc(plan.why)}. ${beta?"Научный режим (FSRS): сначала карточки, которые вы вот-вот забудете, затем недавние ошибки и до 10 новых. Знакомые карточки - в режиме «вспомни сам», варианты ответов похожи друг на друга.":"Карточки - из ваших и общих наборов: около половины - с частыми ошибками, четверть - новые, четверть - уже изученные."} Ошибка вернётся через несколько вопросов другим типом вопроса.</p>
       <p class="small">${plan.parts.map(([l,n])=>`${l}: <b>${n}</b>`).join(" · ")} · всего карточек: ${deck.cards.length}</p>
       <p class="muted small">${dailyDoneToday()?"Сегодня тест уже пройден - можно пройти ещё раз, в серию день засчитывается один раз.":`Серия: ${plural(dailyStreak(),"день","дня","дней")} подряд.`}</p>
-      <button class="btn primary" id="go">Начать</button></div>`;
+      <button class="btn primary" id="go">Начать</button>
+      <div id="betabox" style="margin-top:14px">${SB.beta()}</div></div>`;
     $("#go").onclick=()=>runDaily(deck,plan);
+    bindSeg(settings,()=>{ saveSettings(); viewDaily(); },$("#betabox"));
     const prev=cleanup, onHide=()=>{ deck.flushAll(); flushStats(); };
     document.addEventListener("visibilitychange",onHide);
     cleanup=()=>{ prev&&prev(); onHide(); document.removeEventListener("visibilitychange",onHide); };
   });
 }
 function runDaily(deck,plan){
-  const base=dailyOrder(plan.items), N=base.length, avail=c=>DAILY_TYPES.filter(t=>QT[t].need(c)&&enoughOpts(deck,t));
-  const usedT=new Map(), updated=new Set();
+  const base=dailyOrder(plan.items), N=base.length, avail=(c,rec)=>(rec?RECALL_TYPES:DAILY_TYPES).filter(t=>QT[t].need(c)&&(rec||enoughOpts(deck,t)));
+  const usedT=new Map(), updated=new Set(), leeches=new Set(), beta=!!plan.beta;
   let bi=0, rets=0, seen=0, prevT=null, lastC=null, right=0, retN=0, retOk=0; const pending=[];
-  const pickType=(c,not)=>{ const a=avail(c), u=usedT.get(c)||new Set();
+  const pickType=(c,not,rec)=>{ const a=avail(c,rec), u=usedT.get(c)||new Set();
     const ok=a.filter(t=>t!==prevT&&!u.has(t)&&t!==not), ok2=a.filter(t=>t!==prevT&&t!==not);
     const pool=ok.length?ok:ok2.length?ok2:a; return pool[Math.floor(Math.random()*pool.length)]; };
-  const ask=(c,meta)=>{ const t=pickType(c,meta.not); prevT=t; lastC=c; (usedT.get(c)||usedT.set(c,new Set()).get(c)).add(t);
-    const q=makeQ(t,c,deck); q.dm=meta; return q; };
-  runQuiz(deck,{
+  const ask=(c,meta)=>{ const t=pickType(c,meta.not,!!meta.recall); prevT=t; lastC=c; (usedT.get(c)||usedT.set(c,new Set()).get(c)).add(t);
+    const q=makeQ(t,c,deck); q.dm=meta;
+    if(beta&&leech(deck.fsrsState(c))){ leeches.add(c); q.badge=`<span class="badge warn leech" title="Карточку часто забывают">⚠ трудная карточка</span>`; }
+    return q; };
+  runQuiz(deck,{rich:beta,
     counter:()=>`${Math.min(bi,N)}/${N}${rets?` +${plural(rets,"повтор","повтора","повторов")}`:""}`,
     progress:()=>Math.min(1,bi/N),
     onAnswer:(q,ok)=>{ const c=q.card;
@@ -1948,7 +2101,7 @@ function runDaily(deck,plan){
       const retQ=x=>{ pending.splice(pending.indexOf(x),1); rets++; return ask(x.c,{ret:true,retN:x.retN,not:x.not}); };
       const due=pending.find(x=>x.at<=i&&x.c!==lastC); if(due) return retQ(due);
       const k=base.findIndex((x,j)=>j>=bi&&x.c!==lastC);
-      if(k>=0){ [base[bi],base[k]]=[base[k],base[bi]]; return ask(base[bi++].c,{}); }
+      if(k>=0){ [base[bi],base[k]]=[base[k],base[bi]]; const it=base[bi++]; return ask(it.c,{recall:it.recall}); }
       const any=pending.find(x=>x.c!==lastC); if(any) return retQ(any);
       if(bi>=N&&!pending.length) return null;
       const others=deck.cards.filter(c=>c!==lastC);
@@ -1959,19 +2112,30 @@ function runDaily(deck,plan){
       deck.flushAll();
       const acc=N?Math.round(right/N*100):0, d=dayStr(today()), run={mode:settings.beta?"beta":"normal",n:N,acc,retN,retOk,t:Date.now()};
       if(res.log.length>=N){ (stats.daily[d]||(stats.daily[d]={runs:[]})).runs.push(run); store.saveDaily(d,run); }   // засчитываем только законченный тест
-      dailyResult(deck,res,{N,acc,right});
+      dailyResult(deck,res,{N,acc,right,beta,leeches:[...leeches],
+        tomorrow:beta?deck.cards.filter(c=>{ const x=deck.fsrsState(c); return x&&fsDay(x.due)<=today()+1; }).length:null});
     }});
 }
-function dailyResult(deck,res,{N,acc,right}){
+function dailyResult(deck,res,{N,acc,right,beta,leeches=[],tomorrow}){
   const wrongCards=[...new Map(res.wrong.map(w=>[w.card,w])).values()];
   app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p>
     <div class="panel center" style="padding:26px 20px"><div class="muted">Ежедневный тест${settings.beta?` <span class="badge">бета</span>`:""}</div>
     <div class="score" style="color:${acc>=80?"var(--ok)":acc>=50?"var(--accent)":"var(--bad)"}">${acc}%</div>
     <p>Правильно с первого раза ${right} из ${N}</p>
     <p class="muted small">Серия: ${plural(dailyStreak(),"день","дня","дней")} подряд</p>
-    <div class="row" style="justify-content:center;margin-top:12px">${wrongCards.length?`<button class="btn primary" id="rw">Повторить ошибки (${wrongCards.length})</button>`:""}<a class="btn ghost" href="#/">На главную</a></div></div>
+    ${tomorrow!=null?`<p>Завтра ждёт: <b>${plural(tomorrow,"карточка","карточки","карточек")}</b></p>`:""}
+    <div class="row" style="justify-content:center;margin-top:12px">${wrongCards.length?`<button class="btn primary" id="rw">Повторить ошибки (${wrongCards.length})</button>`:""}${beta&&leeches.length?`<button class="btn" id="lch">Разобрать трудные (${leeches.length})</button>`:""}<a class="btn ghost" href="#/">На главную</a></div></div>
     ${wrongCards.length?`<h2>Ошибки</h2><div class="panel" style="padding:4px 8px"><table>${wrongCards.map(w=>`<tr><td>${w.ask}</td><td><span style="color:var(--ok)">${w.ans}</span><br><span class="muted small">ваш ответ: ${w.given}</span></td></tr>`).join("")}</table></div>`:""}`;
-  const rw=$("#rw"); if(rw) rw.onclick=()=>{ const cs=wrongCards.map(w=>w.card), again=()=>runList(deck,cs.map(c=>()=>{ const a=DAILY_TYPES.filter(t=>QT[t].need(c)&&enoughOpts(deck,t)); return makeQ(a[Math.floor(Math.random()*a.length)],c,deck); }),{again,title:"Ежедневный тест - ошибки"}); again(); };
+  const rw=$("#rw"); if(rw) rw.onclick=()=>{ const cs=wrongCards.map(w=>w.card), again=()=>runList(deck,cs.map(c=>()=>{ const a=DAILY_TYPES.filter(t=>QT[t].need(c)&&enoughOpts(deck,t)); return makeQ(a[Math.floor(Math.random()*a.length)],c,deck); }),{again,title:"Ежедневный тест - ошибки"},{rich:beta}); again(); };
+  const lc=$("#lch"); if(lc) lc.onclick=()=>viewLeeches(deck,leeches);
+}
+// «Разобрать трудные» (бета): разбор иероглифа, тоны, озвучка, затем «вспомни сам»
+function viewLeeches(deck,list){
+  app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Трудные карточки <span class="badge">бета</span></h1>
+    <p class="muted small">Эти карточки вы забывали ${FSRS_LEECH} раз и больше. Рассмотрите состав иероглифа, тоны и послушайте слово, затем проверьте себя.</p>
+    ${list.map(c=>`<div class="panel" style="margin-bottom:10px;position:relative">${spkBtn(c)}<div class="big">${hz(c.t)}</div>${c.p?`<div class="pron" style="font-size:20px">${toneHtml(c.p)}</div>`:""}<div style="margin-top:6px">${esc(c.d)}</div>${noteHtml(c)}${decompHtml(c,deck,true)}</div>`).join("")}
+    <div class="row"><button class="btn primary" id="rc">Вспомнить сам</button><a class="btn ghost" href="#/">На главную</a></div>`;
+  $("#rc").onclick=()=>{ const again=()=>runList(deck,shuffle(list).map(c=>()=>makeQ("rct",c,deck)),{again,title:"Трудные карточки"},{rich:true}); again(); };
 }
 
 /* ---------- Раздел «Числа»: китайские числительные 0-100, задания генерируются ---------- */
@@ -2092,6 +2256,16 @@ function viewNumbers(mode){
 
 /* ---------- Статистика ---------- */
 // root - контейнер панели поверх занятия; без него - отдельная страница #/stats
+// сравнение режимов по ежедневным тестам: число тестов, точность первого ответа, вопросов в тесте, удержание (повтор через 3+ дня)
+function compareHtml(){
+  const runs=Object.values(stats.daily||{}).flatMap(x=>x.runs||[]); if(!runs.length) return "";
+  const row=(mode,l)=>{ const r=runs.filter(x=>x.mode===mode); if(!r.length) return `<tr><td>${l}</td><td colspan="4" class="muted">тестов ещё не было</td></tr>`;
+    const avg=f=>Math.round(r.reduce((a,x)=>a+(f(x)||0),0)/r.length), rn=r.reduce((a,x)=>a+(x.retN||0),0), ro=r.reduce((a,x)=>a+(x.retOk||0),0);
+    return `<tr><td>${l}</td><td>${r.length}</td><td>${avg(x=>x.acc)}%</td><td>${avg(x=>x.n)}</td><td>${rn?Math.round(ro/rn*100)+"%":"-"}${rn?` <span class="muted small">(${rn})</span>`:""}</td></tr>`; };
+  return `<h2>Сравнение режимов</h2><div class="panel cmp" style="padding:4px 8px;overflow-x:auto"><table><tr><th>Режим</th><th>Тестов</th><th>Точность</th><th>Вопросов</th><th>Удержание</th></tr>
+    ${row("normal","Обычный")}${row("beta","Научный (бета)")}</table>
+    <p class="muted small" style="margin:6px 4px">Точность - доля правильных первых ответов. Удержание - доля правильных первых ответов по карточкам, которые повторялись через 3 дня и больше: главный показатель, что материал запоминается надолго.</p></div>`;
+}
 async function viewStats(root){
   if(!user) return needAuth();
   const box=root||app;
@@ -2102,9 +2276,11 @@ async function viewStats(root){
   const others=(await Promise.all(st.filter(x=>!ids.has(x.id)).map(x=>getSetC(x.id)))).filter(Boolean);
   if(!lv()) return;
   const pm=Object.fromEntries(st.map(x=>[x.id,x])), t=today();
-  let total=0, known=0, long=0, due=0, inSrs=0; const hard=[];
+  let total=0, known=0, long=0, due=0, inSrs=0; const hard=[], fsAll=[];
   for(const s of [...mine,...others]){ const p=pm[s.id]||{}, kn=new Set(p.known||[]), srs=p.srs||{}, miss=p.miss||{};
-    for(const c of s.cards){ total++; if(kn.has(c.id)) known++; const r=srs[c.id]; if(r){ inSrs++; if(r.int>=21) long++; if(r.due<=t) due++; }
+    for(const c of s.cards){ total++; if(kn.has(c.id)) known++; const r=srs[c.id]; if(r){ inSrs++; if(!settings.beta&&r.int>=21) long++; }
+      if(progDue(p,c.id,t)) due++;
+      if(settings.beta){ const x=progFs(p,c.id); fsAll.push(x); if(x&&x.stab>=21) long++; }
       if(miss[c.id]) hard.push({c,s,n:miss[c.id]}); } }
   hard.sort((a,b)=>b.n-a.n);
   const days=[...Array(14)].map((_,k)=>t-13+k), vals=days.map(d=>stats.days[dayStr(d)]?.n||0), mx=Math.max(1,...vals);
@@ -2115,10 +2291,13 @@ async function viewStats(root){
       <div class="panel tile"><b>${plural(streak(),"день","дня","дней")}</b><span class="muted small">серия занятий подряд</span></div>
       <div class="panel tile"><b>${tdv.n}</b><span class="muted small">ответов сегодня${tdv.n?`, верно ${Math.round(tdv.ok/tdv.n*100)}%`:""}</span></div>
       <div class="panel tile"><b>${week}</b><span class="muted small">ответов за 7 дней</span></div>
-      <div class="panel tile"><b>${due}</b><span class="muted small">к повторению сейчас</span></div>
+      <div class="panel tile"><b>${due}</b><span class="muted small">${settings.beta?"сегодня к повторению (FSRS)":"к повторению сейчас"}</span></div>
       <div class="panel tile"><b>${known} / ${total}</b><span class="muted small">карточек «знаю»</span></div>
       <div class="panel tile"><b>${long}</b><span class="muted small">в долгой памяти (интервал от 3 недель)</span></div>
     </div>
+    ${settings.beta?`<h2>Прогноз повторений на 7 дней <span class="badge">бета</span></h2><div class="panel">${forecastHtml(forecast7(fsAll))}</div>`:""}
+    ${compareHtml()}
+    <h2>Режим обучения</h2><div class="panel" id="betabox">${SB.beta()}</div>
     <h2>Активность за 2 недели</h2>
     <div class="panel"><div class="bars">${vals.map((v,k)=>`<div class="${v?"":"z"}" style="height:${v?Math.max(4,v/mx*100):2}%" title="${fmtDay(days[k])}: ${v}"></div>`).join("")}</div>
       <div class="bars-l">${days.map(d=>`<span>${wk[new Date(d*864e5).getUTCDay()]}</span>`).join("")}</div></div>
@@ -2126,6 +2305,7 @@ async function viewStats(root){
     ${hard.length?`<div class="panel" style="padding:4px 8px"><table>${hard.slice(0,15).map(h=>`<tr><td>${esc(h.c.t)}${pronHtml(h.c)}</td><td>${esc(h.c.d)}<br><span class="muted small">${esc(h.s.title)} · ошибок: ${h.n}</span></td></tr>`).join("")}</table></div>`
       :`<div class="panel muted">Пока нет ошибок - или вы ещё не занимались.</div>`}
     <p class="muted small">Учтены ${plural(inSrs,"карточка","карточки","карточек")} в интервальном повторении.</p>`;
+  const bb=$("#betabox",box); if(bb) bindSeg(settings,()=>{ saveSettings(); viewStats(root); },bb);
 }
 
 /* Прогресс, накопленный без входа (наборы по ссылке), переносим в аккаунт */
@@ -2155,6 +2335,7 @@ window.addEventListener("pagehide",()=>{ try{ flushStats(); }catch{} });
   store.onAuth(async u=>{ user=u; setCache.clear(); renderHeader();
     if((u&&u.uid)!==lastUid){ lastUid=u&&u.uid; statsPend={}; }   // другой пользователь - его статистика начинается заново
     stats={days:{},daily:{}};
+    if(u){ try{ const pr=await store.getPrefs(); if(typeof pr.beta==="boolean"){ settings.beta=pr.beta; saveSettings.beta=pr.beta; LS.set("kartochki_settings",settings); } }catch{} }
     try{ const s=await store.getStats(); stats={days:{...(s.days||{})},daily:{...(s.daily||{})}}; }catch{}
     for(const [d,v] of Object.entries(statsPend)) bumpDay(stats.days,d,v.n,v.ok);   // ответы, ещё не дошедшие до сервера
     if(u&&!store.demo) await moveGuestProgress();

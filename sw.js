@@ -1,6 +1,6 @@
 // Офлайн-режим: сайт и библиотеки Firebase кэшируются на устройстве.
 // Страница - «сначала сеть»: при интернете всегда свежая версия, без него - из кэша.
-const CACHE = "kartochki-v4";
+const CACHE = "kartochki-v5";
 // Версия Firebase должна совпадать с FB_VERSION в index.html
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 // Всё, без чего сайт не запустится без интернета, сохраняем сразу при установке,
@@ -9,7 +9,7 @@ const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 // CSS и первые 4 части (~600 самых частых иероглифов) сохраняем сразу, остальные части - по мере того, как встречаются знаки.
 // Части шрифта берутся из кэша (при изменении шрифта увеличить CACHE).
 const KAITI = "./fonts/kaiti/";
-const PRECACHE = ["./", "./index.html", "./config.js", "./icon-180.png",
+const PRECACHE = ["./", "./index.html", "./config.js", "./icon-180.png", "./ts-fsrs.umd.js",
   FB + "firebase-app.js", FB + "firebase-auth.js", FB + "firebase-firestore.js",
   KAITI + "kaiti.css", KAITI + "kaiti-00.woff2", KAITI + "kaiti-01.woff2", KAITI + "kaiti-02.woff2", KAITI + "kaiti-03.woff2"];
 

@@ -622,6 +622,95 @@ async def run(browser, name, viewport, mobile):
     check("пройден сегодня" in tile and "1 день" in tile, f"[{name}] ежедневный тест: на главной - пройден сегодня и серия ({tile})")
     check(not await pg.evaluate(overflow), f"[{name}] главная с ежедневным тестом помещается по ширине")
 
+    # ---------- научное повторение (FSRS): данные и переключатель ----------
+    TODAY = "Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5)"
+    progof = lambda sid_: pg.evaluate(f"(JSON.parse(localStorage.getItem('kartochki_progress_v1')||'{{}}')['{sid_}'])||{{}}")
+    async def setbeta(on):   # настройки читаются при загрузке страницы - после записи перезагружаем
+        await pg.evaluate(f"localStorage.setItem('kartochki_settings', JSON.stringify({{...JSON.parse(localStorage.getItem('kartochki_settings')||'{{}}'), beta:{'true' if on else 'false'}}}))")
+        await pg.reload(); await pg.wait_for_timeout(500)
+    async def mkset(title, lines):
+        await pg.goto(URL + "#/new"); await pg.wait_for_timeout(400)
+        await pg.fill("#ti", title); await pg.click("#cols button[data-c='3']"); await pg.fill("#tx", lines); await pg.click("#sv"); await pg.wait_for_timeout(500)
+        return (await pg.evaluate("location.hash")).split("/")[2]
+    await setbeta(False)
+    fs_lines = "水=shuǐ — вода\n火=huǒ — огонь\n山=shān — гора\n口=kǒu — рот\n日=rì — солнце\n月=yuè — луна"
+    sid_f = await mkset("FSRS", fs_lines)
+    # бета выключена: ответы в тесте пишут fsrs{}, а srs{} - нет (как раньше)
+    await pg.evaluate("localStorage.setItem('kartochki_test_opts', JSON.stringify({dir:'td',n:'all'}))")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid_f}/test"); await pg.wait_for_timeout(300); await pg.click("#go"); await pg.wait_for_timeout(200)
+    for k in range(3):
+        await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(50); await pg.click("#nx"); await pg.wait_for_timeout(50)
+    await pg.goto(URL + "#/"); await pg.wait_for_timeout(900)
+    pf = await progof(sid_f)
+    check(len(pf.get("fsrs", {})) == 3 and not pf.get("srs"), f"[{name}] FSRS: ответы в тесте пишут fsrs{{}}, srs{{}} не трогают при выключенной бете ({len(pf.get('fsrs', {}))}, srs={pf.get('srs')})")
+    one = next(iter(pf["fsrs"].values()))
+    check(all(k in one for k in ["due", "stab", "diff", "reps", "lapses", "state", "last"]), f"[{name}] FSRS: компактное состояние карточки ({sorted(one)})")
+    # «Повторение» обновляет оба расписания
+    await pg.goto(URL + f"#/study/{sid_f}/review"); await pg.wait_for_timeout(300)
+    await pg.click("#go"); await pg.wait_for_timeout(200); await pg.click("#sh"); await pg.wait_for_timeout(150); await pg.click("[data-g='2']"); await pg.wait_for_timeout(150)
+    await pg.goto(URL + "#/"); await pg.wait_for_timeout(900)
+    pf2 = await progof(sid_f)
+    both = [k for k in pf2.get("srs", {}) if k in pf2.get("fsrs", {})]
+    check(len(pf2.get("srs", {})) == 1 and len(both) == 1, f"[{name}] FSRS: «Повторение» обновляет и srs{{}}, и fsrs{{}}")
+    # включение и выключение беты прогресс не теряет
+    await pg.goto(URL + "#/stats"); await pg.wait_for_timeout(500)
+    await pg.click("#betabox [data-o='beta'][data-v='true']"); await pg.wait_for_timeout(300)
+    check(await pg.evaluate("JSON.parse(localStorage.getItem('kartochki_settings')).beta===true"), f"[{name}] бета: переключатель в настройках (статистика)")
+    await pg.click("#betabox [data-o='beta'][data-v='false']"); await pg.wait_for_timeout(300)
+    pf3 = await progof(sid_f)
+    check(pf3.get("srs") == pf2.get("srs") and pf3.get("fsrs") == pf2.get("fsrs") and pf3.get("known") == pf2.get("known"), f"[{name}] бета: включение и выключение не меняют прогресс")
+    # бета: Again - срок на сегодня, Good - на будущее (карточки с историей SM-2)
+    cards_f = await pg.evaluate(f"JSON.parse(localStorage.getItem('kartochki_demo_sets_v1'))['{sid_f}'].cards.map(c=>c.id)")
+    sid_g = await mkset("FSRS-2", "木=mù — дерево\n田=tián — поле")
+    ids_g = await pg.evaluate(f"JSON.parse(localStorage.getItem('kartochki_demo_sets_v1'))['{sid_g}'].cards.map(c=>c.id)")
+    await pg.evaluate(f"""(()=>{{ const t={TODAY}, a=JSON.parse(localStorage.getItem('kartochki_progress_v1')||'{{}}');
+      a['{sid_g}']={{known:{json.dumps(ids_g)},srs:Object.fromEntries({json.dumps(ids_g)}.map(id=>[id,{{reps:3,int:6,ease:2.5,lapses:0,due:t}}]))}};
+      localStorage.setItem('kartochki_progress_v1',JSON.stringify(a)); }})()""")
+    await setbeta(True)
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid_g}/review"); await pg.wait_for_timeout(400)
+    check("бета" in await pg.inner_text("h1") and "К повторению сегодня: 2" in await pg.inner_text("main"), f"[{name}] бета: «Повторение» отбирает по FSRS (история SM-2 перенесена)")
+    await pg.click("#go"); await pg.wait_for_timeout(200)
+    await pg.click("#sh"); await pg.wait_for_timeout(150); await pg.click("[data-g='0']"); await pg.wait_for_timeout(150)   # Again
+    await pg.click("#sh"); await pg.wait_for_timeout(150); await pg.click("[data-g='2']"); await pg.wait_for_timeout(150)   # Good
+    await pg.goto(URL + "#/"); await pg.wait_for_timeout(900)
+    fg = (await progof(sid_g)).get("fsrs", {})
+    days = await pg.evaluate(f"(()=>{{ const t={TODAY}, tz=new Date().getTimezoneOffset()*6e4; return Object.values({json.dumps(fg)}).map(x=>Math.floor((x.due-tz)/864e5)-t); }})()")
+    check(len(fg) == 2 and 0 in days and any(d > 0 for d in days), f"[{name}] бета: Again - срок на сегодня, Good - на будущее (дни: {days})")
+    # бета: ежедневный тест - разбивка, новых не больше 10, «вспомни сам» с 4 кнопками
+    many = "\n".join(f"字{i}=zì{i % 4 + 1} — слово {i}" for i in range(25))
+    await mkset("Новые 25", many)
+    sid_r = await mkset("Знакомые", "人=rén — человек\n大=dà — большой\n小=xiǎo — маленький\n中=zhōng — середина\n天=tiān — небо\n手=shǒu — рука")
+    ids_r = await pg.evaluate(f"JSON.parse(localStorage.getItem('kartochki_demo_sets_v1'))['{sid_r}'].cards.map(c=>c.id)")
+    await pg.evaluate(f"""(()=>{{ const t={TODAY}, a=JSON.parse(localStorage.getItem('kartochki_progress_v1')||'{{}}');
+      a['{sid_r}']={{known:{json.dumps(ids_r)},srs:Object.fromEntries({json.dumps(ids_r)}.map(id=>[id,{{reps:4,int:10,ease:2.5,lapses:0,due:t-1}}]))}};
+      localStorage.setItem('kartochki_progress_v1',JSON.stringify(a)); }})()""")
+    await pg.goto(URL + "#/"); await pg.wait_for_timeout(400)
+    check("бета" in await pg.inner_text("a.dailytile"), f"[{name}] бета: метка на главной")
+    await pg.click("a.dailytile"); await pg.wait_for_timeout(800)
+    intro = await pg.inner_text("main")
+    mnew = _re.search(r"новые: (\d+)", intro); mdue = _re.search(r"к повторению: (\d+)", intro)
+    check("бета" in intro and mnew and int(mnew.group(1)) <= 10 and mdue and int(mdue.group(1)) >= 6, f"[{name}] бета: разбивка теста, новых не больше 10 ({mnew and mnew.group(1)}, к повторению {mdue and mdue.group(1)})")
+    await pg.click("#go"); await pg.wait_for_timeout(300)
+    found = False
+    for k in range(60):
+        if await pg.query_selector("#rshow"):
+            await pg.click("#rshow"); await pg.wait_for_timeout(150)
+            btns = await pg.evaluate("[...document.querySelectorAll('[data-rg]')].map(b=>b.innerText)")
+            check(btns == ["Не вспомнил", "Трудно", "Вспомнил", "Легко"], f"[{name}] бета: «вспомни сам» - 4 кнопки оценки ({btns})")
+            check(not await pg.query_selector("#ans"), f"[{name}] бета: «вспомни сам» без клавиатуры")
+            await pg.click("[data-rg='2']"); await pg.wait_for_timeout(150)
+            check("right" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] бета: оценка «Вспомнил» засчитана")
+            found = True; break
+        if await pg.query_selector(".opt"): await pg.click(".opt >> nth=0")
+        await pg.wait_for_timeout(30)
+        if await pg.query_selector("#nx"): await pg.click("#nx"); await pg.wait_for_timeout(30)
+    check(found, f"[{name}] бета: знакомые карточки спрашиваются в режиме «вспомни сам»")
+    check(not await pg.evaluate(overflow), f"[{name}] бета: экран теста помещается по ширине")
+    await setbeta(False)
+    await pg.goto(URL + "#/"); await pg.goto(URL + "#/stats"); await pg.wait_for_timeout(500)
+    check("Сравнение режимов" in await pg.inner_text("main"), f"[{name}] статистика: сравнение режимов")
+    check(not await pg.evaluate(overflow), f"[{name}] статистика со сравнением помещается по ширине")
+
     check(not errs, f"[{name}] нет ошибок JavaScript: {errs[:3]}")
     await ctx.close()
 
