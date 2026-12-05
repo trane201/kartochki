@@ -4,25 +4,28 @@
 // складывает полный комплект в NEXT и сообщает странице ("update-ready" -> плашка «Доступна новая версия - обновить»).
 // Новая версия включается целиком при следующем открытии страницы (или по кнопке «обновить»), а не посреди занятия,
 // и старые файлы не смешиваются с новыми.
-const CACHE = "kartochki-v8";
+// Версия сайта приходит в адресе: страница регистрирует sw.js?v=APP_VERSION (js/util.js). Новая версия - новый адрес,
+// браузер ставит новый service worker, он кэширует сайт заново в новый кэш, а старые кэши удаляет.
+const VERSION = new URL(location).searchParams.get("v") || "0";
+const CACHE = "kartochki-" + VERSION;
 const NEXT = CACHE + "-next";
 // Версия Firebase должна совпадать с FB_VERSION в js/util.js и с адресом в index.html
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 // Рукописный шрифт кайшу (fonts/kaiti/, 46 частей по unicode-range, самые частые знаки - в первых частях):
 // CSS и первые 4 части (~600 самых частых иероглифов) сохраняем сразу, остальные части - по мере того, как встречаются знаки.
-// Части шрифта берутся из кэша (при изменении шрифта увеличить CACHE).
+// Части шрифта берутся из кэша (при изменении шрифта поднять APP_VERSION).
 const KAITI = "./fonts/kaiti/";
 // Модули приложения (js/) - все, включая тренажёры, которые грузятся по требованию:
 // иначе без интернета не открылся бы тренажёр, в который ещё не заходили. Новый модуль - добавить сюда.
-const MODULES = ["./js/daily.js", "./js/deck.js", "./js/files.js", "./js/hanzi.js", "./js/kinds.js", "./js/main.js",
+const MODULES = ["./js/daily.js", "./js/deck.js", "./js/feedback.js", "./js/files.js", "./js/hanzi.js", "./js/help-texts.js", "./js/kinds.js", "./js/main.js", "./js/onboard.js",
   "./js/numbers.js", "./js/pinyin.js", "./js/quiz.js", "./js/router.js", "./js/settings.js",
   "./js/sfx.js", "./js/srs.js", "./js/state.js", "./js/stats.js", "./js/store.js",
   "./js/trainers/basic.js", "./js/trainers/cards.js", "./js/trainers/daily.js", "./js/trainers/endless.js", "./js/trainers/exam.js",
   "./js/trainers/match.js", "./js/trainers/numbers.js", "./js/trainers/review.js", "./js/tts.js", "./js/ui.js",
-  "./js/util.js", "./js/views/editor.js", "./js/views/home.js", "./js/views/login.js", "./js/views/set.js",
+  "./js/util.js", "./js/views/editor.js", "./js/views/help.js", "./js/views/home.js", "./js/views/login.js", "./js/views/set.js",
   "./js/views/stats.js"];
 // файлы сайта - одна версия: обновляются только все вместе
-const APP = ["./", "./index.html", "./css/app.css", "./config.js", "./icon-180.png", "./ts-fsrs.umd.js", ...MODULES];
+const APP = ["./", "./index.html", "./css/app.css", "./config.js", "./icon-180.png", "./ts-fsrs.umd.js", "./changelog.json", ...MODULES];
 // Всё, без чего сайт не запустится без интернета, сохраняем сразу при установке
 const PRECACHE = [...APP, FB + "firebase-app.js", FB + "firebase-auth.js", FB + "firebase-firestore.js",
   KAITI + "kaiti.css", KAITI + "kaiti-00.woff2", KAITI + "kaiti-01.woff2", KAITI + "kaiti-02.woff2", KAITI + "kaiti-03.woff2"];

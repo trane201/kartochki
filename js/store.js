@@ -2,7 +2,10 @@ import { store, user } from "./state.js";
 import { ADMIN_EMAIL, FB_VERSION, LS, errText, hash, rid, sleep, toast } from "./util.js";
 
 const SAVE_WAIT_MS = 5000;      // сколько ждать подтверждения записи набора при интернете (дальше - в фоне)
-const SIGNOUT_WAIT_MS = 5000;   // сколько ждать отправки изменений перед выходом
+const SIGNOUT_WAIT_MS = 5000;
+const PREFS_KEY = "kartochki_demo_prefs", FB_KEY = "kartochki_demo_feedback";
+const PREFS_SURE_MS = 8000;      // сколько ждать отметок профиля с сервера (приветствие не показываем, пока не уверены)
+const FEEDBACK_WAIT_MS = 8000;   // сколько ждать отправки обратной связи (без сети - уйдёт позже)   // сколько ждать отправки изменений перед выходом
 
 /* ---------- Хранилища ---------- */
 /* Набор из базы приводим к ожидаемому виду: созданный не через редактор (или старой версией) набор
@@ -69,7 +72,14 @@ export function demoStore(){
     async getStats(){ return localStats.get(); },
     saveStats(pend){ localStats.add(pend); },
     saveDaily(d,run){ localStats.addDaily(d,run); },
-    async getPrefs(){ return {}; }, savePrefs(){}
+    // настройки профиля и отметки (приветствие, просмотренная версия) - в браузере
+    async getPrefs(){ return LS.get(PREFS_KEY,{}); }, savePrefs(pr){ LS.set(PREFS_KEY,{...LS.get(PREFS_KEY,{}),...pr}); },
+    async prefsSure(){ return LS.get(PREFS_KEY,{}); },
+    // обратная связь в демо-режиме никуда не отправляется - хранится в браузере
+    async sendFeedback(d){ const l=LS.get(FB_KEY,[]); l.unshift({...d,id:rid(),uid:u.uid,email:"",status:"new",createdAt:Date.now()}); LS.set(FB_KEY,l); },
+    async listFeedback(){ return LS.get(FB_KEY,[]); },
+    async setFeedbackStatus(id,st){ LS.set(FB_KEY,LS.get(FB_KEY,[]).map(x=>x.id===id?{...x,status:st}:x)); },
+    async deleteFeedback(id){ LS.set(FB_KEY,LS.get(FB_KEY,[]).filter(x=>x.id!==id)); }
   };
 }
 
@@ -191,6 +201,18 @@ export async function firebaseStore(cfg){
     async getStats(){ if(!me) return localStats.get(); const s=await val("stats"); return {days:{},...structuredClone(s||{})}; },
     async getPrefs(){ if(!me) return {}; return {...(await val("prefs")||{})}; },
     savePrefs(pr){ if(!me) return; bg(F.setDoc(F.doc(db,"users",me.uid,"meta","prefs"),pr,{merge:true})); },
+    // отметки профиля, подтверждённые сервером (на новом устройстве кэш может быть пуст); не удалось - null
+    async prefsSure(){ if(!me) return null; const ref=F.doc(db,"users",me.uid,"meta","prefs");
+      try{ const d=await Promise.race([F.getDocFromServer(ref),sleep(PREFS_SURE_MS).then(()=>null)]); return d?(d.exists()?d.data():{}):null; }catch{ return null; } },
+    // обратная связь: feedback/{id}; читает, меняет статус и удаляет только администратор (firestore.rules)
+    async sendFeedback(d){ if(!me) throw new Error("нужно войти");
+      const p=F.addDoc(F.collection(db,"feedback"),{...d,uid:me.uid,email:me.email||"",status:"new",createdAt:F.serverTimestamp()});
+      p.catch(e=>console.error(e));
+      const r=await Promise.race([p.then(()=>"sent"),sleep(FEEDBACK_WAIT_MS).then(()=>"later")]); return r; },
+    async listFeedback(){ const q=await F.getDocs(F.query(F.collection(db,"feedback"),F.orderBy("createdAt","desc")));
+      return q.docs.map(x=>{ const v=x.data(); return {...v,id:x.id,createdAt:v.createdAt&&v.createdAt.toMillis?v.createdAt.toMillis():Date.now()}; }); },
+    async setFeedbackStatus(id,st){ await F.updateDoc(F.doc(db,"feedback",id),{status:st}); },
+    async deleteFeedback(id){ await F.deleteDoc(F.doc(db,"feedback",id)); },
     saveDaily(d,run){ if(!me) return localStats.addDaily(d,run);   // попытки дня копятся списком
       bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),{daily:{[d]:{runs:F.arrayUnion(run)}}},{merge:true})); },
     saveStats(pend){ if(!me) return localStats.add(pend);

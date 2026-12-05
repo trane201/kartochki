@@ -1,4 +1,5 @@
 import { HW_MODES, hasPron, isZhCard, zhHan } from "./hanzi.js";
+import { MODE_TIPS, settingTip } from "./help-texts.js";
 import { labels } from "./kinds.js";
 import { toneable } from "./pinyin.js";
 import { saveSettings, settings } from "./settings.js";
@@ -79,7 +80,7 @@ export function openSheet(render, onClose, o={}){
     if(dy>90) close(); else sh.style.transform=""; });
   closeSheet.cur=close;
 }
-export function closeSheet(){ const w=$("#sheet"); if(!w) return; w.remove(); document.documentElement.classList.remove("sheet-open"); closeSheet.cur=null;
+export function closeSheet(){ closeTip(); const w=$("#sheet"); if(!w) return; w.remove(); document.documentElement.classList.remove("sheet-open"); closeSheet.cur=null;
   document.dispatchEvent(new Event("kartochki:resume")); }
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&closeSheet.cur){ e.preventDefault(); e.stopImmediatePropagation(); closeSheet.cur(); } },true);
 export function sheetOpen(){ return !!document.getElementById("sheet"); }
@@ -90,6 +91,7 @@ export function sheetOpen(){ return !!document.getElementById("sheet"); }
    (с prefix:true - тоже становится группой). */
 export function groupSettings(root,o={}){
   if(!root) return;
+  addSettingTips(root);
   const kids=[...root.childNodes]; if(!kids.some(n=>n.nodeType===1&&n.matches("label:not(.check),.etype,h3,[data-sgroup]"))) return;
   const groups=[]; let cur=null, inH3=false, headOnly=false;
   const start=()=>{ cur=document.createElement("div"); cur.className="sgroup"; groups.push(cur); };
@@ -111,3 +113,37 @@ export const backLabel=deck=>deck.backLabel||(deck.back==="#/"?"На главн�
 export const modeHead=(deck,t)=>`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p><h1>${t}</h1>`;
 export const needTwo=deck=>{ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">Для этого режима нужно хотя бы 2 карточки.</div>`; };
 
+
+/* ---------- Подсказки «?» ----------
+   tipBtn(key) - у режима (тексты MODE_TIPS в help-texts.js); у настроек кнопка добавляется сама (groupSettings → addSettingTips)
+   по тексту подписи (SETTING_TIPS). Нажатие открывает короткую подсказку со ссылкой «Подробнее» на раздел #/help;
+   закрывается нажатием вне неё, Esc или повторным нажатием. */
+export const tipBtn=(key,label="Подсказка")=>`<span class="tipb" role="button" tabindex="0" data-tip="${esc(key)}" aria-label="${esc(label)}"></span>`;
+export function addSettingTips(root){
+  $$("label:not(.check)",root).forEach(l=>{ if(l.querySelector(".tipb")||l.closest(".sheet-x")) return;
+    const t=l.textContent.trim(); if(!t||l.htmlFor||!settingTip(t)) return;
+    l.insertAdjacentHTML("beforeend",`<span class="tipb" role="button" tabindex="0" data-tipl="${esc(t)}" aria-label="Что это: ${esc(t)}"></span>`); });
+}
+export function closeTip(){ const p=$("#tippop"); if(p){ p.remove(); return true; } return false; }
+function openTip(b){
+  const was=$("#tippop"); closeTip(); if(was&&was.dataset.for===(b.dataset.tip||b.dataset.tipl)) return;
+  const t=b.dataset.tip?MODE_TIPS[b.dataset.tip]:settingTip(b.dataset.tipl); if(!t) return;
+  const p=document.createElement("div"); p.id="tippop"; p.className="tippop"; p.setAttribute("role","tooltip"); p.dataset.for=b.dataset.tip||b.dataset.tipl;
+  p.innerHTML=`<div>${esc(t[0])}</div><a href="#/help/${esc(t[1])}" class="small">Подробнее</a>`;
+  document.body.appendChild(p);
+  // над кнопкой (ниже обычно кнопки запуска), не хватает места - под ней; по ширине - в пределах экрана с полями 16 px
+  const r=b.getBoundingClientRect(), w=Math.min(300,innerWidth-32); p.style.width=w+"px";
+  const left=Math.max(16,Math.min(innerWidth-16-w,r.left+r.width/2-w/2)), h=p.offsetHeight;
+  const top=r.top-h-8>8?r.top-h-8:r.bottom+8;
+  p.style.left=left+scrollX+"px"; p.style.top=top+scrollY+"px";
+  p.querySelector("a").onclick=()=>{ closeTip(); closeSheet(); };
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest&&e.target.closest(".tipb");
+  if(b){ e.preventDefault(); e.stopPropagation(); openTip(b); return; }
+  if(!(e.target.closest&&e.target.closest("#tippop"))) closeTip();
+},true);
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"&&$("#tippop")){ e.preventDefault(); e.stopImmediatePropagation(); closeTip(); return; }
+  const b=e.target.closest&&e.target.closest(".tipb"); if(b&&(e.key==="Enter"||e.key===" ")){ e.preventDefault(); openTip(b); } },true);
+window.addEventListener("hashchange",closeTip);

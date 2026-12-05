@@ -3,7 +3,7 @@ import { saveSettings, settings } from "./settings.js";
 import { cleanup, setStore, setUser, store } from "./state.js";
 import { flushStats, loadStats, resetStatsPend, setStats } from "./stats.js";
 import { demoStore, firebaseStore, localProg, moveGuestProgress, setCache } from "./store.js";
-import { LS, SW_CHECK_DELAY_MS, SW_RECHECK_MS, app, errText, esc, firebaseConfig } from "./util.js";
+import { APP_VERSION, LS, SW_CHECK_DELAY_MS, SW_RECHECK_MS, app, errText, esc, firebaseConfig } from "./util.js";
 
 import "./numbers.js";   // window.kartochkiNumbers - запись чисел для автотеста
 
@@ -15,14 +15,17 @@ if("serviceWorker" in navigator&&window.isSecureContext) setupSW();
    при следующем открытии сайта. Посреди занятия страница сама не перезагружается. */
 function setupSW(){
   const sw=navigator.serviceWorker, had=!!sw.controller;
-  sw.register("sw.js").catch(()=>{});
+  sw.register("sw.js?v="+encodeURIComponent(APP_VERSION)).catch(()=>{});   // новая версия сайта - новый service worker и кэш
   const ask=()=>{ if(sw.controller) sw.controller.postMessage("check"); };
   setTimeout(ask,SW_CHECK_DELAY_MS);
   let hiddenAt=0;
   document.addEventListener("visibilitychange",()=>{ if(document.hidden) hiddenAt=Date.now(); else if(hiddenAt&&Date.now()-hiddenAt>SW_RECHECK_MS) ask(); });
   sw.addEventListener("message",e=>{ if(e.data==="update-ready") updateBar(); else if(e.data==="applied") location.reload(); });
-  sw.addEventListener("controllerchange",()=>{ if(had) updateBar(); });   // установился новый service worker (новый CACHE)
+  // установился новый service worker: плашка - только если он новее открытой страницы (после «Обновить» страница уже новая)
+  sw.addEventListener("controllerchange",()=>{ if(had&&swVersion()!==APP_VERSION) updateBar(); });
 }
+const swVersion=()=>{ try{ return new URL(navigator.serviceWorker.controller.scriptURL).searchParams.get("v"); }catch{ return null; } };
+// после обновления новая версия новее просмотренной - на главной откроется «Что нового» (onboard.js)
 function updateBar(){
   if(document.getElementById("upd")) return;
   const d=document.createElement("div"); d.id="upd"; d.setAttribute("role","status");

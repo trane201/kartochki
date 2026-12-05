@@ -12,7 +12,9 @@ import { viewHome } from "./views/home.js";
 const lazy=(path,name)=>(...a)=>{ const live=alive(); return import(path).then(m=>live()?m[name](...a):undefined); };
 const viewLogin=lazy("./views/login.js","viewLogin"), viewEditor=lazy("./views/editor.js","viewEditor"),
   viewSet=lazy("./views/set.js","viewSet"), viewStats=lazy("./views/stats.js","viewStats"),
-  viewDaily=lazy("./trainers/daily.js","viewDaily"), viewNumbers=lazy("./trainers/numbers.js","viewNumbers");
+  viewDaily=lazy("./trainers/daily.js","viewDaily"), viewNumbers=lazy("./trainers/numbers.js","viewNumbers"),
+  viewHelp=lazy("./views/help.js","viewHelp"), viewFeedbackAdmin=lazy("./feedback.js","viewFeedbackAdmin");
+export const openFeedback=()=>import("./feedback.js").then(m=>m.openFeedback());
 // режим занятия -> [модуль, функция]
 const TRAINERS={cards:["cards","viewCards"],test:["basic","viewTest"],write:["basic","viewWrite"],listen:["basic","viewListen"],tones:["basic","viewTones"],
   review:["review","viewReview"],match:["match","viewMatch"],exam:["exam","viewExam"],endless:["endless","viewEndless"]};
@@ -26,9 +28,10 @@ export function renderHeader(){
   const h=$("#hdr");
   const off=navigator.onLine?"":`<span class="badge warn" title="Изменения сохранятся, когда появится интернет">офлайн</span>`;
   const statsLink=(user||store.demo)?`<a class="btn ghost small" href="#/stats" id="hstats">Статистика</a>`:"";
-  if(store.demo) h.innerHTML=`${off}${statsLink}<span class="badge">демо</span>`;
-  else if(user) h.innerHTML=`${off}${statsLink}<span class="who">${esc(user.email)}</span><button class="btn ghost small" id="out">Выйти</button>`;
-  else h.innerHTML=`${off}<a class="btn small" href="#/login">Войти</a>`;
+  const help=`<a class="iconb helpb" href="#/help" id="hhelp" title="Как пользоваться" aria-label="Как пользоваться">?</a>`;   // помощь - рядом со статистикой
+  if(store.demo) h.innerHTML=`${off}${statsLink}${help}<span class="badge">демо</span>`;
+  else if(user) h.innerHTML=`${off}${statsLink}${help}<span class="who">${esc(user.email)}</span><button class="btn ghost small" id="out">Выйти</button>`;
+  else h.innerHTML=`${off}${help}<a class="btn small" href="#/login">Войти</a>`;
   // во время занятия статистика открывается поверх него, занятие не прерывается
   const hst=$("#hstats"); if(hst) hst.onclick=e=>{ if(!inSession()) return; e.preventDefault(); e.stopPropagation(); openStats(); };
   const o=$("#out"); if(o) o.onclick=async()=>{
@@ -63,7 +66,7 @@ export async function route(){
     history.replaceState(null,"",curHash||"#/"); return; }   // остаёмся в редакторе
   const prevHash=curHash;
   leaveGuard=null; curHash=location.hash;
-  closeSheet(); clearTimeout(scrollT);
+  closeSheet(); clearTimeout(scrollT); const onb=document.getElementById("onb"); if(onb){ onb.remove(); document.documentElement.classList.remove("sheet-open"); }
   const hstate=hs(), savedScroll=hstate.scroll;
   if(!hstate.v) setHs({v:1,from:prevHash!==location.hash?prevHash:(hstate.from||null)});   // новая запись: помним, откуда пришли
   routeId++;
@@ -76,6 +79,8 @@ export async function route(){
     requestAnimationFrame(f); };
   try{
     if(p[0]==="login") return await viewLogin();
+    if(p[0]==="help") return await viewHelp(p[1]);   // без входа
+    if(p[0]==="feedback") return needAuth()&&await viewFeedbackAdmin();
     if(p[0]==="new") return needAuth()&&await viewEditor(null);
     if(p[0]==="edit") return needAuth()&&await viewEditor(p[1]);
     if(p[0]==="stats"){ await viewStats(); return restoreScroll(); }

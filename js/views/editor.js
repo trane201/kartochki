@@ -5,7 +5,7 @@ import { pHtml } from "../pinyin.js";
 import { alive, setLeaveGuard } from "../router.js";
 import { isAdmin, store, user } from "../state.js";
 import { getSetC, mySetsC, setCache } from "../store.js";
-import { loading, noteHtml, seg } from "../ui.js";
+import { addSettingTips, loading, noteHtml, seg } from "../ui.js";
 import { $, $$, MAX_CARDS, PREVIEW_ROWS, app, esc, plural, toast } from "../util.js";
 
 /* ---------- Редактор набора ---------- */
@@ -111,7 +111,7 @@ export async function viewEditor(id){
     $("#sugn").onclick=()=>{ dismissed.add(want); box.innerHTML=""; };
   }
   $("#tx").oninput=()=>{ edited=true; upd(); }; $("#sp").onchange=upd;
-  drawKind(); setCols(cols); upd();
+  drawKind(); setCols(cols); upd(); addSettingTips($(".panel",app));
   const snap=()=>["#ti","#de","#fo","#tx","#sp"].map(x=>$(x).value).join("\u0001")+$("#pb").checked+cols+code()+voice;
   const snap0=snap(); setLeaveGuard(()=>!!$("#tx")&&snap()!==snap0);
   $("#impb").onclick=()=>$("#impf").click();

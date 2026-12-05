@@ -10,7 +10,7 @@ from playwright.async_api import async_playwright
 from helpers import ROOT, STUB, Checks, DEMO_CONFIG, IPHONE, launch, server
 
 check = Checks()
-FILES = ["index.html", "sw.js", "icon-180.png", "ts-fsrs.umd.js", "hanzi.json", "xlsx.mini.min.js", "css", "js", "fonts"]
+FILES = ["index.html", "sw.js", "icon-180.png", "ts-fsrs.umd.js", "hanzi.json", "xlsx.mini.min.js", "changelog.json", "css", "js", "fonts"]
 
 
 def site_copy():
@@ -91,6 +91,25 @@ async def main():
                 await pg.reload(); await pg.wait_for_timeout(1200)
                 check("версия-3" in await pg.evaluate(served), "новая версия: без нажатия включается при следующем открытии")
                 check(not errs, f"обновление: нет ошибок JavaScript {errs[:2]}")
+
+                # смена APP_VERSION: новый service worker (sw.js?v=…) и кэш kartochki-<версия>, старый кэш удалён
+                src = open(util_js, encoding="utf-8").read()
+                old_v = re.search(r'APP_VERSION = "([^"]+)"', src).group(1)
+                sw_v = "new URL(navigator.serviceWorker.controller.scriptURL).searchParams.get('v')"
+                check(await pg.evaluate(sw_v) == old_v, f"service worker зарегистрирован с версией сайта {old_v}")
+                open(util_js, "w", encoding="utf-8").write(src.replace(f'APP_VERSION = "{old_v}"', 'APP_VERSION = "99.1"'))
+                await pg.evaluate("navigator.serviceWorker.controller.postMessage('check')")
+                await pg.wait_for_selector("#upd", timeout=15000)
+                await pg.click("#updgo"); await pg.wait_for_load_state("load")
+                for _ in range(40):
+                    v = await pg.evaluate(f"navigator.serviceWorker.controller&&{sw_v}")
+                    keys = await pg.evaluate("caches.keys()")
+                    if v == "99.1" and "kartochki-99.1" in keys and f"kartochki-{old_v}" not in keys: break
+                    await pg.wait_for_timeout(500)
+                check(v == "99.1", f"APP_VERSION 99.1: работает новый service worker ({v})")
+                check("kartochki-99.1" in keys and f"kartochki-{old_v}" not in keys, f"APP_VERSION 99.1: кэш kartochki-99.1, старый удалён {keys}")
+                check(not await pg.query_selector("#upd"), "APP_VERSION 99.1: после обновления плашки нет")
+                check(not errs, f"смена версии: нет ошибок JavaScript {errs[:2]}")
                 await ctx.close(); await browser.close()
     finally:
         shutil.rmtree(d, ignore_errors=True)

@@ -5,7 +5,8 @@ import { saveSettings, settings } from "../settings.js";
 import { store, user } from "../state.js";
 import { flushStats, stats, statsReady, streak } from "../stats.js";
 import { getSetC, mySetsC } from "../store.js";
-import { SB, bindSeg, loading } from "../ui.js";
+import { SB, bindSeg, closeSheet, loading } from "../ui.js";
+import { bindFootLinks, footLinks } from "./home.js";
 import { $, app, dayStr, esc, fmtDay, plural, today } from "../util.js";
 
 /* ---------- Статистика ---------- */
@@ -58,7 +59,8 @@ export async function viewStats(root){
     <h2>Самые трудные карточки</h2>
     ${hard.length?`<div class="panel" style="padding:4px 8px"><table>${hard.slice(0,15).map(h=>`<tr><td>${esc(h.c.t)}${pronHtml(h.c)}</td><td>${esc(h.c.d)}<br><span class="muted small">${esc(h.s.title)} · ошибок: ${h.n}</span></td></tr>`).join("")}</table></div>`
       :`<div class="panel muted">Пока нет ошибок - или вы ещё не занимались.</div>`}
-    <p class="muted small">Учтены ${plural(inSrs,"карточка","карточки","карточек")} в интервальном повторении.</p>`;
+    <p class="muted small">Учтены ${plural(inSrs,"карточка","карточки","карточек")} в интервальном повторении.</p>${footLinks()}`;
+  bindFootLinks(); const fl=$(".footlinks",box); if(fl&&root) fl.querySelectorAll("a").forEach(a=>a.addEventListener("click",()=>closeSheet()));
   const bb=$("#betabox",box); if(bb) bindSeg(settings,()=>{ saveSettings(); viewStats(root); },bb);
 }
 

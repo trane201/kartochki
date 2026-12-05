@@ -21,6 +21,33 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
 
+    // Feedback (bug reports and ideas): any signed-in user can create one, only with their own uid and email;
+    // strict list of fields; status on create - only "new". The author cannot read or change it afterwards.
+    // Only the admin reads, changes the status (new / work / done) and deletes.
+    match /feedback/{id} {
+      allow create: if request.auth != null && validFeedback(request.resource.data);
+      allow read, delete: if isAdmin();
+      allow update: if isAdmin()
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+                    && request.resource.data.status in ['new', 'work', 'done'];
+    }
+
+    function validFeedback(d) {
+      return d.keys().hasAll(['uid', 'email', 'type', 'text', 'status', 'version', 'ua', 'device', 'page', 'createdAt'])
+          && d.keys().hasOnly(['uid', 'email', 'type', 'text', 'screenshot', 'status', 'version', 'ua', 'device', 'page', 'createdAt'])
+          && d.uid == request.auth.uid
+          && d.email == request.auth.token.email
+          && d.type in ['bug', 'idea', 'other']
+          && d.text is string && d.text.size() > 0 && d.text.size() <= 2000
+          && (!('screenshot' in d) || (d.screenshot is string && d.screenshot.size() <= 450000))
+          && d.status == 'new'
+          && d.version is string && d.version.size() <= 20
+          && d.ua is string && d.ua.size() <= 500
+          && d.device is string && d.device.size() <= 200
+          && d.page is string && d.page.size() <= 300
+          && d.createdAt == request.time;
+    }
+
     // Only the admin can publish sets for everyone ("shared")
     function isAdmin() {
       return request.auth != null && request.auth.token.email == 'trane201@mail.ru';
