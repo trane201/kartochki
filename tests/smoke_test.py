@@ -545,10 +545,10 @@ async def run(browser, name, viewport, mobile):
     check(await pg.evaluate("document.querySelectorAll('.mt .hw').length") >= 1 and not await pg.evaluate(overflow), f"[{name}] рукописный: в «Подборе», ничего не вылезает")
     # выключение: в шестерёнке «Карточек» и флажком на странице набора
     await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/cards"); await pg.wait_for_timeout(300)
-    await pg.click("#gear"); await pg.wait_for_timeout(150); await pg.click("#sheet [data-o='hand'][data-v='false']"); await pg.wait_for_timeout(150); await pg.click("#shok")
+    await pg.click("#gear"); await pg.wait_for_timeout(150); await pg.click("#sheet [data-o='hwMode'][data-v='print']"); await pg.wait_for_timeout(150); await pg.click("#shok")
     check(await pg.evaluate("document.querySelectorAll('.hw').length") == 0, f"[{name}] рукописный: выключается в настройках (карточки)")
     await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/test"); await pg.wait_for_timeout(300)
-    check(await pg.query_selector("[data-o='hand'][data-v='false'].on") is not None, f"[{name}] рукописный: настройка общая для всех тренажёров")
+    check(await pg.query_selector("[data-o='hwMode'][data-v='print'].on") is not None, f"[{name}] рукописный: настройка общая для всех тренажёров")
     await pg.click("#go"); await pg.wait_for_timeout(200)
     check(await pg.evaluate("document.querySelectorAll('.hw').length") == 0, f"[{name}] рукописный: выключен и в тесте")
     await pg.goto(URL + "#/"); await pg.goto(URL + f"#/set/{sid}"); await pg.wait_for_timeout(400)
@@ -710,6 +710,37 @@ async def run(browser, name, viewport, mobile):
     await pg.goto(URL + "#/"); await pg.goto(URL + "#/stats"); await pg.wait_for_timeout(500)
     check("Сравнение режимов" in await pg.inner_text("main"), f"[{name}] статистика: сравнение режимов")
     check(not await pg.evaluate(overflow), f"[{name}] статистика со сравнением помещается по ширине")
+
+    # ---------- кнопка «пропись / печатный» ----------
+    await pg.evaluate("localStorage.setItem('kartochki_settings', JSON.stringify({...JSON.parse(localStorage.getItem('kartochki_settings')||'{}'), hwMode:'both', front:'t'}))")
+    await pg.reload(); await pg.wait_for_timeout(400)
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/cards"); await pg.wait_for_timeout(400)
+    mode = lambda: pg.evaluate("(()=>{ const h=document.querySelector('.face.front .hz'); return {cls:h.className.replace('hz ',''), kids:[...h.children].map(x=>x.className), btn:document.querySelector('.face.front .hwb').textContent}; })()")
+    seen = [await mode()]
+    for k in range(4):
+        await pg.click(".face.front .hwb"); await pg.wait_for_timeout(120)
+        seen.append(await mode())
+    exp = [("hz-both", ["hzp", "hw"], "印楷"), ("hz-swap", ["hw", "hzp"], "楷印"), ("hz-print", ["hzp"], "印"), ("hz-hand", ["hw"], "楷"), ("hz-both", ["hzp", "hw"], "印楷")]
+    check([(x["cls"], x["kids"], x["btn"]) for x in seen] == [(a, b, c) for a, b, c in exp], f"[{name}] пропись: кнопка переключает 4 режима по кругу ({[x['btn'] for x in seen]})")
+    check(not await pg.evaluate("document.querySelector('#card').classList.contains('flipped')"), f"[{name}] пропись: кнопка не переворачивает карточку")
+    box = await pg.evaluate("(()=>{ const r=document.querySelector('.face.front .hwb').getBoundingClientRect(), f=document.querySelector('.face.front').getBoundingClientRect(); return [r.width, r.height, r.right<=f.right, r.bottom<=f.bottom]; })()")
+    check(box[0] >= 32 and box[1] >= 32 and box[2] and box[3], f"[{name}] пропись: кнопка не меньше 32×32 и внутри карточки ({box})")
+    await pg.click(".face.front .hwb"); await pg.click(".face.front .hwb"); await pg.wait_for_timeout(100)   # → только печатный
+    await pg.reload(); await pg.wait_for_timeout(500)
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/test"); await pg.wait_for_timeout(300)
+    await pg.click("#go"); await pg.wait_for_timeout(200)
+    check(await pg.evaluate("JSON.parse(localStorage.getItem('kartochki_settings')).hwMode") == "print" and await pg.query_selector("#qp .hwb") is not None and await pg.evaluate("document.querySelectorAll('.hw').length") == 0 and (await pg.inner_text("#qp .hwb")) == "印",
+          f"[{name}] пропись: выбор сохраняется после перезагрузки и действует в тесте")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/cards"); await pg.wait_for_timeout(400)
+    await pg.click("#card", position={"x": 60, "y": 120}); await pg.wait_for_timeout(600)
+    vis = await pg.evaluate("[getComputedStyle(document.querySelector('.face.front .hwb')).visibility, getComputedStyle(document.querySelector('.face.back .hwb')).visibility]")
+    check(vis == ["hidden", "visible"], f"[{name}] пропись: на перевёрнутой карточке кнопка передней стороны скрыта ({vis})")
+    await pg.click(".face.back .hwb"); await pg.wait_for_timeout(100)
+    check(await pg.evaluate("document.querySelector('#card').classList.contains('flipped')") and await pg.evaluate("JSON.parse(localStorage.getItem('kartochki_settings')).hwMode") == "hand", f"[{name}] пропись: кнопка на обороте работает и не переворачивает обратно")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/match"); await pg.wait_for_timeout(300)
+    check(await pg.query_selector(".study-top .hwb") is not None and not await pg.evaluate(overflow), f"[{name}] пропись: кнопка в «Подборе», ничего не вылезает")
+    await pg.evaluate("localStorage.setItem('kartochki_settings', JSON.stringify({...JSON.parse(localStorage.getItem('kartochki_settings')||'{}'), hwMode:'both'}))")
+    await pg.reload(); await pg.wait_for_timeout(300)
 
     check(not errs, f"[{name}] нет ошибок JavaScript: {errs[:3]}")
     await ctx.close()

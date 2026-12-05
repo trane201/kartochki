@@ -104,8 +104,8 @@ td .pron{font-size:13px;margin-top:2px}
 .spk.playing{background:var(--accent);color:#fff;animation:spkpulse 1s ease-in-out infinite}
 @keyframes spkpulse{0%,100%{box-shadow:0 0 0 0 rgba(66,85,255,.45)}50%{box-shadow:0 0 0 8px rgba(66,85,255,0)}}
 /* iPhone (Safari) показывает элементы обратной стороны сквозь карточку - прячем значок на невидимой стороне в середине поворота */
-.face .spk,.face .hint{-webkit-backface-visibility:hidden;backface-visibility:hidden;transition:visibility 0s .2s,background .2s,color .2s}
-.flip.flipped .face.front .spk,.flip.flipped .face.front .hint,.flip:not(.flipped) .face.back .spk,.flip:not(.flipped) .face.back .hint{visibility:hidden}
+.face .spk,.face .hint,.face .hwb{-webkit-backface-visibility:hidden;backface-visibility:hidden;transition:visibility 0s .2s,background .2s,color .2s}
+.flip.flipped .face.front .spk,.flip.flipped .face.front .hint,.flip.flipped .face.front .hwb,.flip:not(.flipped) .face.back .spk,.flip:not(.flipped) .face.back .hint,.flip:not(.flipped) .face.back .hwb{visibility:hidden}
 .spk.inline{position:static;width:36px;height:36px;vertical-align:middle;margin-left:6px}
 .study-btns{display:grid;grid-template-columns:auto 1fr 1fr auto;gap:10px;margin-top:14px}
 .btn.know{background:var(--ok-soft);color:var(--ok);border-color:transparent}
@@ -155,6 +155,12 @@ td .pron{font-size:13px;margin-top:2px}
 .reveal-card .rv-t{font-size:24px;font-weight:700}
 /* рукописный вариант иероглифа: рядом с печатным, при нехватке места - под ним */
 .hz{display:inline-flex;flex-wrap:wrap;align-items:baseline;justify-content:center;column-gap:.4em;row-gap:0;max-width:100%;vertical-align:baseline}
+.hz-swap .hzp{font-size:.62em;color:var(--muted);font-weight:400}
+.hz-hand .hw{font-size:1.1em}
+.hwb{position:absolute;right:6px;bottom:6px;min-width:36px;height:32px;padding:0 6px;border:1px solid var(--line);border-radius:9px;background:var(--panel);
+  color:var(--muted);font:600 13px/1 "PingFang SC","Noto Sans SC",sans-serif;cursor:pointer;z-index:2}
+.question.has-hwb{padding-bottom:44px}
+.study-top .hwb{position:static}
 .hw{font-family:"AR PL KaitiM GB Web","KaiTi","STKaiti","Kaiti SC",serif;font-weight:400;font-size:1.05em;color:var(--hw)}
 td .hz,.opt .hz,.reveal-card .hz,.sres .hz{justify-content:flex-start}
 .mt .hz{flex-direction:column;align-items:center}
@@ -291,13 +297,16 @@ const fmtDay = n => new Date(n*864e5).toLocaleDateString("ru-RU",{day:"numeric",
 
 /* ---------- Настройки (в браузере) ---------- */
 const settings = { beta:false, hand:true, nOpts:"6", tones:true, autoSpeak:false, front:"t", revFront:"t", pron:"front", shuffle:false, onlyNew:false, decomp:false, sound:true, showPron:true, sayAsk:true, toneSound:false, ...LS.get("kartochki_settings",{}) };
-const saveSettings = () => { LS.set("kartochki_settings", settings); if(settings.hand) loadHandFont();
+const saveSettings = () => { settings.hand=settings.hwMode!=="print"; LS.set("kartochki_settings", settings); if(settings.hand) loadHandFont();
   if(saveSettings.beta!==settings.beta){ saveSettings.beta=settings.beta; if(typeof store!=="undefined"&&store&&user&&store.savePrefs) store.savePrefs({beta:!!settings.beta}); } };   // бета-режим - в профиле
 /* Рукописный вариант иероглифов: классический печатный кайшу 楷体 - AR PL KaitiM GB (Arphic Public License), fonts/kaiti/.
    Шрифт нарезан на 46 частей по unicode-range (tools/build_kaiti.py) - браузер скачивает только части с нужными знаками. */
 const HAND_CSS="fonts/kaiti/kaiti.css";
 function loadHandFont(){ if(document.getElementById("handcss")) return;
   const l=document.createElement("link"); l.id="handcss"; l.rel="stylesheet"; l.href=HAND_CSS; document.head.appendChild(l); }
+// пропись: both - печатный + пропись, swap - пропись + печатный (пропись крупно), print - только печатный, hand - только пропись
+if(!["both","swap","print","hand"].includes(settings.hwMode)) settings.hwMode=settings.hand===false?"print":"both";
+settings.hand=settings.hwMode!=="print";
 if(settings.hand) loadHandFont();
 saveSettings.beta=settings.beta;
 
@@ -430,9 +439,23 @@ const autoSay = c => { if(settings.autoSpeak&&c&&c.lang!=="off") speak(c.t, lang
 /* ---------- Отображение карточек ---------- */
 const termCls = t => [...t].length<=3 ? ' class="big"' : "";
 const hasHan = t => /[\u3400-\u9fff]/.test(t||"");
-const hz = t => settings.hand&&hasHan(t)
-  ? `<span class="hz"><span class="hzp">${esc(t)}</span><span class="hw" lang="zh-CN" title="Рукописный вариант">${esc(t)}</span></span>`
-  : esc(t);
+const HW_MODES=[["both","印楷","Печатный + пропись"],["swap","楷印","Пропись + печатный"],["print","印","Только печатный"],["hand","楷","Только пропись"]];
+const hwMode=()=>HW_MODES.find(m=>m[0]===settings.hwMode)||HW_MODES[0];
+function hzInner(t){ const e=esc(t), m=settings.hwMode, P=`<span class="hzp">${e}</span>`, H=`<span class="hw" lang="zh-CN" title="Пропись">${e}</span>`;
+  return m==="print"?P:m==="hand"?H:m==="swap"?H+`<span class="hzp">${e}</span>`:P+H; }
+// иероглиф с прописью; data-hz - чтобы кнопка переключения перерисовала его на месте
+const hz = t => hasHan(t) ? `<span class="hz hz-${settings.hwMode}" data-hz="${esc(t)}">${hzInner(t)}</span>` : esc(t);
+// маленькая кнопка в углу: режимы по кругу; не переворачивает карточку и не считается ответом
+const hwBtn = () => `<button class="hwb" data-hwb title="${esc(hwMode()[2])} - нажмите, чтобы переключить" aria-label="Пропись: ${esc(hwMode()[2])}">${hwMode()[1]}</button>`;
+function setHwMode(m){
+  settings.hwMode=m; saveSettings();
+  $$(".hz[data-hz]").forEach(el=>{ el.className=`hz hz-${m}`; el.innerHTML=hzInner(el.dataset.hz); });
+  $$("[data-hwb]").forEach(b=>{ b.textContent=hwMode()[1]; b.title=`${hwMode()[2]} - нажмите, чтобы переключить`; b.setAttribute("aria-label","Пропись: "+hwMode()[2]); });
+  $$('[data-o="hwMode"]').forEach(b=>b.classList.toggle("on",b.dataset.v===m));
+}
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-hwb]"); if(!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const i=HW_MODES.findIndex(m=>m[0]===settings.hwMode); setHwMode(HW_MODES[(i+1)%HW_MODES.length][0]); },true);
 const pronHtml = c => c.p ? `<div class="pron">${toneHtml(c.p)}</div>` : "";
 const hasPron = cards => cards.some(c=>c.p);
 
@@ -855,7 +878,7 @@ window.addEventListener("offline",()=>{ renderHeader(); toast("Нет интер
 const demoNote=()=>store.demo?`<div class="note"><b>Демо-режим.</b> Данные хранятся только в этом браузере. Чтобы включить вход, синхронизацию между iPhone и компьютером и доступ для других людей, подключите Firebase по инструкции.</div>`:"";
 const loading=()=>{ app.innerHTML=`<div class="spin">Загрузка…</div>`; };
 const seg=(obj,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button data-o="${key}" data-v="${v}" class="${String(obj[key])===String(v)?"on":""}">${l}</button>`).join("")}</span>`;
-const GLOBAL_KEYS=new Set(["beta","hand","front","pron","shuffle","onlyNew","revFront","nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp"]);   // общие настройки хранятся в settings
+const GLOBAL_KEYS=new Set(["hwMode","beta","hand","front","pron","shuffle","onlyNew","revFront","nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp"]);   // общие настройки хранятся в settings
 const bindSeg=(obj,onChange,root=document)=>$$("[data-o]",root).forEach(b=>b.onclick=()=>{ const k=b.dataset.o, v=b.dataset.v, val=v==="true"?true:v==="false"?false:v;
   const target=GLOBAL_KEYS.has(k)?settings:obj; target[k]=val; if(target===settings) saveSettings(); onChange(k); });
 
@@ -1166,13 +1189,13 @@ async function viewSet(id){
       ${own?`<button class="btn ghost danger" id="dl">Удалить</button>`:""}
     </div>
     <div class="row" style="margin-top:10px"><span class="muted small">Скачать набор:</span><button class="btn small" id="xx">Excel</button><button class="btn small" id="xc">CSV</button></div>
-    <div class="row" style="justify-content:space-between;align-items:flex-end"><h2>Все карточки</h2>${hasCJK(deck.cards)?`<label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="dcp" ${settings.decomp?"checked":""}> разбор иероглифов</label><label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="hwc" ${settings.hand?"checked":""}> рукописный вариант</label>`:""}</div>
+    <div class="row" style="justify-content:space-between;align-items:flex-end"><h2>Все карточки</h2>${hasCJK(deck.cards)?`<label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="dcp" ${settings.decomp?"checked":""}> разбор иероглифов</label><label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="hwc" ${settings.hwMode!=="print"?"checked":""}> пропись</label>`:""}</div>
     <div class="panel" style="padding:4px 8px"><table id="ctab">${deck.cards.map(rowHtml).join("")}</table>
     ${own?`<button class="btn ghost small" id="addc" style="margin:6px 0">+ Добавить карточку</button>`:""}</div>`;
   const showDecomp=()=>{ $$("#ctab tr.dec-row").forEach(r=>r.remove()); if(!settings.decomp) return;
     $$("#ctab tr[data-cid]").forEach(tr=>{ const c=deck.cards.find(x=>x.id===tr.dataset.cid); if(!c) return; const h=decompHtml(c,deck);
       if(h) tr.insertAdjacentHTML("afterend",`<tr class="dec-row"><td colspan="3" style="border-top:0;padding-top:0;font-weight:400">${h}</td></tr>`); }); };
-  const hwc=$("#hwc"); if(hwc) hwc.onchange=()=>{ settings.hand=hwc.checked; saveSettings();   // перерисовываем только строки таблицы
+  const hwc=$("#hwc"); if(hwc) hwc.onchange=()=>{ settings.hwMode=hwc.checked?(settings.hwMode==="print"?"both":settings.hwMode):"print"; saveSettings();   // перерисовываем только строки таблицы
     $("#ctab").innerHTML=deck.cards.map(rowHtml).join(""); $$("#ctab tr[data-cid]").forEach(bindRow); showDecomp(); };
   const dcp=$("#dcp"); if(dcp){ dcp.onchange=()=>{ settings.decomp=dcp.checked; saveSettings(); if(settings.decomp&&!HANZI) loadHanzi().then(showDecomp); showDecomp(); }; if(settings.decomp){ if(!HANZI) loadHanzi().then(showDecomp); showDecomp(); } }
   const bindRow=tr=>{
@@ -1238,8 +1261,8 @@ function viewCards(deck){
       : [def, term+pronHtml(c)+extra+`</div>`, "Перевод", "Иероглиф", spkBtn(c), spkBtn(c)];
     app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${deck.noStar?"":starHtml(deck.isStar(c))}<span class="muted small">${i+1} / ${order.length}</span>${gearBtn()}</span></div>
       <div class="flip noanim ${flipped?"flipped":""}" id="card"><div class="inner">
-        <div class="face front"><span class="hint">${F[2]}${deck.isKnown(c)?" · знаю":""}</span>${F[4]}<div>${F[0]}</div></div>
-        <div class="face back"><span class="hint">${F[3]}</span>${F[5]}<div>${F[1]}</div></div></div></div>
+        <div class="face front"><span class="hint">${F[2]}${deck.isKnown(c)?" · знаю":""}</span>${F[4]}<div>${F[0]}</div>${hasHan(c.t)?hwBtn():""}</div>
+        <div class="face back"><span class="hint">${F[3]}</span>${F[5]}<div>${F[1]}</div>${hasHan(c.t)?hwBtn():""}</div></div></div>
       <p class="center muted small" style="margin:8px 0 0">Нажмите на карточку, чтобы перевернуть${matchMedia("(hover:none)").matches?" · смахните влево - следующая, вправо - предыдущая":" · пробел, ← → - листать, 1 - не знаю, 2 - знаю, S - озвучить"}</p>
       <div class="study-btns"><button class="btn nav" id="pv" title="Предыдущая">←</button><button class="btn dont" id="no">Не знаю</button><button class="btn know" id="yes">Знаю</button><button class="btn nav" id="nx" title="Следующая">→</button></div>
 `;
@@ -1374,7 +1397,7 @@ const SB={
   toneColors:()=>`<label>Цвета тонов</label>${seg(settings,"tones",[[true,"Цветом"],[false,"Без цвета"]])}`,
   beta:()=>`<label>Научное повторение (бета)</label>${seg(settings,"beta",[[false,"Выкл"],[true,"Вкл"]])}
     <p class="muted small" style="margin:6px 0 0">Интервальное повторение FSRS, режим «вспомни сам», похожие варианты ответов. Тестовый режим.</p>`,
-  hand:()=>`<label>Рукописный вариант иероглифов</label>${seg(settings,"hand",[[true,"Вкл"],[false,"Выкл"]])}`
+  hand:()=>`<label>Иероглифы: печатный и пропись</label>${seg(settings,"hwMode",HW_MODES.map(([v,l,t])=>[v,`${l} <span class="small">${t.toLowerCase()}</span>`]))}`
 };
 const GEAR_SVG=`<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5L19.4 13zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" transform="translate(-1 0)"/></svg>`;
 const gearBtn=()=>`<button class="iconb gearb" id="gear" title="Настройки" aria-label="Настройки">${GEAR_SVG}</button>`;
@@ -1554,8 +1577,8 @@ function runQuiz(deck,cfg){
       ${cfg.progress?`<div class="progress"><i class="b" style="width:${cfg.progress(i)*100}%"></i></div>`:cfg.total?`<div class="progress"><i class="b" style="width:${i/cfg.total*100}%"></i></div>`:""}
       ${q.badge||""}
       ${(typeof cfg.showType==="function"?cfg.showType():cfg.showType)?`<div class="muted small" style="margin:4px 0 6px">${QT[q.type].name}</div>`:""}
-      <div class="panel question" id="qp">${q.say==="ask"?spkBtn({...q.card,lang:q.card.lang==="off"?"auto":q.card.lang}):""}<div class="muted small" style="margin-bottom:8px">${q.head}</div>
-        ${listen?`<button class="bigplay spk" data-say="${esc(q.card.t)}" data-lang="${esc(sayLang(q.card))}" aria-label="Прослушать">${PLAY_SVG}</button><div class="muted small">нажмите, чтобы прослушать ещё раз${hoverless?"":" (пробел)"}</div>`:q.askHtml}</div>
+      <div class="panel question${hasHan(q.card.t)?" has-hwb":""}" id="qp">${q.say==="ask"?spkBtn({...q.card,lang:q.card.lang==="off"?"auto":q.card.lang}):""}<div class="muted small" style="margin-bottom:8px">${q.head}</div>
+        ${listen?`<button class="bigplay spk" data-say="${esc(q.card.t)}" data-lang="${esc(sayLang(q.card))}" aria-label="Прослушать">${PLAY_SVG}</button><div class="muted small">нажмите, чтобы прослушать ещё раз${hoverless?"":" (пробел)"}</div>`:q.askHtml}${hasHan(q.card.t)?hwBtn():""}</div>
       <p class="muted small" style="margin:14px 0 0">${q.prompt}${q.kind==="choice"&&!hoverless?` · клавиши 1-${Math.min(9,q.options.length)}`:""}</p>
       ${q.kind==="recall"?`<div class="row" style="margin-top:14px"><button class="btn primary" id="rshow" style="width:100%">Показать</button></div>`:q.kind==="build"?buildHtml(q,cfg):q.kind==="choice"?`<div class="opts${q.options.length>4&&q.options.every(o=>[...String(o)].length<=14)?" two":""}">${q.options.map((o,k)=>`<button class="opt" data-k="${k}"><span class="k">${k+1}</span><span class="ot">${q.optHtml(o)}</span></button>`).join("")}</div>`
         :`<form id="af" autocomplete="off"><input type="text" class="answer-in" id="ans" placeholder="${q.placeholder}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"${q.numeric?' inputmode="numeric" maxlength="3"':""}>
@@ -1869,8 +1892,8 @@ function viewReview(deck){
     const back=`<div><div style="font-size:${[...c.t].length<=3?"1.8em":".8em"}">${hz(c.t)}</div>${c.p?`<div class="pron" style="margin:4px 0 14px">${toneHtml(c.p)}</div>`:`<div style="height:12px"></div>`}<div>${esc(c.d)}</div>${noteHtml(c)}${decompHtml(c,deck)}</div>`;
     app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${starHtml(deck.isStar(c))}<span class="muted small">осталось ${queue.length}${st?"":" · новая"}</span>${gearBtn()}</span></div>
       <div class="flip noanim" id="card"><div class="inner">
-        <div class="face front"><span class="hint">${st?(rev?"Вспомните иероглиф":"Вспомните ответ"):"Новая карточка"}</span>${rev?"":spkBtn(c)}${front}</div>
-        <div class="face back"><span class="hint">Ответ</span>${spkBtn(c)}${back}</div></div></div>
+        <div class="face front"><span class="hint">${st?(rev?"Вспомните иероглиф":"Вспомните ответ"):"Новая карточка"}</span>${rev?"":spkBtn(c)}${front}${hasHan(c.t)&&!rev?hwBtn():""}</div>
+        <div class="face back"><span class="hint">Ответ</span>${spkBtn(c)}${back}${hasHan(c.t)?hwBtn():""}</div></div></div>
       <div id="ctl"><button class="btn primary" id="sh" style="width:100%;margin-top:14px">Показать ответ</button></div>
       <p class="center muted small" style="margin:8px 0 0">${matchMedia("(hover:none)").matches?"Нажмите на карточку или кнопку":"Пробел - показать ответ, 1-4 - оценка, S - озвучить"}</p>
 `;
@@ -1939,7 +1962,7 @@ function matchGame(deck,o){
   document.addEventListener("kartochki:pause",onPause); document.addEventListener("kartochki:resume",onResume);
   const pick=shuffle(uniq).slice(0,Math.min(6,uniq.length)); let left=pick.length;
   const tiles=shuffle([...pick.map(c=>({c,type:"t"})),...pick.map(c=>({c,type:"d"}))]);
-  app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="muted small"><b id="tm">0,0 с</b>${o.best?` · рекорд ${fmt(o.best)}`:""}</span></div>
+  app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:8px;flex-wrap:nowrap"><span class="muted small"><b id="tm">0,0 с</b>${o.best?` · рекорд ${fmt(o.best)}`:""}</span>${hasCJK(pick)?hwBtn():""}</span></div>
     <p class="muted small" style="margin:0">Нажмите на иероглиф, затем на его перевод. Каждая ошибка добавляет 1 секунду.</p>
     <div class="match">${tiles.map((x,k)=>`<button class="mt ${x.type==="t"&&[...x.c.t].length<=4?"term":""}" data-k="${k}">${x.type==="t"?hz(x.c.t):esc(x.c.d)}</button>`).join("")}</div>`;
   const tick=()=>{ const el=$("#tm"); if(el) el.textContent=fmt((pausedAt||Date.now())-t0+miss*1000); };
