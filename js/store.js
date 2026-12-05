@@ -53,7 +53,7 @@ export function demoStore(){
   const u={ uid:"demo", email:"демо-режим" };
   return {
     demo:true,
-    onAuth(cb){ cb(u); },
+    onAuth(cb){ cb(u); }, onChange(){ return ()=>{}; },
     async signIn(){}, async signUp(){}, async signOut(){ toast("В демо-режиме выход не нужен"); }, async reset(){},
     async mySets(){ return Object.values(LS.get(K,{})).map(normalizeSet).sort((a,b)=>b.updatedAt-a.updatedAt); },
     async getSet(id){ return normalizeSet(LS.get(K,{})[id]); },
@@ -90,9 +90,39 @@ export async function firebaseStore(cfg){
   const bg=p=>{ p.catch(e=>{ console.error(e); if(Date.now()-bgToast<5000) return; bgToast=Date.now();
     toast(e.code==="permission-denied"?"Нет прав на сохранение":`Изменения не сохранились: ${errText(e)}`,4000); }); };
   const get=async ref=>{ try{ return await F.getDoc(ref); }catch(e){ if(e.code==="permission-denied") throw e; return await F.getDocFromCache(ref); } };
+  const toSet=d=>normalizeSet({id:d.id,...d.data()});
+  /* Живые данные пользователя: подписки onSnapshot держат копию в памяти. Первый снимок - из кэша на устройстве
+     (мгновенно, без сети), затем Firestore сам присылает изменения с сервера. Повторные переходы не ходят в сеть.
+     ready - первый снимок получен; после него изменения не своего устройства (не hasPendingWrites) вызывают onChange. */
+  let L=null; const subs=new Set();
+  const emit=kind=>subs.forEach(f=>{ try{ f(kind); }catch(e){ console.error(e); } });
+  function live(ref,kind,conv,empty){
+    const x={data:empty,ok:false}; let done; x.ready=new Promise(r=>done=r);
+    x.stop=F.onSnapshot(ref,snap=>{ x.data=conv(snap); const first=!x.ok; x.ok=true; done();
+      if(!first&&!snap.metadata.hasPendingWrites) emit(kind); },
+      e=>{ console.error(e); x.err=e; done(); });
+    return x;
+  }
+  function startLive(){
+    stopLive(); const uid=me.uid;
+    L={uid,
+      mine:live(F.query(F.collection(db,"sets"),F.where("ownerId","==",uid)),"sets",q=>q.docs.map(toSet).sort((a,b)=>b.updatedAt-a.updatedAt),[]),
+      shared:live(F.query(F.collection(db,"sets"),F.where("shared","==",true),F.where("public","==",true)),"sets",q=>q.docs.map(toSet),[]),
+      prog:live(F.collection(db,"users",uid,"progress"),"progress",q=>new Map(q.docs.map(d=>[d.id,d.data()])),new Map()),
+      stats:live(F.doc(db,"users",uid,"meta","stats"),"stats",d=>d.exists()?d.data():{},{}),
+      prefs:live(F.doc(db,"users",uid,"meta","prefs"),"prefs",d=>d.exists()?d.data():{},{})};
+  }
+  function stopLive(){ if(!L) return; for(const k of ["mine","shared","prog","stats","prefs"]) try{ L[k].stop(); }catch{} L=null; }
+  // ошибка подписки (нет прав, нет сети без кэша) - как раньше: исключение у списков наборов, пустые данные у остального
+  const val=async(k,strict)=>{ const x=L&&L[k]; if(!x) return undefined; await x.ready; if(strict&&x.err&&!x.ok) throw x.err; return x.data; };
+  const findLive=id=>L&&(L.mine.data.find(s=>s.id===id)||L.shared.data.find(s=>s.id===id));
+  const fresh=new Set();   // наборы по ссылке, уже обновлённые с сервера за этот сеанс
   return {
     demo:false,
-    onAuth(cb){ A.onAuthStateChanged(auth,u=>{ me=u; cb(u); }); },
+    onAuth(cb){ A.onAuthStateChanged(auth,u=>{ me=u; fresh.clear(); if(u) startLive(); else stopLive(); cb(u); }); },
+    onChange(f){ subs.add(f); return ()=>subs.delete(f); },
+    // набор уже в памяти (свои и общие наборы приходят подписками) - без ожидания
+    peekSet:id=>findLive(id)||null,
     signIn:(e,p)=>A.signInWithEmailAndPassword(auth,e,p),
     signUp:(e,p)=>A.createUserWithEmailAndPassword(auth,e,p),
     // выход: ждём отправки изменений; затем очищаем офлайн-кэш базы на устройстве (чтобы следующий человек
@@ -100,17 +130,24 @@ export async function firebaseStore(cfg){
     async signOut(){
       const sent=await Promise.race([F.waitForPendingWrites(db).then(()=>true,()=>true),sleep(SIGNOUT_WAIT_MS).then(()=>false)]);
       if(!sent&&!confirm("Часть изменений ещё не отправлена на сервер (нет интернета). Если выйти сейчас, они пропадут. Выйти?")) return false;
-      await A.signOut(auth);
+      stopLive(); await A.signOut(auth);
       try{ await F.terminate(db); await F.clearIndexedDbPersistence(db); }catch(e){ console.warn(e); }   // другая открытая вкладка мешает очистке - не страшно
       location.hash="#/"; location.reload(); return true;
     },
     reset:e=>A.sendPasswordResetEmail(auth,e),
-    async mySets(){
-      const snap=await F.getDocs(F.query(F.collection(db,"sets"),F.where("ownerId","==",me.uid)));
-      return snap.docs.map(d=>normalizeSet({id:d.id,...d.data()})).sort((a,b)=>b.updatedAt-a.updatedAt);
-    },
+    async mySets(){ const l=await val("mine",true); return l?l.slice():[]; },
+    /* Набор: из памяти; иначе сначала из кэша устройства (мгновенно) с тихим обновлением с сервера, иначе - с сервера */
     async getSet(id){
-      try{ const s=await get(F.doc(db,"sets",id)); return s.exists()?normalizeSet({id:s.id,...s.data()}):null; }
+      const m=findLive(id); if(m) return m;
+      const ref=F.doc(db,"sets",id);
+      if(!fresh.has(id)){
+        try{ const c=await F.getDocFromCache(ref);
+          if(c.exists()){ fresh.add(id);
+            F.getDoc(ref).then(s=>{ const n=s.exists()?toSet(s):null, o=toSet(c);
+              if(JSON.stringify(n)!==JSON.stringify(o)){ if(n) setCache.set(id,n); else setCache.delete(id); emit("sets"); } },()=>{});
+            return toSet(c); } }catch{}
+      }
+      try{ const s=await get(ref); fresh.add(id); return s.exists()?toSet(s):null; }
       catch(e){ if(e.code==="permission-denied") return null; console.error(e); throw netErr(e); }   // закрыт или удалён - «не найден»; иначе - нет связи
     },
     async saveSet(s){
@@ -125,7 +162,8 @@ export async function firebaseStore(cfg){
     async deleteSet(id){ bg(F.deleteDoc(F.doc(db,"sets",id))); bg(F.deleteDoc(progDoc(id))); },
     async getProgress(id){
       if(!me) return localProg.get(id);
-      try{ const s=await get(progDoc(id)); return s.exists()?{known:[],...s.data()}:{known:[]}; }catch{ return {known:[]}; }
+      const m=await val("prog"); const p=m&&m.get(id);
+      return p?{known:[],...structuredClone(p)}:{known:[]};   // копия: колода меняет свои объекты до записи
     },
     saveProgress(id,patch){
       if(!me) return localProg.set(id,patch);
@@ -144,18 +182,14 @@ export async function firebaseStore(cfg){
       const w=F.writeBatch(db); w.set(progDoc(id),a,{merge:true}); if(has(b)) w.set(progDoc(id),b,{merge:true}); bg(w.commit());
     },
     async resetProgress(id,p){ if(!me) return localProg.reset(id,p); bg(F.setDoc(progDoc(id),p)); },
-    async sharedSets(){
-      const snap=await F.getDocs(F.query(F.collection(db,"sets"),F.where("shared","==",true),F.where("public","==",true)));
-      return snap.docs.map(d=>normalizeSet({id:d.id,...d.data()}));
-    },
+    async sharedSets(){ const l=await val("shared",true); return l?l.slice():[]; },
     async studying(){
       if(!me) return localProg.list();
-      const snap=await F.getDocs(F.collection(db,"users",me.uid,"progress"));
-      return snap.docs.map(d=>({id:d.id,...d.data()}));
+      const m=await val("prog",true); return m?[...m].map(([id,v])=>({id,...v})):[];
     },
     async removeStudying(id){ if(!me) return localProg.remove(id); bg(F.deleteDoc(progDoc(id))); },
-    async getStats(){ if(!me) return localStats.get(); try{ const s=await get(F.doc(db,"users",me.uid,"meta","stats")); return s.exists()?{days:{},...s.data()}:{days:{}}; }catch{ return {days:{}}; } },
-    async getPrefs(){ if(!me) return {}; try{ const s=await get(F.doc(db,"users",me.uid,"meta","prefs")); return s.exists()?s.data():{}; }catch{ return {}; } },
+    async getStats(){ if(!me) return localStats.get(); const s=await val("stats"); return {days:{},...structuredClone(s||{})}; },
+    async getPrefs(){ if(!me) return {}; return {...(await val("prefs")||{})}; },
     savePrefs(pr){ if(!me) return; bg(F.setDoc(F.doc(db,"users",me.uid,"meta","prefs"),pr,{merge:true})); },
     saveDaily(d,run){ if(!me) return localStats.addDaily(d,run);   // попытки дня копятся списком
       bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),{daily:{[d]:{runs:F.arrayUnion(run)}}},{merge:true})); },
@@ -168,7 +202,9 @@ export async function firebaseStore(cfg){
 /* Кэш наборов на время сессии */
 export const setCache=new Map();
 // soft: для списков - при ошибке сети undefined (набор пропускается), а не исключение; null - набора нет или он закрыт
-export async function getSetC(id,soft=false){ if(setCache.has(id)) return setCache.get(id);
+export async function getSetC(id,soft=false){
+  const m=store.peekSet&&store.peekSet(id); if(m){ setCache.set(id,m); return m; }   // свои и общие наборы - всегда свежие из подписки
+  if(setCache.has(id)) return setCache.get(id);
   let s; try{ s=await store.getSet(id); }catch(e){ if(soft) return undefined; throw e; }
   if(s) setCache.set(id,s); return s; }
 let sharedErrShown=false;

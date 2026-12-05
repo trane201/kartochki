@@ -7,15 +7,14 @@ import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { FSRS_LEECH, fsDay, nextSrs } from "../srs.js";
 import { cleanup, setCleanup, store } from "../state.js";
-import { flushStats, stats } from "../stats.js";
+import { flushStats, stats, statsReady } from "../stats.js";
 import { spkBtn } from "../tts.js";
-import { SB, bindSeg, groupSettings, noteHtml } from "../ui.js";
+import { SB, bindSeg, groupSettings, loading, noteHtml } from "../ui.js";
 import { $, app, dayStr, esc, plural, shuffle, today } from "../util.js";
 
 export function viewDaily(){
-  app.innerHTML=`<div class="spin">Загрузка…</div>`;
-  const lv=alive();
-  return loadDailyDeck().then(async deck=>{
+  loading(); const lv=alive();
+  return Promise.all([loadDailyDeck(),statsReady]).then(async ([deck])=>{
     if(!lv()) return;
     if(!deck||deck.cards.length<2){ app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Ежедневный тест</h1><div class="panel">Для ежедневного теста нужны наборы карточек - создайте свой или дождитесь общих наборов.</div>`; return; }
     const beta=!!settings.beta;
@@ -34,8 +33,8 @@ export function viewDaily(){
     $("#go").onclick=()=>runDaily(deck,plan);
     bindSeg(settings,()=>{ saveSettings(); viewDaily(); },$("#betabox"));
     const prev=cleanup, onHide=()=>{ deck.flushAll(); flushStats(); };
-    document.addEventListener("visibilitychange",onHide);
-    setCleanup(()=>{ prev&&prev(); onHide(); document.removeEventListener("visibilitychange",onHide); });
+    document.addEventListener("visibilitychange",onHide); window.addEventListener("pagehide",onHide);
+    setCleanup(()=>{ prev&&prev(); onHide(); document.removeEventListener("visibilitychange",onHide); window.removeEventListener("pagehide",onHide); });
   });
 }
 export function runDaily(deck,plan){

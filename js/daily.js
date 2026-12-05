@@ -1,6 +1,6 @@
 import { isDue, loadDeck } from "./deck.js";
 import { settings } from "./settings.js";
-import { FSRS_FAMILIAR_S, FSRS_NEW_PER_DAY, fsDay, fsRetr } from "./srs.js";
+import { FSRS_FAMILIAR_S, FSRS_NEW_PER_DAY, fsDay, fsRetr, loadFSRS } from "./srs.js";
 import { store, user } from "./state.js";
 import { stats } from "./stats.js";
 import { mySetsC, sharedSetsC } from "./store.js";
@@ -25,7 +25,7 @@ export const dailyTile=()=>user?`<a class="panel row dailytile" href="#/daily"><
 export async function loadDailyDeck(){
   const [mine,sh]=await Promise.all([mySetsC(),store.demo?[]:sharedSetsC()]);
   const ids=[...new Set([...mine,...sh].map(s=>s.id))]; if(!ids.length) return null;
-  const deck=await loadDeck(ids.join(",")); if(!deck) return null;
+  const [deck]=await Promise.all([loadDeck(ids.join(",")),loadFSRS()]); if(!deck) return null;
   const seen=new Set(); deck.cards=deck.cards.filter(c=>{ const k=String(c.t).trim(); if(seen.has(k)) return false; seen.add(k); return true; });
   Object.assign(deck,{title:"Ежедневный тест",back:"#/",backLabel:"На главную",noStar:true});
   return deck;

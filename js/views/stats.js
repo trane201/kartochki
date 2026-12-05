@@ -3,7 +3,7 @@ import { pronHtml } from "../hanzi.js";
 import { alive, needAuth } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { store, user } from "../state.js";
-import { flushStats, stats, streak } from "../stats.js";
+import { flushStats, stats, statsReady, streak } from "../stats.js";
 import { getSetC, mySetsC } from "../store.js";
 import { SB, bindSeg, loading } from "../ui.js";
 import { $, app, dayStr, esc, fmtDay, plural, today } from "../util.js";
@@ -25,7 +25,7 @@ export async function viewStats(root){
   const box=root||app;
   if(root) root.innerHTML=`<div class="spin">Загрузка…</div>`; else loading();
   flushStats(); const lv=root?()=>root.isConnected:alive();
-  const [mine,studying]=await Promise.all([mySetsC(),store.studying()]);
+  const [mine,studying]=await Promise.all([mySetsC(),store.studying(),statsReady]);
   const ids=new Set(mine.map(s=>s.id));
   const others=(await Promise.all(studying.filter(x=>!ids.has(x.id)).map(x=>getSetC(x.id,true)))).filter(Boolean);
   if(!lv()) return;

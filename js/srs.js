@@ -8,7 +8,14 @@ export const FSRS_RETENTION=0.9;        // request_retention
 export const FSRS_NEW_PER_DAY=10;       // новых карточек в ежедневном тесте (бета)
 export const FSRS_LEECH=6;              // «пиявка» - столько и больше провалов (lapses)
 export const FSRS_FAMILIAR_S=3;         // знакомая карточка - стабильность от 3 дней
-export let FSL=null, FSX=null;          // библиотека и планировщик (ts-fsrs грузится отдельным скриптом)
+export let FSL=null, FSX=null;          // библиотека и планировщик (ts-fsrs грузится отдельным скриптом, loadFSRS)
+export const FSRS_JS="ts-fsrs.umd.js";
+let fsrsP=null;
+/* ts-fsrs (40 КБ) нужен только тренажёрам: грузится при первом занятии или в фоне, когда главная уже показана.
+   Ошибка загрузки (нет сети и нет в кэше) не мешает занятию - FSRS просто не обновится (fsrsApi() вернёт null). */
+export function loadFSRS(){ if(window.FSRS) return Promise.resolve();
+  return fsrsP||=new Promise(r=>{ const s=document.createElement("script"); s.src=FSRS_JS; s.async=true;
+    s.onload=()=>r(); s.onerror=()=>{ fsrsP=null; s.remove(); r(); }; document.head.appendChild(s); }); }
 export function fsrsApi(){ if(!FSX&&window.FSRS){ FSL=window.FSRS; FSX=FSL.fsrs(FSL.generatorParameters({request_retention:FSRS_RETENTION,enable_fuzz:true})); } return FSX; }
 export const dayMs=d=>d*864e5+tzMs();                      // начало локального дня (номер дня → мс)
 export const fsDay=ms=>Math.floor((ms-tzMs())/864e5);      // мс → номер локального дня

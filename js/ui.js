@@ -2,7 +2,7 @@ import { HW_MODES, hasHan, hasPron } from "./hanzi.js";
 import { saveSettings, settings } from "./settings.js";
 import { store } from "./state.js";
 import { canSpeak } from "./tts.js";
-import { $, $$, app, esc, toast } from "./util.js";
+import { $, $$, LOADING_SHOW_MS, app, esc, toast } from "./util.js";
 
 /* ---------- Звёздочки, заметки ---------- */
 export const starHtml = on => `<button class="starb ${on?"on":""}" title="${on?"Снять отметку":"Отметить как трудную"}" aria-label="Отметить">${on?"★":"☆"}</button>`;
@@ -14,7 +14,15 @@ export const ALL_MODES=[["review","Повторение"],["cards","Карточ
 export const STAR_MODES=[["cards","Карточки"],["test","Тест"],["write","Ввод"],["listen","Аудирование"],["endless","Бесконечный"]];
 
 export const demoNote=()=>store.demo?`<div class="note"><b>Демо-режим.</b> Данные хранятся только в этом браузере. Чтобы включить вход, синхронизацию между iPhone и компьютером и доступ для других людей, подключите Firebase по инструкции.</div>`:"";
-export const loading=()=>{ app.innerHTML=`<div class="spin">Загрузка…</div>`; };
+/* Загрузка страницы: прежняя страница сразу тускнеет (видно, что нажатие принято), а «Загрузка…» с заготовкой страницы
+   появляется, только если данные не пришли за LOADING_SHOW_MS. Из кэша страница открывается раньше - без мигания и без белого экрана.
+   loading.quiet - тихое обновление уже открытой страницы: ничего не показываем. */
+const SKELETON=`<div class="skel"><div class="spin">Загрузка…</div><i></i><i></i><i class="s"></i><i></i></div>`;
+export const loading=()=>{ if(loading.quiet) return; clearTimeout(loading.t);
+  if(!app.firstElementChild||app.firstElementChild.classList.contains("skel")){ app.innerHTML=SKELETON; return; }
+  app.classList.add("busy"); loading.t=setTimeout(()=>{ if(app.classList.contains("busy")){ app.innerHTML=SKELETON; app.classList.remove("busy"); } },LOADING_SHOW_MS); };
+// новая страница нарисована - снимаем «загрузку»
+new MutationObserver(()=>{ const f=app.firstElementChild; if(f&&!f.classList.contains("skel")){ clearTimeout(loading.t); app.classList.remove("busy"); } }).observe(app,{childList:true});
 export const seg=(obj,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button data-o="${key}" data-v="${v}" class="${String(obj[key])===String(v)?"on":""}">${l}</button>`).join("")}</span>`;
 export const GLOBAL_KEYS=new Set(["hwMode","beta","hand","front","pron","shuffle","onlyNew","revFront","nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp"]);   // общие настройки хранятся в settings
 export const bindSeg=(obj,onChange,root=document)=>$$("[data-o]",root).forEach(b=>b.onclick=()=>{ const k=b.dataset.o, v=b.dataset.v, val=v==="true"?true:v==="false"?false:v;

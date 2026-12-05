@@ -22,11 +22,13 @@ def free_port():
         s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
 
 
+GZIP_SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gzip_server.py")
+
 @contextlib.contextmanager
 def server(root=ROOT):
-    """Статический сервер на свободном порту; отдаёт адрес index.html."""
+    """Статический сервер на свободном порту (сжимает текст gzip, как GitHub Pages); отдаёт адрес index.html."""
     port = free_port()
-    srv = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"], cwd=root,
+    srv = subprocess.Popen([sys.executable, GZIP_SERVER, str(port), root],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(50):
         with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), timeout=0.2):

@@ -5,6 +5,7 @@ import { pinyinKey, toneHtml } from "../pinyin.js";
 import { alive, hs, route, setHs } from "../router.js";
 import { settings } from "../settings.js";
 import { isAdmin, store, user } from "../state.js";
+import { statsReady } from "../stats.js";
 import { getSetC, localProg, mySetsC, sharedSetsC } from "../store.js";
 import { ALL_MODES, STAR_MODES, demoNote, loading } from "../ui.js";
 import { $, $$, SEARCH_MAX, app, errText, esc, plural, toast, today } from "../util.js";
@@ -25,7 +26,7 @@ export async function viewHome(fromRoute){
     bindRemove(); return;
   }
   loading(); const lv=alive();
-  const [mine,studying,sh]=await Promise.all([mySetsC(),store.studying(),user&&!store.demo?sharedSetsC():[]]);
+  const [mine,studying,sh]=await Promise.all([mySetsC(),store.studying(),user&&!store.demo?sharedSetsC():[],statsReady]);
   const ids=new Set(mine.map(s=>s.id));
   const shared=sh.filter(s=>!ids.has(s.id)).sort((a,b)=>(a.folder||"").localeCompare(b.folder||"","ru")||a.title.localeCompare(b.title,"ru"));
   const shIds=new Set(shared.map(s=>s.id));

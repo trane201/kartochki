@@ -12,7 +12,19 @@
 <title>Карточки</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='14' width='44' height='34' rx='6' fill='%23aab4ff'/%3E%3Crect x='14' y='8' width='44' height='34' rx='6' fill='%234255ff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/app.css">
-<!-- модули первого экрана: браузер качает их сразу, параллельно -->
+<!-- Настройки Firebase лежат в config.js (window.FIREBASE_CONFIG). Если файла нет - сайт работает в демо-режиме. -->
+<script src="config.js"></script>
+<script>
+/* Firebase: модули с gstatic начинают качаться сразу, параллельно с кодом сайта, и заранее открывается соединение с базой.
+   Версия 10.12.2 должна совпадать с FB_VERSION в js/util.js и FB в sw.js (проверяет tests/test_offline.py). */
+(function(c){ if(!c||!/^AIza/.test(c.apiKey||"")) return; var b="https://www.gstatic.com/firebasejs/10.12.2/", h=document.head;
+  function l(rel,href,cors){ var e=document.createElement("link"); e.rel=rel; e.href=href; if(cors) e.crossOrigin="anonymous"; h.appendChild(e); }
+  ["app","auth","firestore"].forEach(function(m){ l("modulepreload",b+"firebase-"+m+".js"); });
+  ["firestore","identitytoolkit","securetoken"].forEach(function(s){ l("preconnect","https://"+s+".googleapis.com",1); });
+})(window.FIREBASE_CONFIG);
+</script>
+<!-- код сайта (модуль выполняется после разбора страницы) и модули первого экрана: браузер качает их сразу, параллельно -->
+<script type="module" src="js/main.js"></script>
 <link rel="modulepreload" href="js/router.js">
 <link rel="modulepreload" href="js/deck.js">
 <link rel="modulepreload" href="js/settings.js">
@@ -36,12 +48,8 @@
   <span class="sp"></span>
   <span id="hdr" class="row"></span>
 </header>
-<main id="app"><div class="spin">Загрузка…</div></main>
+<main id="app"><div class="skel"><div class="spin">Загрузка…</div></div></main>
 <div id="toast"></div>
 
-<!-- Настройки Firebase лежат в config.js (window.FIREBASE_CONFIG). Если файла нет - сайт работает в демо-режиме. -->
-<script src="config.js"></script>
-<script src="ts-fsrs.umd.js" defer></script>
-<script type="module" src="js/main.js"></script>
 </body>
 </html>

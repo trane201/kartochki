@@ -8,11 +8,11 @@ export const saveSettings = () => { settings.hand=settings.hwMode!=="print"; LS.
 /* Рукописный вариант иероглифов: классический печатный кайшу 楷体 - AR PL KaitiM GB (Arphic Public License), fonts/kaiti/.
    Шрифт нарезан на 46 частей по unicode-range (tools/build_kaiti.py) - браузер скачивает только части с нужными знаками. */
 export const HAND_CSS="fonts/kaiti/kaiti.css";
+// подключается при первом выводе иероглифа (hz в hanzi.js), а не при запуске: главной шрифт не нужен
 export function loadHandFont(){ if(document.getElementById("handcss")) return;
   const l=document.createElement("link"); l.id="handcss"; l.rel="stylesheet"; l.href=HAND_CSS; document.head.appendChild(l); }
 // пропись: both - печатный + пропись, swap - пропись + печатный (пропись крупно), print - только печатный, hand - только пропись
 if(!["both","swap","print","hand"].includes(settings.hwMode)) settings.hwMode=settings.hand===false?"print":"both";
 settings.hand=settings.hwMode!=="print";
-if(settings.hand) loadHandFont();
 saveSettings.beta=settings.beta;
 

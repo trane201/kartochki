@@ -1,10 +1,13 @@
-// Офлайн-режим: сайт и библиотеки Firebase кэшируются на устройстве.
-// Страница, стили и модули - «сначала сеть»: при интернете всегда свежая версия, без него - из кэша.
-const CACHE = "kartochki-v6";
-// Версия Firebase должна совпадать с FB_VERSION в js/util.js
+// Офлайн-режим и быстрый запуск: сайт и библиотеки Firebase кэшируются на устройстве.
+// Файлы сайта (APP) отдаются сразу из кэша - страница открывается без ожидания сети. Новую версию service worker
+// проверяет в фоне (сообщение "check" от страницы): скачивает все файлы сайта, и если что-то изменилось -
+// складывает полный комплект в NEXT и сообщает странице ("update-ready" -> плашка «Доступна новая версия - обновить»).
+// Новая версия включается целиком при следующем открытии страницы (или по кнопке «обновить»), а не посреди занятия,
+// и старые файлы не смешиваются с новыми.
+const CACHE = "kartochki-v7";
+const NEXT = CACHE + "-next";
+// Версия Firebase должна совпадать с FB_VERSION в js/util.js и с адресом в index.html
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
-// Всё, без чего сайт не запустится без интернета, сохраняем сразу при установке,
-// а не при следующем визите: иначе без связи сайт открылся бы в демо-режиме без данных.
 // Рукописный шрифт кайшу (fonts/kaiti/, 46 частей по unicode-range, самые частые знаки - в первых частях):
 // CSS и первые 4 части (~600 самых частых иероглифов) сохраняем сразу, остальные части - по мере того, как встречаются знаки.
 // Части шрифта берутся из кэша (при изменении шрифта увеличить CACHE).
@@ -18,52 +21,89 @@ const MODULES = ["./js/daily.js", "./js/deck.js", "./js/files.js", "./js/hanzi.j
   "./js/trainers/match.js", "./js/trainers/numbers.js", "./js/trainers/review.js", "./js/tts.js", "./js/ui.js",
   "./js/util.js", "./js/views/editor.js", "./js/views/home.js", "./js/views/login.js", "./js/views/set.js",
   "./js/views/stats.js"];
-const PRECACHE = ["./", "./index.html", "./css/app.css", "./config.js", "./icon-180.png", "./ts-fsrs.umd.js", ...MODULES,
-  FB + "firebase-app.js", FB + "firebase-auth.js", FB + "firebase-firestore.js",
+// файлы сайта - одна версия: обновляются только все вместе
+const APP = ["./", "./index.html", "./css/app.css", "./config.js", "./icon-180.png", "./ts-fsrs.umd.js", ...MODULES];
+// Всё, без чего сайт не запустится без интернета, сохраняем сразу при установке
+const PRECACHE = [...APP, FB + "firebase-app.js", FB + "firebase-auth.js", FB + "firebase-firestore.js",
   KAITI + "kaiti.css", KAITI + "kaiti-00.woff2", KAITI + "kaiti-01.woff2", KAITI + "kaiti-02.woff2", KAITI + "kaiti-03.woff2"];
+const APP_URLS = new Set(APP.map(u => new URL(u, location).href));
+// мимо HTTP-кэша браузера (GitHub Pages разрешает хранить файлы 10 минут): условный запрос, без изменений - короткий ответ 304
+const fresh = u => new Request(u, { cache: "no-cache" });
 
 self.addEventListener("install", e => {
   self.skipWaiting();
   // по одному файлу: если какой-то не скачался, остальные всё равно сохранятся
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(PRECACHE.map(u => c.add(u).catch(() => {})))));
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(PRECACHE.map(u => c.add(u.startsWith("http") ? u : fresh(u)).catch(() => {})))));
 });
 
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== NEXT).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+
+// скачанная в фоне новая версия становится текущей (при открытии страницы или по кнопке «обновить»)
+async function applyNext() {
+  if (!(await caches.has(NEXT))) return false;
+  const next = await caches.open(NEXT), live = await caches.open(CACHE);
+  const reqs = await next.keys();
+  await Promise.all(reqs.map(async r => live.put(r, await next.match(r))));
+  await caches.delete(NEXT);
+  return true;
+}
+
+// проверка новой версии: все файлы сайта - условными запросами; изменилось хоть что-то - полный комплект в NEXT
+let checking = null;
+function check() {
+  return checking ||= (async () => {
+    const got = await Promise.all(APP.map(async u => { const r = await fetch(fresh(u)); if (!r.ok) throw new Error(u); return [u, r]; }));
+    const live = await caches.open(CACHE);
+    let changed = false;
+    for (const [u, r] of got) {
+      const old = await live.match(u);
+      if (!old) { await live.put(u, r.clone()); continue; }   // файла не было в кэше (не скачался при установке) - просто сохраняем
+      if (await old.text() !== await r.clone().text()) changed = true;
+    }
+    if (!changed) return;
+    await caches.delete(NEXT);
+    const next = await caches.open(NEXT);
+    await Promise.all(got.map(([u, r]) => next.put(u, r)));
+    for (const c of await self.clients.matchAll({ type: "window" })) c.postMessage("update-ready");
+  })().catch(() => {}).finally(() => { checking = null; });
+}
+
+self.addEventListener("message", e => {
+  if (e.data === "check") e.waitUntil(check());
+  else if (e.data === "apply") e.waitUntil(applyNext().then(() => e.source && e.source.postMessage("applied")));
+});
+
+// из кэша; нет в кэше - из сети с сохранением; без сети - страница вместо страницы, остальное - ошибка
+async function fromCache(req, refresh) {
+  const c = await caches.open(CACHE);
+  const hit = await c.match(req, { ignoreSearch: true });
+  const net = () => fetch(req).then(res => { if (res.ok) c.put(req, res.clone()); return res; });
+  if (hit) { if (refresh) net().catch(() => {}); return hit; }
+  return net().catch(async () => {
+    if (req.mode === "navigate") { const r = await c.match("./"); if (r) return r; }
+    return new Response("", { status: 504, statusText: "Offline" });
+  });
+}
 
 self.addEventListener("fetch", e => {
   const req = e.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  if (url.origin === location.origin && url.pathname.includes("/fonts/kaiti/")) {
-    // части шрифта не меняются - сначала кэш, при отсутствии - сеть и сохранение
+  if (url.origin === location.origin) {
+    if (url.pathname.includes("/fonts/kaiti/")) e.respondWith(fromCache(req, false));              // части шрифта не меняются
+    else if (req.mode === "navigate" && APP_URLS.has(url.origin + url.pathname)) e.respondWith(applyNext().catch(() => {}).then(() => fromCache(new Request("./"), false)));
+    else if (APP_URLS.has(url.origin + url.pathname)) e.respondWith(fromCache(req, false));     // версия сайта обновляется целиком (check)
+    else e.respondWith(fromCache(req, true));   // остальное (hanzi.json, xlsx и др.): из кэша, в фоне - свежая копия
+  } else if (url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/")) {
+    // версия библиотеки зашита в адрес, поэтому можно брать из кэша
     e.respondWith(caches.match(req).then(r => r || fetch(req).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
       return res;
     })));
-  } else if (url.origin === location.origin) {
-    e.respondWith(
-      fetch(req).then(res => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
-        return res;
-      }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => {
-        if (r) return r;
-        // страницу подставляем только вместо страницы, а не вместо скриптов и данных
-        if (req.mode === "navigate") return caches.match("./");
-        return new Response("", { status: 504, statusText: "Offline" });
-      }))
-    );
-  } else if (url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/")) {
-    // версия библиотеки зашита в адрес, поэтому можно брать из кэша
-    e.respondWith(
-      caches.match(req).then(r => r || fetch(req).then(res => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
-        return res;
-      }))
-    );
   }
 });

@@ -1,9 +1,10 @@
 import { loadDeck } from "./deck.js";
 import { cleanup, setAfterLogin, setCleanup, store, user } from "./state.js";
+import { loadFSRS } from "./srs.js";
 import { flushStats } from "./stats.js";
 import { setCache } from "./store.js";
-import { closeSheet, loading, openSheet } from "./ui.js";
-import { $, app, errText, esc, toast } from "./util.js";
+import { closeSheet, loading, openSheet, sheetOpen } from "./ui.js";
+import { $, PREFETCH_DELAY_MS, SOFT_REFRESH_MS, app, errText, esc, toast } from "./util.js";
 import { viewHome } from "./views/home.js";
 
 /* Страницы и тренажёры загружаются по требованию: на первом экране (главная) их код не нужен */
@@ -69,7 +70,10 @@ export async function route(){
   if(cleanup){ try{ cleanup(); }catch{} setCleanup(null); }
   const p=(location.hash.slice(1)||"/").split("/").filter(Boolean), live=alive();
   window.scrollTo(0,0);
-  const restoreScroll=()=>{ if(live()&&savedScroll>0) requestAnimationFrame(()=>{ if(live()) window.scrollTo(0,savedScroll); }); };
+  // прокрутка «как было»: длинный список дорисовывается частями - повторяем, пока страница не станет достаточно длинной
+  const restoreScroll=()=>{ if(!(savedScroll>0)) return; let n=0;
+    const f=()=>{ if(!live()) return; window.scrollTo(0,savedScroll); if(Math.abs(scrollY-savedScroll)>2&&++n<30) setTimeout(f,50); };
+    requestAnimationFrame(f); };
   try{
     if(p[0]==="login") return await viewLogin();
     if(p[0]==="new") return needAuth()&&await viewEditor(null);
@@ -79,23 +83,47 @@ export async function route(){
     if(p[0]==="daily"){ if(!user) return needAuth(); return await viewDaily(); }
     if(p[0]==="set"&&p[1]){ if(p[2]) return location.replace(`#/study/${p[1]}/${p[2]}`); await viewSet(p[1]); return restoreScroll(); }
     if(p[0]==="study"&&p[1]) return await viewStudy(decodeURIComponent(p[1]), p[2]||"cards", p[3]==="star");
-    await viewHome(true); return restoreScroll();
+    await viewHome(true); prefetchLater(); return restoreScroll();
   }catch(e){
     console.error(e);
     if(!live()) return;
     app.innerHTML=`<div class="err">Не удалось открыть страницу: ${esc(e.offline?e.message:errText(e))}${navigator.onLine||e.offline?"":". Попробуйте, когда появится связь"}</div><p><a href="#/">На главную</a></p>`;
   }
 }
+/* Тихое обновление: данные изменились (другое устройство, сервер прислал свежее) - открытая главная, страница набора
+   или статистика перерисовываются на месте, без «Загрузки» и без прыжка прокрутки. Во время занятия, в редакторе,
+   при открытой панели, при правке карточки и при вводе текста - не трогаем. */
+let softT=null;
+export function softRefresh(){ clearTimeout(softT); softT=setTimeout(async()=>{
+  const p=(location.hash.slice(1)||"/").split("/").filter(Boolean), ae=document.activeElement;
+  if(inSession()||leaveGuard||sheetOpen()||app.querySelector(".cedit")||(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&app.contains(ae))) return;
+  if(p.length&&!(p[0]==="set"&&p[1]&&!p[2])&&p[0]!=="stats") return;
+  const y=scrollY, live=alive(); loading.quiet=true;
+  let r; try{ r=p[0]==="set"?viewSet(p[1]):p[0]==="stats"?viewStats():viewHome(); }finally{ loading.quiet=false; }
+  try{ await r; }catch(e){ console.error(e); }
+  if(live()&&Math.abs(scrollY-y)>2) window.scrollTo(0,y);
+},SOFT_REFRESH_MS); }
+/* Предзагрузка в фоне: когда главная показана и браузер свободен, качаем код тренажёров и страницы набора и ts-fsrs -
+   первый переход в них не ждёт сети. На медленной сети и при «экономии трафика» - не качаем. */
+let prefetched=false;
+export function prefetchLater(){
+  if(prefetched) return; prefetched=true;
+  const c=navigator.connection; if(c&&(c.saveData||/2g/.test(c.effectiveType||""))) return;
+  const idle=window.requestIdleCallback||(f=>setTimeout(f,1));
+  setTimeout(()=>idle(()=>{ loadFSRS(); Promise.all(PREFETCH.map(f=>import(f).catch(()=>{}))); },{timeout:3000}),PREFETCH_DELAY_MS);
+}
+const PREFETCH=["./views/set.js","./trainers/basic.js","./trainers/cards.js","./trainers/review.js","./quiz.js","./trainers/daily.js","./views/stats.js"];
 export function needAuth(){ if(user) return true; setAfterLogin(location.hash); location.hash="#/login"; return false; }
 export async function viewStudy(ids, mode, star){
   loading(); const lv=alive();
-  const [deck,run]=await Promise.all([loadDeck(ids, star),loadTrainer(mode)]); if(!lv()||!deck) return;
+  const [deck,run]=await Promise.all([loadDeck(ids, star),loadTrainer(mode),loadFSRS()]); if(!lv()||!deck) return;
   if(!deck.cards.length){ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">В наборе нет карточек - сначала добавьте их.</div>`; return; }
   const prev=cleanup;
   run(deck);
   const inner=cleanup;
   const onHide=()=>{ deck.flushAll(); flushStats(); };
-  document.addEventListener("visibilitychange",onHide);
-  setCleanup(()=>{ inner&&inner(); prev&&prev(); onHide(); document.removeEventListener("visibilitychange",onHide); });
+  // свернули приложение или закрыли страницу - сразу дописываем прогресс (обычно он копится PROGRESS_SAVE_MS)
+  document.addEventListener("visibilitychange",onHide); window.addEventListener("pagehide",onHide);
+  setCleanup(()=>{ inner&&inner(); prev&&prev(); onHide(); document.removeEventListener("visibilitychange",onHide); window.removeEventListener("pagehide",onHide); });
 }
 

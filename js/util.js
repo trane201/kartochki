@@ -7,7 +7,15 @@ export const MAX_CARDS = 2000;              // карточек в наборе 
 export const PREVIEW_ROWS = 300;            // строк в предпросмотре редактора
 export const SEARCH_MAX = 60;               // результатов поиска по карточкам
 export const PROGRESS_SAVE_MS = 700;        // прогресс пишется с задержкой - несколько ответов одной записью
-export const STATS_SAVE_MS = 2000;          // то же для счётчиков статистики
+export const STATS_SAVE_MS = 2000;
+export const SET_ROWS_FIRST = 50;           // строк списка карточек на странице набора - сразу, остальные - частями
+export const SET_ROWS_STEP = 100;
+export const SET_ROWS_PAUSE_MS = 16;        // пауза между частями - браузер успевает отвечать на нажатия и прокрутку
+export const LOADING_SHOW_MS = 250;
+export const SOFT_REFRESH_MS = 400;
+export const PREFETCH_DELAY_MS = 1500;
+export const SW_CHECK_DELAY_MS = 4000;      // проверка новой версии сайта - через столько после запуска (не мешая загрузке данных)
+export const SW_RECHECK_MS = 30*60*1000;    // и при возвращении в приложение, если оно было свёрнуто дольше      // через сколько после показа главной начинать фоновую предзагрузку         // тихое обновление страницы после изменения данных - не чаще         // «Загрузка…» показывается, только если страница не открылась за это время          // то же для счётчиков статистики
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));

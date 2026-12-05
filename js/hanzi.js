@@ -1,5 +1,5 @@
 import { toneHtml } from "./pinyin.js";
-import { saveSettings, settings } from "./settings.js";
+import { loadHandFont, saveSettings, settings } from "./settings.js";
 import { $$, esc, toast } from "./util.js";
 
 /* ---------- Отображение карточек ---------- */
@@ -10,7 +10,8 @@ export const hwMode=()=>HW_MODES.find(m=>m[0]===settings.hwMode)||HW_MODES[0];
 export function hzInner(t){ const e=esc(t), m=settings.hwMode, P=`<span class="hzp">${e}</span>`, H=`<span class="hw" lang="zh-CN" title="Пропись">${e}</span>`;
   return m==="print"?P:m==="hand"?H:m==="swap"?H+`<span class="hzp">${e}</span>`:P+H; }
 // иероглиф с прописью; data-hz - чтобы кнопка переключения перерисовала его на месте
-export const hz = t => hasHan(t) ? `<span class="hz hz-${settings.hwMode}" data-hz="${esc(t)}">${hzInner(t)}</span>` : esc(t);
+let fontAsked=false;
+export const hz = t => hasHan(t) ? (fontAsked||!settings.hand||(fontAsked=true,loadHandFont()),`<span class="hz hz-${settings.hwMode}" data-hz="${esc(t)}">${hzInner(t)}</span>`) : esc(t);
 // маленькая кнопка в углу: режимы по кругу; не переворачивает карточку и не считается ответом
 export const hwBtn = () => `<button class="hwb" data-hwb title="${esc(hwMode()[2])} - нажмите, чтобы переключить" aria-label="Пропись: ${esc(hwMode()[2])}">${hwMode()[1]}</button>`;
 export function setHwMode(m){
