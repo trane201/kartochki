@@ -2,10 +2,14 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Card sets: owner always; others only if "public" (shared by link or admin's shared sets)
+    // Card sets: the owner and the admin always.
+    // Admin's sets ("shared") - only users the admin granted them to (access/{uid}.sets contains the set id).
+    // Other sets - anyone if "public" (shared by link).
     match /sets/{setId} {
-      allow read: if resource.data.public == true
-                  || (request.auth != null && request.auth.uid == resource.data.ownerId);
+      allow read: if (request.auth != null && request.auth.uid == resource.data.ownerId)
+                  || isAdmin()
+                  || (resource.data.get('shared', false) != true && resource.data.public == true)
+                  || (resource.data.get('shared', false) == true && granted(setId));
       allow create: if request.auth != null
                     && request.resource.data.ownerId == request.auth.uid
                     && validSet(request.resource.data);
@@ -16,9 +20,39 @@ service cloud.firestore {
       allow delete: if request.auth != null && request.auth.uid == resource.data.ownerId;
     }
 
-    // Personal progress and stats: only the user themself
-    match /users/{uid}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+    // Which admin sets a user may read: access/{uid} {sets: [set ids], revoked: [set ids]}.
+    // The user reads only their own record; only the admin creates and changes it.
+    match /access/{uid} {
+      allow read: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      allow create, update: if isAdmin()
+                    && request.resource.data.keys().hasOnly(['sets', 'revoked'])
+                    && request.resource.data.sets is list
+                    && (!('revoked' in request.resource.data) || request.resource.data.revoked is list);
+      allow delete: if isAdmin();
+    }
+
+    // Profile users/{uid}: written only by the user, strict list of fields (e-mail, registration date, last login).
+    match /users/{uid} {
+      allow read: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      allow create, update: if request.auth != null && request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['email', 'created', 'lastLogin'])
+                    && request.resource.data.email == request.auth.token.email
+                    && request.resource.data.created is number
+                    && request.resource.data.lastLogin == request.time;
+    }
+
+    // Personal progress, stats and settings: the user themself; the admin can read
+    match /users/{uid}/{coll}/{document=**} {
+      allow read: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      allow write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Admin panel: collection-group queries over everyone's progress and meta (stats, prefs)
+    match /{path=**}/progress/{id} {
+      allow read: if isAdmin();
+    }
+    match /{path=**}/meta/{id} {
+      allow read: if isAdmin();
     }
 
     // Feedback (bug reports and ideas): any signed-in user can create one, only with their own uid and email;
@@ -46,6 +80,12 @@ service cloud.firestore {
           && d.device is string && d.device.size() <= 200
           && d.page is string && d.page.size() <= 300
           && d.createdAt == request.time;
+    }
+
+    function granted(setId) {
+      return request.auth != null
+          && exists(/databases/$(database)/documents/access/$(request.auth.uid))
+          && setId in get(/databases/$(database)/documents/access/$(request.auth.uid)).data.sets;
     }
 
     // Only the admin can publish sets for everyone ("shared")

@@ -100,7 +100,7 @@ export async function viewHome(fromRoute){
   const rsb=$("#rsb"); if(rsb){ rsb.onclick=()=>$("#rsf").click(); $("#rsf").onchange=e=>{ const f=e.target.files[0]; if(f) restoreBackup(f).catch(x=>toast(`Не удалось восстановить: ${errText(x)}`)); }; }
 }
 // ссылки внизу главной и статистики: помощь, обратная связь, у администратора - сообщения
-export const footLinks=()=>`<div class="row footlinks" style="margin-top:30px"><a class="btn small ghost" href="#/help">Как пользоваться</a><button class="btn small ghost" type="button" id="fbopen">Сообщить об ошибке / предложить идею</button>${isAdmin()?`<a class="btn small ghost" href="#/feedback" id="fbadmin">Обратная связь</a>`:""}</div>`;
+export const footLinks=()=>`<div class="row footlinks" style="margin-top:30px"><a class="btn small ghost" href="#/help">Как пользоваться</a><button class="btn small ghost" type="button" id="fbopen">Сообщить об ошибке / предложить идею</button>${isAdmin()?`<a class="btn small ghost" href="#/admin" id="fbadmin">Администрирование</a>`:""}</div>`;
 export const bindFootLinks=()=>{ const b=$("#fbopen"); if(b) b.onclick=openFeedback; };
 export const numbersTile=()=>`<a class="panel row numtile" href="#/numbers"><span class="numglyph">一二三</span><span style="flex:1"><b>Числа по-китайски</b>${tipBtn("numbers")}<br><span class="muted small">0-100: карточки, сборка, на слух, выбор</span></span><span class="btn">Открыть</span></a>`;
 export const studyCard=s=>`<a class="panel setcard ${homeSel&&homeSel.has(s.id)?"sel":""}" href="#/set/${s.id}" data-id="${s.id}">${homeSel?`<span class="chk"></span>`:`<button class="x" data-rm="${s.id}" title="Убрать из списка">×</button>`}

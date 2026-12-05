@@ -67,7 +67,7 @@ export async function viewEditor(id){
     <div class="row" style="margin-top:10px"><span class="small muted">Разделитель:</span>
       <select id="sp" style="width:auto"><option value="auto">Определить автоматически</option><option value="tab">Табуляция (Excel, Quizlet)</option>
       <option value="dash">Тире  -  или  —</option><option value="eq">Знак =</option><option value="semicolon">Точка с запятой ;</option><option value="colon">Двоеточие :</option><option value="comma">Запятая ,</option></select></div>
-    ${isAdmin()?`<div class="note" style="margin-top:16px">Вы администратор: набор будет виден всем пользователям в разделе «Общие наборы». Изменять его можете только вы, прогресс у каждого свой.</div><input type="checkbox" id="pb" checked hidden>`
+    ${isAdmin()?`<div class="note" style="margin-top:16px">Вы администратор: набор будет общим - его увидят пользователи, которым вы его выдадите (Администрирование → «Мои наборы» или карточка пользователя). Изменять его можете только вы, прогресс у каждого свой.</div><input type="checkbox" id="pb" checked hidden>`
       :`<label class="check"><input type="checkbox" id="pb" ${s.public?"checked":""}><span>Доступ по ссылке<br><span class="muted small">Любой, у кого есть ссылка, сможет учить этот набор. Изменять его можете только вы.</span></span></label>`}
   </div>
   <h2 id="ph">Предпросмотр</h2><div id="pv"></div>

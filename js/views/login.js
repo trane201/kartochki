@@ -15,7 +15,7 @@ export function viewLogin(){
     <label for="pw">Пароль</label><input type="password" id="pw" autocomplete="current-password" minlength="6">
     <div class="row" style="margin-top:18px"><button class="btn primary" type="submit">Войти</button>
     <button class="btn" type="button" id="up">Зарегистрироваться</button></div></form>
-    <p class="small"><a href="#" id="rs">Забыли пароль?</a> · <a href="#/help">Как пользоваться</a></p><div id="e"></div></div>`;
+    <p class="small"><a href="#" id="rs">Забыли пароль?</a> · <a href="#/help">Как пользоваться</a></p><p class="muted small" id="privacy">Администратор сайта видит ваш e-mail, даты входа, названия ваших наборов и прогресс по ним. Содержимое ваших наборов он не просматривает.</p><div id="e"></div></div>`;
   const em=$("#em"), pw=$("#pw"), e=$("#e");
   const run=async fn=>{ e.innerHTML=""; try{ await fn(); }catch(x){ e.innerHTML=`<div class="err">${esc(authErr(x.code||x.message))}</div>`; } };
   $("#f").onsubmit=ev=>{ ev.preventDefault(); run(()=>store.signIn(em.value.trim(),pw.value)); };

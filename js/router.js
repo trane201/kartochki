@@ -14,7 +14,7 @@ const lazy=(path,name)=>(...a)=>{ const live=alive(); return import(path).then(m
 const viewLogin=lazy("./views/login.js","viewLogin"), viewEditor=lazy("./views/editor.js","viewEditor"),
   viewSet=lazy("./views/set.js","viewSet"), viewStats=lazy("./views/stats.js","viewStats"),
   viewDaily=lazy("./trainers/daily.js","viewDaily"), viewNumbers=lazy("./trainers/numbers.js","viewNumbers"),
-  viewHelp=lazy("./views/help.js","viewHelp"), viewFeedbackAdmin=lazy("./feedback.js","viewFeedbackAdmin");
+  viewHelp=lazy("./views/help.js","viewHelp"), viewAdmin=lazy("./admin.js","viewAdmin");
 export const openFeedback=()=>import("./feedback.js").then(m=>m.openFeedback());
 // режим занятия -> [модуль, функция]
 const TRAINERS={cards:["cards","viewCards"],test:["basic","viewTest"],write:["basic","viewWrite"],listen:["basic","viewListen"],tones:["basic","viewTones"],
@@ -81,7 +81,8 @@ export async function route(){
   try{
     if(p[0]==="login") return await viewLogin();
     if(p[0]==="help") return await viewHelp(p[1]);   // без входа
-    if(p[0]==="feedback") return needAuth()&&await viewFeedbackAdmin();
+    if(p[0]==="feedback") return location.replace("#/admin/feedback");   // старый адрес - вкладка «Отзывы» панели
+    if(p[0]==="admin") return needAuth()&&await viewAdmin(p[1]||"users",p[2]&&decodeURIComponent(p[2]));
     if(p[0]==="new") return needAuth()&&await viewEditor(null);
     if(p[0]==="edit") return needAuth()&&await viewEditor(p[1]);
     if(p[0]==="stats"){ await viewStats(); return restoreScroll(); }
