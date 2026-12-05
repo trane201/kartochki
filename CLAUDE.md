@@ -10,13 +10,16 @@
 
 ## Как устроен проект
 
-Без сборки и без фреймворков: чистый HTML/CSS/JS, всё приложение - один файл.
+Без сборки, без фреймворков и без npm: чистый HTML/CSS/JS. Код разбит на ES-модули (`<script type="module">`, `import`/`export`),
+которые браузер грузит сам - GitHub Pages отдаёт файлы как есть. Firebase SDK - с gstatic (`import()` в `js/store.js`).
 
 | Файл | Что это |
 |---|---|
-| `index.html` | Всё приложение: стили, разметка, JS-модуль (~2000 строк). |
+| `index.html` | Каркас: шапка, `<main id="app">`, подключение `css/app.css`, `config.js`, `ts-fsrs.umd.js`, `js/main.js` и `modulepreload` модулей первого экрана. |
+| `css/app.css` | Все стили (темы через переменные `--…`, тёмная - `prefers-color-scheme`). |
+| `js/` | Код приложения - ES-модули, см. «Модули». |
 | `config.js` | `window.FIREBASE_CONFIG` - настройки Firebase. Ключ публичный по замыслу Firebase, не секрет. Не удалять и не переименовывать. |
-| `sw.js` | Service worker для офлайн-режима: страница «сначала сеть», библиотеки Firebase с gstatic и части шрифта кайшу - из кэша. При установке сразу кэширует `config.js`, модули Firebase (версия в `FB` должна совпадать с `FB_VERSION` в `index.html`), `fonts/kaiti/kaiti.css` и первые 4 части шрифта; остальные части - по мере использования. |
+| `sw.js` | Service worker для офлайн-режима: страница, стили и модули (`MODULES` - список всех `js/*.js`, новый модуль добавить туда) «сначала сеть», библиотеки Firebase с gstatic и части шрифта кайшу - из кэша. При установке сразу кэширует `config.js`, модули Firebase (версия в `FB` должна совпадать с `FB_VERSION` в `js/util.js`), `fonts/kaiti/kaiti.css` и первые 4 части шрифта; остальные части - по мере использования. |
 | `fonts/kaiti/` | Шрифт кайшу AR PL KaitiM GB (Arphic Public License, `ARPHICPL.TXT`, `README.md`): 46 частей `kaiti-NN.woff2` + `kaiti.css` с `unicode-range`. Собирается `tools/build_kaiti.py`. |
 | `docs/font-samples/` | Образец «печатный - кайшу» (`kaiti-sample*.png`) и страница проверки загрузки шрифта `kaiti-test.html` (открыть на iPhone). |
 | `icon-180.png` | Иконка для экрана «Домой» на iPhone (`apple-touch-icon`). |
@@ -24,9 +27,44 @@
 | `xlsx.mini.min.js` | SheetJS 0.18.5 (npm) для импорта/экспорта Excel. Грузится лениво. |
 | `ts-fsrs.umd.js` | ts-fsrs 6.0.1 (MIT, `LICENSE-ts-fsrs.txt`) - расписание FSRS для бета-режима, глобальный `window.FSRS`. |
 | `firestore.rules` | Правила доступа к базе. **Сами не применяются** - см. «Правила базы». |
-| `tests/smoke_test.py` | Автотест на Playwright в демо-режиме. |
+| `tests/` | Автотесты на Playwright в демо-режиме, см. «Как проверять». |
+| `docs/audit.md` | Аудит: найденные проблемы, что исправлено, замер скорости (исходная точка). |
 
-### Структура `index.html` (разделы отмечены комментариями `/* ---------- ... ---------- */`)
+### Модули (`js/`)
+
+Внутри модулей разделы отмечены комментариями `/* ---------- ... ---------- */`. Общие модули грузятся сразу
+(главная - первый экран), страницы и тренажёры - по требованию через `import()` (`lazy()` и `TRAINERS` в `router.js`).
+
+| Модуль | Что внутри |
+|---|---|
+| `main.js` | Запуск: service worker, выбор хранилища, `onAuth` (пользователь, статистика, настройки), первый `route()`. |
+| `state.js` | Общее изменяемое состояние: `store`, `user`, `cleanup`, `afterLogin`, `isAdmin()`. Менять только через `setStore/setUser/setCleanup/setAfterLogin`. |
+| `util.js` | `$`, `$$`, `esc`, `app`, `toast`, `LS`, `shuffle`, `plural`, даты (`today`, `dayStr`), константы (`FB_VERSION`, `ADMIN_EMAIL`). |
+| `settings.js` | `settings` (localStorage `kartochki_settings`), `saveSettings`, загрузка шрифта прописи. |
+| `pinyin.js` | Тоны, цвета, `pinyinKey`, сравнение ответов; разбор тонов и варианты для «Тонов» (`toneable`, `toneOptions`). |
+| `tts.js` | Озвучка: голоса, `speak`, `spkBtn`, `autoSay`, `sfxEnd`/`setSfxEnd`. |
+| `sfx.js` | Звуки ответа (`sfx`, `wakeActx`). |
+| `hanzi.js` | Вывод иероглифа `hz()`, пропись (`hwBtn`, `setHwMode`), разбор иероглифов (`hanzi.json`). |
+| `store.js` | `demoStore()`, `firebaseStore()`, `localProg`, `applyPatch`, кэш наборов `getSetC`, `moveGuestProgress`. |
+| `stats.js` | Счётчики ответов (`stats`, `recordAnswer`, `flushStats`, `streak`). |
+| `srs.js` | SM-2 (`nextSrs`) и FSRS (`fs*`, константы `FSRS_*`). |
+| `deck.js` | `loadDeck`, `progDue/isDue`, `forecast7`, `dueInfo`. |
+| `files.js` | Excel/CSV, резервная копия, разбор вставленного списка (`parseCards`). |
+| `ui.js` | Общие элементы интерфейса: `seg/bindSeg`, `SB`, `optsSeg`, `openSheet/closeSheet`, `gearBtn`, `groupSettings`, звёздочки. |
+| `router.js` | Шапка, маршрутизация, `alive()`, `hs/setHs`, `leaveGuard`/`setLeaveGuard`, `needAuth`, `viewStudy`. |
+| `quiz.js` | Типы вопросов `QT`, `makeQ`, `runQuiz`, `runList`, `renderResult`, оболочка `trainer()`. |
+| `daily.js` | Ежедневный тест: константы, плитка и серия, состав (`dailyPlan*`, `dailyOrder`). |
+| `numbers.js` | Числа: запись (`numHanzi/numPinyin`), задания `makeNumQ`, `buildHtml`. |
+| `views/` | Страницы: `home.js` (главная, поиск), `login.js`, `editor.js`, `set.js`, `stats.js`. |
+| `trainers/` | Тренажёры: `cards.js`, `basic.js` (тест, ввод, аудирование, тоны), `exam.js`, `endless.js`, `review.js`, `match.js`, `daily.js`, `numbers.js`. |
+
+Правила модулей:
+- Импортированную переменную нельзя присвоить в другом модуле - для изменяемого общего состояния есть функции `set…()`.
+- Код верхнего уровня модуля (вне функций) не должен обращаться к другим модулям, кроме `util.js`, `settings.js`, `pinyin.js`: при циклических импортах они могут быть ещё не готовы.
+- **Новый тренажёр:** файл `js/trainers/имя.js` с `export function viewИмя(deck)` (обычно на `trainer()`/`runQuiz` из `quiz.js`); строка в `TRAINERS` в `router.js`; плитка режима в `ALL_MODES` (`ui.js`); файл - в `MODULES` в `sw.js` и увеличить `CACHE`.
+- Новый модуль первого экрана - добавить `<link rel="modulepreload">` в `index.html`.
+
+### Что где (по смыслу)
 
 - Утилиты, настройки `settings` (localStorage `kartochki_settings`), пиньинь (тоны, цвета, сравнение `pinyinKey`), озвучка (`speechSynthesis`).
 - Озвучка: голоса грузятся асинхронно (`voicesReady`, событие `voiceschanged` - в Chromium `getVoices()` сначала пуст); голос выбирается строго под язык (`pickVoice`, кантонский для `zh` не берём). Нет голоса - не читаем чужим, а `noVoice()` объясняет, как поставить (подробно один раз за сеанс). Нажатие кнопки озвучки (`speak(text, lang, true)`) никогда не проходит молча.
@@ -98,10 +136,18 @@
 
 ```bash
 pip install playwright && python -m playwright install chromium   # один раз
-python tests/smoke_test.py
+python tests/run_all.py          # все тесты (~10 минут); по одному - python tests/<файл>.py
 ```
 
-Тест сам поднимает локальный сервер, подменяет `config.js` на пустой (демо) и проходит основные режимы на ширине компьютера и iPhone (390 px). Перед публикацией тест должен проходить без ошибок. После правок интерфейса проверяйте и узкий экран: ничего не должно вылезать за край.
+| Тест | Что проверяет |
+|---|---|
+| `smoke_test.py` | Подробные проверки функций (режимы, настройки, числа, ежедневный тест, FSRS, пропись, разделители). |
+| `test_full.py` | Полный обход на ширине компьютера и iPhone: все маршруты без ошибок в консоли и без выхода за край; тренажёры от «Начать» до итога, «Повторить», «Назад»; создание/правка/удаление набора и карточек; импорт CSV/Excel и вставка с плохими строками; экспорт CSV; резервная копия и сброс; пустые и «кривые» наборы; настройки после перезагрузки; статистика поверх занятия. |
+| `test_offline.py` | Все модули в предкэше `sw.js`; после первого захода сайт и тренажёры открываются без сети. |
+| `test_perf.py` | Время переходов на наборе из 500 карточек (медиана 3 прогонов); результат сравнивать с `docs/audit.md`. |
+
+Общее - в `tests/helpers.py` (сервер, демо-страница со сбором ошибок консоли, `answer_all`, `put_set`). Тесты сами поднимают локальный сервер и подменяют `config.js` на пустой (демо); service worker в них выключен, кроме офлайн-теста (он копирует сайт во временную папку с пустым `config.js`). Перед публикацией все тесты должны проходить. После правок интерфейса проверяйте и узкий экран: ничего не должно вылезать за край.
+Выход из аккаунта в демо-режиме проверить нельзя (его нет) - он описан и проверен по коду в `docs/audit.md`.
 
 ## Как публиковать
 

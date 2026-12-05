@@ -1,0 +1,97 @@
+import { HW_MODES, hasHan, hasPron } from "./hanzi.js";
+import { saveSettings, settings } from "./settings.js";
+import { store } from "./state.js";
+import { canSpeak } from "./tts.js";
+import { $, $$, app, esc, toast } from "./util.js";
+
+/* ---------- Звёздочки, заметки ---------- */
+export const starHtml = on => `<button class="starb ${on?"on":""}" title="${on?"Снять отметку":"Отметить как трудную"}" aria-label="Отметить">${on?"★":"☆"}</button>`;
+export function wireStar(b, deck, c){ if(!b) return; b.onclick=e=>{ e.preventDefault(); e.stopPropagation(); const on=deck.toggleStar(c);
+  b.classList.toggle("on",on); b.textContent=on?"★":"☆"; b.title=on?"Снять отметку":"Отметить как трудную"; toast(on?"Отмечено ★":"Отметка снята"); }; }
+export const noteHtml = c => c.n ? `<div class="note-txt">${esc(c.n)}</div>` : "";
+export const hasCJK = cards => cards.some(c=>hasHan(c.t));
+export const ALL_MODES=[["review","Повторение"],["cards","Карточки"],["test","Тест"],["write","Ввод"],["listen","Аудирование"],["tones","Тоны"],["match","Подбор"],["exam","Экзамен"],["endless","Бесконечный"]];
+export const STAR_MODES=[["cards","Карточки"],["test","Тест"],["write","Ввод"],["listen","Аудирование"],["endless","Бесконечный"]];
+
+export const demoNote=()=>store.demo?`<div class="note"><b>Демо-режим.</b> Данные хранятся только в этом браузере. Чтобы включить вход, синхронизацию между iPhone и компьютером и доступ для других людей, подключите Firebase по инструкции.</div>`:"";
+export const loading=()=>{ app.innerHTML=`<div class="spin">Загрузка…</div>`; };
+export const seg=(obj,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button data-o="${key}" data-v="${v}" class="${String(obj[key])===String(v)?"on":""}">${l}</button>`).join("")}</span>`;
+export const GLOBAL_KEYS=new Set(["hwMode","beta","hand","front","pron","shuffle","onlyNew","revFront","nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp"]);   // общие настройки хранятся в settings
+export const bindSeg=(obj,onChange,root=document)=>$$("[data-o]",root).forEach(b=>b.onclick=()=>{ const k=b.dataset.o, v=b.dataset.v, val=v==="true"?true:v==="false"?false:v;
+  const target=GLOBAL_KEYS.has(k)?settings:obj; target[k]=val; if(target===settings) saveSettings(); onChange(k); });
+
+export const nOpts=()=>Math.max(2,+settings.nOpts||6);   // сколько вариантов показывать в вопросах с выбором
+export const optsSeg=()=>`<label>Вариантов ответа</label>${seg(settings,"nOpts",[["4","4"],["6","6"],["8","8"]])}`;
+/* Блоки настроек - общие для экранов «Начать», бесконечного режима и панели-шестерёнки во время занятия */
+export const SB={
+  showPron:deck=>hasPron(deck.cards)?`<label>Пиньинь под иероглифом</label>${seg(settings,"showPron",[[true,"Показывать"],[false,"Скрыть"]])}`:"",
+  sayAsk:(note=true)=>canSpeak?`<label>Озвучка в вопросе</label>${seg(settings,"sayAsk",[[true,"Вкл"],[false,"Выкл"]])}${note?`<p class="muted small" style="margin:6px 0 0">Если выключить, слово прозвучит только после ответа - чтобы звук не подсказывал.</p>`:""}`:"",
+  tonesReq:o=>`<label>Тоны во «Вводе» пиньиня</label>${seg(o,"tonesReq",[[true,"Проверять"],[false,"Не проверять"]])}
+      <p class="muted small" style="margin:8px 0 0">Пиньинь можно вводить с цифрами тонов: <code>ding1</code>, <code>zhong1guo2</code>, <code>lv4</code> - это то же, что <code>dīng</code>, <code>zhōngguó</code>, <code>lǜ</code>. Пробелы не важны.</p>`,
+  toneSound:()=>canSpeak?`<label>Тоны: подсказка звуком</label>${seg(settings,"toneSound",[[false,"Без звука"],[true,"Озвучивать слово"]])}<p class="muted small" style="margin:6px 0 0">Со звуком тренируется слух, без звука - память.</p>`:"",
+  toneColors:()=>`<label>Цвета тонов</label>${seg(settings,"tones",[[true,"Цветом"],[false,"Без цвета"]])}`,
+  beta:()=>`<label>Научное повторение (бета)</label>${seg(settings,"beta",[[false,"Выкл"],[true,"Вкл"]])}
+    <p class="muted small" style="margin:6px 0 0">Интервальное повторение FSRS, режим «вспомни сам», похожие варианты ответов. Тестовый режим.</p>`,
+  hand:()=>`<label>Иероглифы: печатный и пропись</label>${seg(settings,"hwMode",HW_MODES.map(([v,l,t])=>[v,`${l} <span class="small">${t.toLowerCase()}</span>`]))}`
+};
+export const GEAR_SVG=`<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5L19.4 13zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" transform="translate(-1 0)"/></svg>`;
+export const gearBtn=()=>`<button class="iconb gearb" id="gear" title="Настройки" aria-label="Настройки">${GEAR_SVG}</button>`;
+// render(root, redraw) рисует настройки и навешивает обработчики; изменения действуют со следующего вопроса
+/* Выезжающая снизу панель поверх страницы (настройки во время занятия, статистика).
+   Маршрут не меняется: занятие под панелью остаётся как было. Пока панель открыта, занятие на паузе:
+   горячие клавиши и автоозвучка не срабатывают, таймеры получают событие kartochki:pause / kartochki:resume. */
+export function openSheet(render, onClose, o={}){
+  closeSheet();
+  const title=o.title||"Настройки", note=o.note===undefined?"Изменения действуют со следующего вопроса, счёт сохраняется.":o.note;
+  const w=document.createElement("div"); w.id="sheet";
+  w.innerHTML=`<div class="sheet-bg"></div><div class="sheet ${o.wide?"wide":""}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b style="font-size:18px">${esc(title)}</b>${o.x?`<button class="btn small ghost sheet-x" id="shok" aria-label="Закрыть" title="Закрыть">✕</button>`:`<button class="btn small primary" id="shok">Готово</button>`}</div>
+    ${note?`<p class="muted small" style="margin:6px 0 0">${note}</p>`:""}<div id="shbody"></div></div>`;
+  document.body.appendChild(w); document.documentElement.classList.add("sheet-open");
+  document.dispatchEvent(new Event("kartochki:pause"));
+  const body=w.querySelector("#shbody"), redraw=()=>{ render(body,redraw); groupSettings(body); };
+  redraw();
+  const close=()=>{ closeSheet(); onClose&&onClose(); };
+  w.querySelector("#shok").onclick=close; w.querySelector(".sheet-bg").onclick=close;
+  // свайп вниз закрывает (когда содержимое панели прокручено к началу)
+  const sh=w.querySelector(".sheet"); let y0=null, dy=0;
+  sh.addEventListener("touchstart",e=>{ y0=sh.scrollTop<=0?e.touches[0].clientY:null; dy=0; sh.style.transition="none"; },{passive:true});
+  sh.addEventListener("touchmove",e=>{ if(y0==null) return; dy=e.touches[0].clientY-y0;
+    if(dy>0){ if(e.cancelable) e.preventDefault(); sh.style.transform=`translateY(${dy}px)`; } else { y0=null; sh.style.transform=""; } },{passive:false});
+  sh.addEventListener("touchend",()=>{ if(y0==null) return; y0=null; sh.style.transition="";
+    if(dy>90) close(); else sh.style.transform=""; });
+  closeSheet.cur=close;
+}
+export function closeSheet(){ const w=$("#sheet"); if(!w) return; w.remove(); document.documentElement.classList.remove("sheet-open"); closeSheet.cur=null;
+  document.dispatchEvent(new Event("kartochki:resume")); }
+document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&closeSheet.cur){ e.preventDefault(); e.stopImmediatePropagation(); closeSheet.cur(); } },true);
+export function sheetOpen(){ return !!document.getElementById("sheet"); }
+/* Раскладывает подряд идущие настройки контейнера по группам .sgroup (линия между ними - в CSS).
+   Новая группа - с подписи настройки (label), группы видов вопросов (.etype), заголовка (h3) или [data-sgroup];
+   после заголовка h3 («Общие») всё до следующего заголовка - одна группа; подпись без своих кнопок
+   («Виды вопросов») объединяется со следующей группой видов. То, что идёт до первой группы, остаётся как есть
+   (с prefix:true - тоже становится группой). */
+export function groupSettings(root,o={}){
+  if(!root) return;
+  const kids=[...root.childNodes]; if(!kids.some(n=>n.nodeType===1&&n.matches("label:not(.check),.etype,h3,[data-sgroup]"))) return;
+  const groups=[]; let cur=null, inH3=false, headOnly=false;
+  const start=()=>{ cur=document.createElement("div"); cur.className="sgroup"; groups.push(cur); };
+  if(o.prefix) start();
+  for(const n of kids){
+    if(n.nodeType!==1){ (cur||root).appendChild(n); continue; }
+    if(n.classList.contains("sgroup")){ groups.push(n); cur=null; continue; }   // уже разложено
+    const h3=n.matches("h3"), et=n.matches(".etype"), lab=n.matches("label:not(.check)"), mark=n.matches("[data-sgroup]");
+    if(h3) inH3=true;
+    const boundary=h3||mark||et||(lab&&!inH3);
+    if(boundary&&!(et&&cur&&headOnly)){ start(); headOnly=lab; } else if(cur) headOnly=false;
+    if(cur) cur.appendChild(n); else root.appendChild(n);
+  }
+  groups.forEach(g=>{ if(!g.parentNode) root.appendChild(g); });
+}
+export const soundSeg=()=>`<label>Звуки ответа</label>${seg(settings,"sound",[[true,"Вкл"],[false,"Выкл"]])}`;
+export const nSeg=(opt,N,vals=["10","20"])=>seg(opt,"n",[...vals.filter(v=>+v<N).map(v=>[v,v]),["all","Все ("+N+")"]]);
+export const backLabel=deck=>deck.backLabel||(deck.back==="#/"?"На главную":"К набору");
+export const modeHead=(deck,t)=>`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p><h1>${t}</h1>`;
+export const needTwo=deck=>{ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">Для этого режима нужно хотя бы 2 карточки.</div>`; };
+
