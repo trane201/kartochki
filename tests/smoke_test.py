@@ -631,8 +631,8 @@ async def run(browser, name, viewport, mobile):
     # ---------- научное повторение (FSRS): данные и переключатель ----------
     TODAY = "Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5)"
     progof = lambda sid_: pg.evaluate(f"(JSON.parse(localStorage.getItem('kartochki_progress_v1')||'{{}}')['{sid_}'])||{{}}")
-    async def setbeta(on):   # настройки читаются при загрузке страницы - после записи перезагружаем
-        await pg.evaluate(f"localStorage.setItem('kartochki_settings', JSON.stringify({{...JSON.parse(localStorage.getItem('kartochki_settings')||'{{}}'), beta:{'true' if on else 'false'}}}))")
+    async def setbeta(on):   # настройки и профиль (в демо - localStorage) читаются при загрузке страницы - после записи перезагружаем
+        await pg.evaluate(f"localStorage.setItem('kartochki_settings', JSON.stringify({{...JSON.parse(localStorage.getItem('kartochki_settings')||'{{}}'), beta:{'true' if on else 'false'}}})); localStorage.setItem('kartochki_demo_prefs', JSON.stringify({{...JSON.parse(localStorage.getItem('kartochki_demo_prefs')||'{{}}'), beta:{'true' if on else 'false'}}}))")
         await pg.reload(); await pg.wait_for_timeout(500)
     async def mkset(title, lines):
         await pg.goto(URL + "#/new"); await pg.wait_for_timeout(400)
