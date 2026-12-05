@@ -1,0 +1,101 @@
+import { dueInfo, forecast7, forecastHtml, isDue, leech, loadDeck } from "../deck.js";
+import { exportCsv, exportXlsx } from "../files.js";
+import { HANZI, decompHtml, hasPron, hz, loadHanzi, pronHtml } from "../hanzi.js";
+import { toneable } from "../pinyin.js";
+import { alive, route } from "../router.js";
+import { saveSettings, settings } from "../settings.js";
+import { store, user } from "../state.js";
+import { setCache } from "../store.js";
+import { spkBtn } from "../tts.js";
+import { STAR_MODES, hasCJK, loading, noteHtml, starHtml, wireStar } from "../ui.js";
+import { $, $$, app, esc, hash, plural, toast } from "../util.js";
+
+/* ---------- Страница набора ---------- */
+export async function viewSet(id){
+  loading(); const lv=alive();
+  const deck=await loadDeck(id); if(!lv()||!deck) return;
+  const s=deck.sets[0], own=!!user&&s.ownerId===user.uid;
+  const known=deck.cards.filter(deck.isKnown).length, N=s.cards.length;
+  const di=settings.beta
+    ? (()=>{ let due=0,fresh=0,long=0; deck.cards.forEach(c=>{ const x=deck.fsrsState(c); if(!x) fresh++; else { if(isDue(deck,c)) due++; if(x.stab>=21) long++; } }); return {due,fresh,long}; })()
+    : dueInfo(deck.cards,deck.srs), stars=deck.cards.filter(deck.isStar).length;
+  if(!own) store.saveProgress(id,{title:s.title,opened:Date.now()});
+  const rowHtml=c=>`<tr data-cid="${esc(c.id)}"><td>${hz(c.t)}${spkBtn(c,"inline")}${settings.beta&&leech(deck.fsrsState(c))?` <span class="badge warn" title="Часто забывается">трудная</span>`:""}${pronHtml(c)}</td><td>${esc(c.d)}${noteHtml(c)}</td><td class="acts">${starHtml(deck.isStar(c))}${own?`<button class="iconb" data-edit title="Изменить карточку" aria-label="Изменить">✎</button>`:""}</td></tr>`;
+  app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a>${s.folder?` <span class="muted">· ${esc(s.folder)}</span>`:""}</p>
+    <h1>${esc(s.title)}</h1>${s.description?`<p class="muted">${esc(s.description)}</p>`:""}
+    <div class="panel"><div class="row" style="justify-content:space-between"><span>${plural(N,"карточка","карточки","карточек")}</span><span class="muted small">знаю ${known} из ${N} · в долгой памяти ${di.long}</span></div>
+    <div class="progress"><i style="width:${N?di.long/N*100:0}%"></i><i class="b" style="width:${N?Math.max(0,known-di.long)/N*100:0}%"></i></div>
+    ${settings.beta?`<p class="small" style="margin:10px 0 4px"><b>Сегодня к повторению: ${di.due}</b> <span class="badge">бета</span></p>${forecastHtml(forecast7(deck.cards.map(deck.fsrsState)))}`:""}</div>
+    <div class="modes">
+      <a class="panel mode" href="#/study/${id}/review"><b>Повторение</b><span class="muted small">${di.due?`<span class="badge warn">${di.due} к повторению</span> `:""}${di.fresh?`новых: ${di.fresh}`:di.due?"":"на сегодня всё"}</span></a>
+      <a class="panel mode" href="#/study/${id}/cards"><b>Карточки</b><span class="muted small">Переворачивайте и отмечайте, что знаете</span></a>
+      <a class="panel mode" href="#/study/${id}/test"><b>Тест</b><span class="muted small">Выбор ответа из вариантов</span></a>
+      <a class="panel mode" href="#/study/${id}/write"><b>Ввод</b><span class="muted small">Напишите ответ сами${hasPron(s.cards)?" - в том числе пиньинь":""}</span></a>
+      <a class="panel mode" href="#/study/${id}/listen"><b>Аудирование</b><span class="muted small">Слушайте и выбирайте, что прозвучало</span></a>
+      ${deck.cards.some(toneable)?`<a class="panel mode" href="#/study/${id}/tones"><b>Тоны</b><span class="muted small">Выберите пиньинь с правильными тонами</span></a>`:""}
+      <a class="panel mode" href="#/study/${id}/match"><b>Подбор</b><span class="muted small">Соедините пары на время</span></a>
+      <a class="panel mode" href="#/study/${id}/exam"><b>Экзамен</b><span class="muted small">Все тренажёры вперемешку, оценка в конце</span></a>
+      <a class="panel mode" href="#/study/${id}/endless"><b>Бесконечный</b><span class="muted small">Выбранные тренажёры по кругу, пока не остановитесь</span></a>
+    </div>
+    ${stars?`<div class="panel row" style="justify-content:space-between;margin-bottom:12px"><span>★ Отмеченные: <b>${stars}</b></span><span class="row" style="gap:6px">${STAR_MODES.map(([m,l])=>`<a class="btn small" href="#/study/${id}/${m}/star">${l}</a>`).join("")}</span></div>`:""}
+    <div class="row">
+      ${own?`<button class="btn" id="sh">Поделиться</button><a class="btn" href="#/edit/${id}">Изменить</a>`:""}
+      ${!own&&user?`<button class="btn" id="cp">Скопировать к себе</button>`:""}
+      ${known||di.due||di.long||Object.keys(deck.progs[id].srs).length?`<button class="btn ghost" id="rp">Сбросить прогресс</button>`:""}
+      ${own?`<button class="btn ghost danger" id="dl">Удалить</button>`:""}
+    </div>
+    <div class="row" style="margin-top:10px"><span class="muted small">Скачать набор:</span><button class="btn small" id="xx">Excel</button><button class="btn small" id="xc">CSV</button></div>
+    <div class="row" style="justify-content:space-between;align-items:flex-end"><h2>Все карточки</h2>${hasCJK(deck.cards)?`<label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="dcp" ${settings.decomp?"checked":""}> разбор иероглифов</label><label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="hwc" ${settings.hwMode!=="print"?"checked":""}> пропись</label>`:""}</div>
+    <div class="panel" style="padding:4px 8px"><table id="ctab">${deck.cards.map(rowHtml).join("")}</table>
+    ${own?`<button class="btn ghost small" id="addc" style="margin:6px 0">+ Добавить карточку</button>`:""}</div>`;
+  const showDecomp=()=>{ $$("#ctab tr.dec-row").forEach(r=>r.remove()); if(!settings.decomp) return;
+    $$("#ctab tr[data-cid]").forEach(tr=>{ const c=deck.cards.find(x=>x.id===tr.dataset.cid); if(!c) return; const h=decompHtml(c,deck);
+      if(h) tr.insertAdjacentHTML("afterend",`<tr class="dec-row"><td colspan="3" style="border-top:0;padding-top:0;font-weight:400">${h}</td></tr>`); }); };
+  const hwc=$("#hwc"); if(hwc) hwc.onchange=()=>{ settings.hwMode=hwc.checked?(settings.hwMode==="print"?"both":settings.hwMode):"print"; saveSettings();   // перерисовываем только строки таблицы
+    $("#ctab").innerHTML=deck.cards.map(rowHtml).join(""); $$("#ctab tr[data-cid]").forEach(bindRow); showDecomp(); };
+  const dcp=$("#dcp"); if(dcp){ dcp.onchange=()=>{ settings.decomp=dcp.checked; saveSettings(); if(settings.decomp&&!HANZI) loadHanzi().then(showDecomp); showDecomp(); }; if(settings.decomp){ if(!HANZI) loadHanzi().then(showDecomp); showDecomp(); } }
+  const bindRow=tr=>{
+    const c=deck.cards.find(x=>x.id===tr.dataset.cid); if(!c) return;
+    wireStar(tr.querySelector(".starb"),deck,c);
+    const eb=tr.querySelector("[data-edit]"); if(eb) eb.onclick=()=>editRow(tr,c);
+  };
+  $$("#ctab tr[data-cid]").forEach(bindRow);
+  const saveCards=async cards=>{ const cur=setCache.get(id)||s; const upd={...cur,cards}; await store.saveSet(upd); setCache.set(id,{...upd,updatedAt:Date.now()}); };
+  const editRow=(tr,c)=>{
+    const isNew=!c;
+    tr.innerHTML=`<td colspan="3"><div class="cedit">
+      <input type="text" class="e-t" placeholder="Иероглиф" value="${esc(c?.t||"")}">
+      <input type="text" class="e-p" placeholder="Пиньинь (необязательно), например ding1 или dīng" value="${esc(c?.p||"")}">
+      <input type="text" class="e-d" placeholder="Перевод" value="${esc(c?.d||"")}">
+      <textarea class="e-n" placeholder="Заметка или пример (необязательно)">${esc(c?.n||"")}</textarea>
+      <div class="row"><button class="btn small primary e-save">Сохранить</button><button class="btn small e-cancel">Отмена</button>${isNew?"":`<button class="btn small ghost danger e-del">Удалить карточку</button>`}</div></div></td>`;
+    tr.querySelector(".e-t").focus();
+    tr.querySelector(".e-cancel").onclick=()=>viewSet(id);
+    tr.querySelector(".e-save").onclick=async()=>{
+      const t=tr.querySelector(".e-t").value.trim(), pr=tr.querySelector(".e-p").value.trim(), d=tr.querySelector(".e-d").value.trim(), n=tr.querySelector(".e-n").value.trim();
+      if(!t||!d) return toast("Нужны иероглиф и перевод");
+      const cur=(setCache.get(id)||s).cards;
+      const nc={id:c?.id||hash(t+"\u0001"+d+Date.now()),t,d,...(pr?{p:pr}:{}),...(n?{n}:{})};
+      await saveCards(isNew?[...cur,nc]:cur.map(x=>x.id===c.id?nc:x)); toast("Сохранено"); viewSet(id);
+    };
+    const del=tr.querySelector(".e-del"); if(del) del.onclick=async()=>{ if(!confirm(`Удалить карточку «${c.t}»?`)) return;
+      const cur=(setCache.get(id)||s).cards; if(cur.length<=1) return toast("В наборе должна остаться хотя бы одна карточка");
+      await saveCards(cur.filter(x=>x.id!==c.id)); toast("Карточка удалена"); viewSet(id); };
+  };
+  const addc=$("#addc"); if(addc) addc.onclick=()=>{ const tr=document.createElement("tr"); $("#ctab").appendChild(tr); addc.style.display="none"; editRow(tr,null); tr.scrollIntoView({block:"center"}); };
+  $("#xx").onclick=()=>exportXlsx(s).catch(e=>toast(e.message));
+  $("#xc").onclick=()=>exportCsv(s);
+  const sh=$("#sh"); if(sh) sh.onclick=async()=>{
+    if(store.demo) return toast("Делиться можно после подключения Firebase");
+    if(!s.public) return toast("Сначала включите «Доступ по ссылке» в настройках набора");
+    const url=location.origin+location.pathname+"#/set/"+id;
+    if(navigator.share){ try{ await navigator.share({title:s.title,url}); return; }catch(e){ if(e.name==="AbortError") return; } }
+    try{ await navigator.clipboard.writeText(url); toast("Ссылка скопирована"); }catch{ prompt("Скопируйте ссылку:",url); }
+  };
+  const cp=$("#cp"); if(cp) cp.onclick=async()=>{ cp.disabled=true;
+    const nid=await store.saveSet({title:s.title,description:s.description,folder:"",lang:s.lang,cards:s.cards,public:false}); toast("Набор скопирован"); location.hash="#/set/"+nid; };
+  const rp=$("#rp"); if(rp) rp.onclick=async()=>{ if(!confirm("Сбросить прогресс по этому набору (отметки «знаю», интервальное повторение и счётчик ошибок)? Звёздочки останутся.")) return;
+    deck.flushAll(); await store.resetProgress(id,{known:[],srs:{},miss:{},starred:[...deck.progs[id].starred],...(own?{}:{title:s.title,opened:Date.now()})}); route(); };
+  const dl=$("#dl"); if(dl) dl.onclick=async()=>{ if(!confirm(`Удалить набор «${s.title}»? Это нельзя отменить.`)) return; await store.deleteSet(id); setCache.delete(id); toast("Набор удалён"); location.hash="#/"; };
+}
+
