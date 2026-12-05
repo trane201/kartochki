@@ -25,7 +25,7 @@ export async function loadDeck(idsStr, starOnly){
     if(!cards.length){ if(lv()) app.innerHTML=`<p class="small"><a href="#/">← Назад</a></p><div class="panel">Отмеченных карточек нет. Отмечайте трудные карточки звёздочкой ☆ во время занятий или в списке карточек.</div>`; return null; } }
   // dirty[sid] - что изменилось с последней записи; на сервер уходят только эти изменения
   const mark=(sid,kind,id)=>{ const d=dirty[sid]||={known:new Set(),starred:new Set(),srs:new Set(),fsrs:new Set(),miss:new Set()}; d[kind].add(id); };
-  const fsPrev=new Map();   // состояние FSRS до сегодняшнего ответа - чтобы «засчитать» мог заменить оценку
+  const fsPrev=new Map();   // состояние FSRS до последнего ответа по карточке - чтобы «засчитать» мог заменить оценку
   // старые данные без missAt: такие ошибки просто не считаются «недавними»
   const flush=sid=>{ clearTimeout(timers[sid]); delete timers[sid]; const d=dirty[sid]; if(!d) return; delete dirty[sid];
     const p=progs[sid], s=sets.find(x=>x.id===sid), patch={};
@@ -51,12 +51,12 @@ export async function loadDeck(idsStr, starOnly){
     missN:c=>progs[c.sid].miss[c.id]||0,
     // FSRS: сохранённое состояние, иначе - перенос из SM-2 (не сохраняется, пока не будет ответа), иначе null (новая)
     fsrsState:c=>{ const p=progs[c.sid]; return p.fsrs[c.id]||(p.srs[c.id]?fsFromSm2(p.srs[c.id]):null); },
-    // ответ по карточке для FSRS: в расчёт идёт первый ответ дня; replace - заменить сегодняшнюю оценку (кнопка «засчитать»)
+    // ответ по карточке для FSRS - каждый, в том числе повторный в тот же день; replace - заменить последнюю оценку (кнопка «засчитать»)
     fsrsReview(c,rating,replace){
       const f=fsrsApi(); if(!f) return; const p=progs[c.sid], key=c.sid+"\u0001"+c.id;
       let cur=p.fsrs[c.id];
       if(replace){ if(!fsPrev.has(key)) return; cur=fsPrev.get(key); }
-      else { if(cur&&cur.last&&fsDay(cur.last)===today()) return; fsPrev.set(key,cur||null); }
+      else fsPrev.set(key,cur||null);
       if(!cur&&p.srs[c.id]) cur=fsFromSm2(p.srs[c.id]);
       const now=new Date();
       p.fsrs[c.id]=fsFromCard(f.next(cur?fsToCard(cur):FSL.createEmptyCard(now),now,rating).card);
@@ -93,6 +93,9 @@ export const progFs=(p,id)=>(p.fsrs&&p.fsrs[id])||(p.srs&&p.srs[id]?fsFromSm2(p.
 // подошёл ли срок карточки: в бета-режиме - по FSRS, иначе - по SM-2 (p - прогресс набора)
 export const progDue=(p,id,t=today())=>{ if(settings.beta){ const x=progFs(p,id); return !!x&&fsDay(x.due)<=t; } const r=p.srs&&p.srs[id]; return !!r&&r.due<=t; };
 export const isDue=(deck,c,t=today())=>{ if(settings.beta){ const x=deck.fsrsState(c); return !!x&&fsDay(x.due)<=t; } const r=deck.srs(c); return !!r&&r.due<=t; };
+// день следующего повторения (после сегодня, after=true - строго позже сегодняшнего дня) - по тому же расписанию, что и отбор
+export const nextDueDay=(deck,after)=>{ const t=today(), ds=deck.cards.map(c=>{ const x=settings.beta?deck.fsrsState(c):deck.srs(c); return x?(settings.beta?fsDay(x.due):x.due):null; })
+  .filter(x=>x!=null&&(!after||x>t)); return ds.length?Math.min(...ds):null; };
 // прогноз на 7 дней (бета): сколько карточек подойдёт в каждый день; просроченные - в «сегодня»
 export function forecast7(list){ const t=today(), out=Array(7).fill(0); list.forEach(x=>{ if(!x) return; const d=Math.max(0,fsDay(x.due)-t); if(d<7) out[d]++; }); return out; }
 export const WK=["вс","пн","вт","ср","чт","пт","сб"];

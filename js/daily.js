@@ -27,7 +27,13 @@ export async function loadDailyDeck(){
   const [mine,sh]=await Promise.all([mySetsC(),store.demo?[]:sharedSetsC()]);
   const ids=[...new Set([...mine,...sh].map(s=>s.id))]; if(!ids.length) return null;
   const [deck]=await Promise.all([loadDeck(ids.join(",")),loadFSRS()]); if(!deck) return null;
-  const seen=new Set(); deck.cards=deck.cards.filter(c=>{ const k=c.kind+"\u0001"+String(c.t).trim(); if(seen.has(k)) return false; seen.add(k); return true; });
+  // одинаковые карточки (тип + термин) - одна карточка в тесте; ответ по ней обновляет FSRS у всех копий в других наборах,
+  // иначе копии остались бы в счётчике «к повторению» и в «Повторении» (SM-2 - как раньше, только у показанной карточки)
+  const dupKey=c=>c.kind+"\u0001"+String(c.t).trim(), dups=new Map();
+  deck.cards.forEach(c=>{ const k=dupKey(c); (dups.get(k)||dups.set(k,[]).get(k)).push(c); });
+  const seen=new Set(); deck.cards=deck.cards.filter(c=>{ const k=dupKey(c); if(seen.has(k)) return false; seen.add(k); return true; });
+  const review=deck.fsrsReview.bind(deck);
+  deck.fsrsReview=(c,rating,replace)=>{ review(c,rating,replace); (dups.get(dupKey(c))||[]).forEach(x=>{ if(x!==c) review(x,rating,replace); }); };
   Object.assign(deck,deckKinds(deck.cards));
   Object.assign(deck,{title:"Ежедневный тест",back:"#/",backLabel:"На главную",noStar:true});
   return deck;

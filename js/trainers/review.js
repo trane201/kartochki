@@ -1,5 +1,5 @@
 import { labels } from "../kinds.js";
-import { isDue } from "../deck.js";
+import { isDue, nextDueDay } from "../deck.js";
 import { HANZI, decompHtml, hasPron, hwBtn, hz, loadHanzi, pronHtml, termCls, zhHan } from "../hanzi.js";
 import { pHtml } from "../pinyin.js";
 import { alive } from "../router.js";
@@ -33,8 +33,7 @@ export function viewReview(deck){
     if(!due.length&&!fresh.length) nextDate();
   }
   function nextDate(){
-    const ds=deck.cards.map(c=>deck.srs(c)?.due).filter(x=>x!=null);
-    const nd=ds.length?Math.min(...ds):null;
+    const nd=nextDueDay(deck,false);
     $("#go").insertAdjacentHTML("beforebegin",`<div class="note">На сегодня всё повторено.${nd!=null?` Следующее повторение: <b>${nd<=t+1?"завтра":fmtDay(nd)}</b>.`:""}</div>`);
   }
   function show(){
@@ -86,7 +85,7 @@ export function viewReview(deck){
   }
   function finish(){
     deck.flushAll();
-    const ds=deck.cards.map(c=>deck.srs(c)?.due).filter(x=>x!=null&&x>t), nd=ds.length?Math.min(...ds):null;
+    const nd=nextDueDay(deck,true);
     app.innerHTML=`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p>
       <div class="panel center" style="padding:30px 20px"><h1>Готово!</h1>
       <p>Повторено карточек: <b>${cnt.done}</b>${cnt.again?` · пришлось вспоминать заново: <b>${cnt.again}</b>`:""}</p>
