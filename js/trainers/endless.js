@@ -1,6 +1,7 @@
+import { BETA_RETURNS, BETA_RET_MAX, BETA_RET_MIN, LEECH_BADGE, beta, familiar, fsOrder, isLeech } from "../beta.js";
 import { isZhCard } from "../hanzi.js";
 import { labels } from "../kinds.js";
-import { QT, enoughOpts, makeQ, qName, renderResult, runQuiz } from "../quiz.js";
+import { QT, RECALL_TYPES, enoughOpts, makeQ, qName, renderResult, runQuiz } from "../quiz.js";
 import { HZ_OFF_NOTE, SB, bindSeg, groupSettings, modeHead, needTwo, optsSeg, soundSeg } from "../ui.js";
 import { $, $$, LS, app, toast } from "../util.js";
 
@@ -44,20 +45,26 @@ export function viewEndless(deck){
     $("#go").onclick=start;
   };
   const start=()=>{
-    let pending=[], recent=[], seen=0;
-    runQuiz(deck,{endless:true,tonesReq:()=>opt.tonesReq!==false,showType:()=>active().length>1,
+    let pending=[], recent=[], seen=0; const B=beta(), leeches=new Set();
+    runQuiz(deck,{endless:true,rich:B,tonesReq:()=>opt.tonesReq!==false,showType:()=>active().length>1,
       settings:(root,redraw)=>{ root.innerHTML=formHtml(); bindForm(root,redraw); },
       next:(i,log)=>{
         const types=active(), cards=deck.cards.filter(c=>types.some(t=>QT[t].need(c)));
-        if(log.length>seen){ const last=log[log.length-1]; seen=log.length; if(!last.ok) pending.push({c:last.q.card,at:i+2+Math.floor(Math.random()*3)}); }
-        let c=null; const d=pending.findIndex(p=>p.at<=i);
-        if(d>=0) c=pending.splice(d,1)[0].c;
-        else { const pool=cards.filter(x=>!recent.includes(x)); c=(pool.length?pool:cards)[Math.floor(Math.random()*(pool.length||cards.length))]; }
+        // научный режим: ошибка возвращается через 3-5 вопросов, не больше 3 раз подряд; иначе - через 2-4, пока не ответите верно
+        if(log.length>seen){ const last=log[log.length-1]; seen=log.length; const rn=(last.q.retN||0)+1;
+          if(!last.ok&&(!B||rn<=BETA_RETURNS)) pending.push({c:last.q.card,retN:rn,at:B?i+BETA_RET_MIN+Math.floor(Math.random()*(BETA_RET_MAX-BETA_RET_MIN+1)):i+2+Math.floor(Math.random()*3)}); }
+        let c=null, retN=0; const d=pending.findIndex(p=>p.at<=i&&p.c!==recent[recent.length-1]);
+        if(d>=0){ const p=pending.splice(d,1)[0]; c=p.c; retN=p.retN; }
+        else { const pool=cards.filter(x=>!recent.includes(x)&&!pending.some(p=>p.c===x)), from=pool.length?pool:cards;
+          // научный режим: следующая карточка - самая приоритетная по FSRS (срок подошёл, трудные, скоро срок, новые)
+          c=B?fsOrder(deck,from,true)[0]:from[Math.floor(Math.random()*from.length)]; }
         recent.push(c); if(recent.length>Math.min(4,cards.length-1)) recent.shift();
-        const ts=types.filter(t=>QT[t].need(c));
-        return makeQ(ts[Math.floor(Math.random()*ts.length)],c,deck);
+        const ts=types.filter(t=>QT[t].need(c)), rec=B&&!retN&&familiar(deck,c)&&Math.random()<.5?RECALL_TYPES.filter(t=>QT[t].need(c)):[];
+        const q=rec.length?makeQ(rec[Math.floor(Math.random()*rec.length)],c,deck):makeQ(ts[Math.floor(Math.random()*ts.length)],c,deck);
+        q.retN=retN; if(B&&isLeech(deck,c)){ leeches.add(c); q.badge=LEECH_BADGE; }
+        return q;
       },
-      onFinish:res=>renderResult(deck,res,{title:"Бесконечный режим - итог",again:start,setup,redo:null})});
+      onFinish:res=>{ deck.flushAll&&deck.flushAll(); renderResult(deck,res,{title:"Бесконечный режим - итог",again:start,setup,redo:null,leeches:[...leeches]}); }});
   };
   setup();
 }

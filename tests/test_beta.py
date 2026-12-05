@@ -4,7 +4,7 @@
 """
 import asyncio, datetime, sys, time
 from playwright.async_api import async_playwright
-from helpers import Checks, OVERFLOW, answer_all, launch
+from helpers import Checks, OVERFLOW, answer_all, answer_q, launch
 from fakefb import device, fake_site, server_get, uid_of
 
 check = Checks()
@@ -98,6 +98,47 @@ async def scenario_daily(browser, url, beta):
     await ctx.close()
 
 
+async def scenario_trainer(browser, url, mode):
+    """Научный режим: тренажёр с ошибками и верными ответами на возвратах → счётчик «на сегодня» пуст;
+    карточка, на которую так и не ответили верно, остаётся в счётчике."""
+    ctx, pg = await device(browser, url, seed(True), EMAIL, {"beta": True, "hzInput": True})
+    await home(pg, url)
+    for never in (None, "c1"):
+        await pg.evaluate(f"location.hash='#/study/s1/{mode}'")
+        if mode == "cards":
+            await pg.wait_for_selector("#card")
+            for k in range(len(WORDS)):   # первые две - «Не вспомнил», затем «Повторить невыученные» - «Вспомнил»
+                await pg.click(f"[data-cg='{1 if k < 2 else 3}']"); await pg.wait_for_timeout(30)
+            await pg.click("#ag"); await pg.wait_for_timeout(100)
+            while await pg.query_selector("[data-cg]"):
+                await pg.click("[data-cg='3']"); await pg.wait_for_timeout(30)
+            n = len(WORDS) + 2
+        else:
+            await pg.wait_for_selector("#go")
+            b = await pg.query_selector("[data-o='n'][data-v='all']")
+            if b: await b.click()
+            await pg.click("#go"); await pg.wait_for_selector("#qp")
+            seen = {}
+            def decide(c):
+                seen[c] = seen.get(c, 0) + 1
+                if c == never: return False
+                return not (int(c[1:]) < DUE and seen[c] == 1)   # просроченные - сначала ошибка, на возврате верно
+            n = 0
+            for _ in range(60 if mode == "endless" else 200):
+                if not await answer_q(pg, decide): break
+                n += 1
+            if mode == "endless": await pg.click("#stop")
+        await pg.wait_for_timeout(500)
+        txt, badges = await home(pg, url)
+        if never:
+            check("Повторение на сегодня" in txt and "1 карточка ждёт" in txt, f"[{mode}] карточка без верного ответа осталась в «Повторении на сегодня»")
+        else:
+            check(n > 0 and "Повторение на сегодня" not in txt and not badges, f"[{mode}] после занятия с ошибками и верными возвратами ({n} ответов) счётчик пуст, меток нет")
+        if mode == "cards": break
+    check(not pg.errs, f"[{mode}] нет ошибок {pg.errs[:2]}")
+    await ctx.close()
+
+
 async def main():
     async with async_playwright() as p:
         browser = await launch(p)
@@ -105,6 +146,8 @@ async def main():
             for beta in (True, False):
                 await scenario_review(browser, url, beta)
                 await scenario_daily(browser, url, beta)
+            for mode in ("test", "write", "tones", "endless", "cards"):
+                await scenario_trainer(browser, url, mode)
         await browser.close()
     sys.exit(check.finish("ИТОГ (научный режим)"))
 

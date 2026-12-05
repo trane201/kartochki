@@ -1,5 +1,6 @@
 import { loadDeck } from "./deck.js";
 import { cleanup, setAfterLogin, setCleanup, store, user } from "./state.js";
+import { settings } from "./settings.js";
 import { loadFSRS } from "./srs.js";
 import { flushStats } from "./stats.js";
 import { setCache } from "./store.js";
@@ -122,6 +123,7 @@ export function needAuth(){ if(user) return true; setAfterLogin(location.hash); 
 export async function viewStudy(ids, mode, star){
   loading(); const lv=alive();
   const [deck,run]=await Promise.all([loadDeck(ids, star),loadTrainer(mode),loadFSRS()]); if(!lv()||!deck) return;
+  if(settings.beta){ await (await import("./beta.js")).betaDeck(deck); if(!lv()) return; }   // научный режим: похожие варианты ответов
   if(!deck.cards.length){ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">В наборе нет карточек - сначала добавьте их.</div>`; return; }
   const prev=cleanup;
   run(deck);

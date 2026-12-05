@@ -113,3 +113,23 @@ async def answer_all(pg, limit=80):
         if await pg.query_selector(".nbuild"):
             await pg.click("#af .keypad button >> nth=0"); await pg.click("#chk"); await pg.wait_for_timeout(40); continue
         break
+
+
+async def answer_q(pg, decide, nxt=True):
+    """Отвечает на текущий вопрос: decide(card_id, n_seen) -> True (верно) / False (неверно). Возвращает (card_id, верно ли) или None, если вопроса нет.
+    Правильный ответ берётся у вопроса (#qp.__q). Затем нажимает «Далее»."""
+    info = await pg.evaluate("(()=>{const e=document.querySelector('#qp');if(!e||!e.__q)return null;const q=e.__q;return {c:q.card.id,kind:q.kind,ans:String(q.ans),opts:(q.options||[]).map(String)}})()")
+    if not info: return None
+    ok = decide(info["c"])
+    if info["kind"] == "recall":
+        await pg.click("#rshow"); await pg.click(f"[data-rg='{2 if ok else 0}']")
+    elif info["kind"] == "choice":
+        k = info["opts"].index(info["ans"]) if ok else next(j for j, o in enumerate(info["opts"]) if o != info["ans"])
+        await pg.click(f".opt[data-k='{k}']")
+    else:
+        await pg.fill("#ans", info["ans"] if ok else "zzz"); await pg.click("#chk")
+    await pg.wait_for_timeout(40)
+    for _ in range(2 if nxt else 0):   # в экзамене «Далее» подтверждает выбор, в остальных - переход к следующему вопросу
+        if not await pg.query_selector("#nx"): break
+        await pg.click("#nx"); await pg.wait_for_timeout(40)
+    return info["c"], ok

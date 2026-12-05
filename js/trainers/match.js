@@ -1,3 +1,4 @@
+import { beta, fsOrder } from "../beta.js";
 import { labels } from "../kinds.js";
 import { hwBtn, hz } from "../hanzi.js";
 import { sayLang } from "../quiz.js";
@@ -25,7 +26,8 @@ export function matchGame(deck,o){
   let sel=null, miss=0, t0=0, pausedAt=0;
   const onPause=()=>{ if(t0&&!pausedAt) pausedAt=Date.now(); }, onResume=()=>{ if(pausedAt){ t0+=Date.now()-pausedAt; pausedAt=0; } };
   document.addEventListener("kartochki:pause",onPause); document.addEventListener("kartochki:resume",onResume);
-  const pick=shuffle(uniq).slice(0,Math.min(6,uniq.length)); let left=pick.length;
+  // научный режим: пары - самые приоритетные по FSRS карточки (порядок плиток всё равно случайный)
+  const pick=(beta()?fsOrder(deck,uniq,true):shuffle(uniq)).slice(0,Math.min(6,uniq.length)); let left=pick.length;
   const tiles=shuffle([...pick.map(c=>({c,type:"t"})),...pick.map(c=>({c,type:"d"}))]);
   app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:8px;flex-wrap:nowrap"><span class="muted small"><b id="tm">0,0 с</b>${o.best?` · рекорд ${fmt(o.best)}`:""}</span>${hasCJK(pick)?hwBtn():""}</span></div>
     <p class="muted small" style="margin:0">Нажмите на ${labels(deck.kind).t}, затем на ${deck.kind==="none"?"его определение":"его перевод"}. Каждая ошибка добавляет 1 секунду.</p>

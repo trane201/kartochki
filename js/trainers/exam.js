@@ -1,3 +1,4 @@
+import { beta, fsOrder } from "../beta.js";
 import { QT, enoughOpts, makeQ, qName, runList, wrongTable } from "../quiz.js";
 import { matchGame, uniqPairs } from "../trainers/match.js";
 import { isZhCard } from "../hanzi.js";
@@ -31,15 +32,19 @@ export function viewExam(deck){
   };
   const start=()=>{
     calc(); const n=opt.n==="all"?maxN:+opt.n, used=new Map(), plan=[];
+    // научный режим: из подходящих карточек берётся самая приоритетная по FSRS (возвратов и подсказок в экзамене нет)
+    const rank=beta()?new Map(fsOrder(deck,deck.cards,true).map((c,k)=>[c,k])):null;
     let tq=shuffle(types);
     for(let k=0;k<n;k++){
       if(!tq.length) tq=shuffle(types);
       const t=tq.shift(), cand=deck.cards.filter(c=>QT[t].need(c)&&!used.has(c.sid+c.id+t));
       if(!cand.length){ if(plan.length+tq.length>=maxN) break; k--; continue; }
-      const minUse=Math.min(...cand.map(c=>used.get(c.sid+c.id)||0)), pick=shuffle(cand.filter(c=>(used.get(c.sid+c.id)||0)===minUse))[0];
+      const minUse=Math.min(...cand.map(c=>used.get(c.sid+c.id)||0)), least=cand.filter(c=>(used.get(c.sid+c.id)||0)===minUse),
+        pick=rank?least.reduce((a,b)=>rank.get(b)<rank.get(a)?b:a):shuffle(least)[0];
       used.set(pick.sid+pick.id+t,1); used.set(pick.sid+pick.id,(used.get(pick.sid+pick.id)||0)+1); plan.push([t,pick]);
       if(plan.length>=maxN) break;
     }
+    if(rank) plan.splice(0,plan.length,...shuffle(plan));   // по приоритету выбраны карточки, порядок вопросов - вперемешку
     runList(deck,plan.map(([t,c])=>()=>makeQ(t,c,deck,{exam:true})),{},{exam:true,tonesReq:true,showType:true,
       onFinish:res=>{ if(opt.match&&uniq.length>=2){
         app.innerHTML=modeHead(deck,"Экзамен")+`<div class="panel center" style="padding:26px 20px"><p>Вопросы закончились. Последний раунд - <b>«Подбор»</b>: соедините пары. Каждая ошибка снижает оценку.</p><button class="btn primary" id="mg">Начать подбор</button></div>`;
