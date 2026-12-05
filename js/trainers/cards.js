@@ -1,5 +1,6 @@
-import { HANZI, decompHtml, hasHan, hasPron, hwBtn, hz, loadHanzi, pronHtml, termCls } from "../hanzi.js";
-import { toneHtml } from "../pinyin.js";
+import { labels } from "../kinds.js";
+import { HANZI, decompHtml, hasPron, hwBtn, hz, loadHanzi, pronHtml, termCls, zhHan } from "../hanzi.js";
+import { pHtml } from "../pinyin.js";
 import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { setCleanup } from "../state.js";
@@ -13,7 +14,7 @@ import { $, app, esc, shuffle, toast } from "../util.js";
 const SWIPE_START=8, SWIPE_FLY=70;
 const FLY_MS=280;   // карточка улетает (анимация .fly в CSS - .3s), затем показывается следующая
 export function viewCards(deck){
-  const opt=settings, withPron=hasPron(deck.cards);
+  const opt=settings, withPron=hasPron(deck.cards), L=labels(deck.kind);
   let order=[], i=0, flipped=false, round={k:0,u:0}, unknown=[], base=deck.cards;
   const start=(list)=>{
     let cards=list||deck.cards; base=cards;
@@ -22,15 +23,15 @@ export function viewCards(deck){
   };
   function render(say, enter){
     if(i>=order.length) return renderEnd();
-    const c=order[i], term=`<div><div${termCls(c.t)}>${hz(c.t)}</div>`, def=`<div>${esc(c.d)}</div>`, extra=noteHtml(c)+decompHtml(c,deck);
+    const c=order[i], term=`<div><div${termCls(c.t)}>${hz(c.t,c.kind)}</div>`, def=`<div>${esc(c.d)}</div>`, extra=noteHtml(c)+decompHtml(c,deck);
     if(opt.decomp&&!HANZI&&hasCJK([c])) { const lv=alive(); loadHanzi().then(()=>{ if(lv()&&order[i]===c) render(); }); }
     const F=opt.front==="t"
-      ? [term+(opt.pron==="front"?pronHtml(c):"")+`</div>`, (opt.pron==="back"&&c.p?`<div class="pron" style="margin:0 0 12px">${toneHtml(c.p)}</div>`:"")+def+extra, "Иероглиф", c.p&&opt.pron==="back"?"Пиньинь и перевод":"Перевод", spkBtn(c), spkBtn(c)]
-      : [def, term+pronHtml(c)+extra+`</div>`, "Перевод", "Иероглиф", spkBtn(c), spkBtn(c)];
+      ? [term+(opt.pron==="front"?pronHtml(c):"")+`</div>`, (opt.pron==="back"&&c.p?`<div class="pron" style="margin:0 0 12px">${pHtml(c)}</div>`:"")+def+extra, L.T, c.p&&L.p&&opt.pron==="back"?`${L.P} и ${L.d}`:L.D, spkBtn(c), spkBtn(c)]
+      : [def, term+pronHtml(c)+extra+`</div>`, L.D, L.T, spkBtn(c), spkBtn(c)];
     app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${deck.noStar?"":starHtml(deck.isStar(c))}<span class="muted small">${i+1} / ${order.length}</span>${gearBtn()}</span></div>
       <div class="flip noanim ${flipped?"flipped":""}" id="card"><div class="inner">
-        <div class="face front"><span class="hint">${F[2]}${deck.isKnown(c)?" · знаю":""}</span>${F[4]}<div>${F[0]}</div>${hasHan(c.t)?hwBtn():""}</div>
-        <div class="face back"><span class="hint">${F[3]}</span>${F[5]}<div>${F[1]}</div>${hasHan(c.t)?hwBtn():""}</div></div></div>
+        <div class="face front"><span class="hint">${F[2]}${deck.isKnown(c)?" · знаю":""}</span>${F[4]}<div>${F[0]}</div>${zhHan(c)?hwBtn():""}</div>
+        <div class="face back"><span class="hint">${F[3]}</span>${F[5]}<div>${F[1]}</div>${zhHan(c)?hwBtn():""}</div></div></div>
       <p class="center muted small" style="margin:8px 0 0">Нажмите на карточку, чтобы перевернуть${matchMedia("(hover:none)").matches?" · смахните влево - следующая, вправо - предыдущая":" · пробел, ← → - листать, 1 - не знаю, 2 - знаю, S - озвучить"}</p>
       <div class="study-btns"><button class="btn nav" id="pv" title="Предыдущая">←</button><button class="btn dont" id="no">Не знаю</button><button class="btn know" id="yes">Знаю</button><button class="btn nav" id="nx" title="Следующая">→</button></div>
 `;
@@ -59,13 +60,13 @@ export function viewCards(deck){
   }
   // настройки (шестерёнка): вид карточки меняется сразу, порядок и «только невыученные» - для оставшихся карточек, счёт круга сохраняется
   function cardsSettings(root,redraw){
-    root.innerHTML=`<label>Сначала показывать</label>${seg(opt,"front",[["t","Иероглиф"],["d","Перевод"]])}
-      ${withPron&&opt.front==="t"?`<label>Пиньинь</label>${seg(opt,"pron",[["front","Сразу"],["back","После переворота"]])}`:""}
+    root.innerHTML=`<label>Сначала показывать</label>${seg(opt,"front",[["t",L.T],["d",L.D]])}
+      ${withPron&&opt.front==="t"?`<label>${L.P}</label>${seg(opt,"pron",[["front","Сразу"],["back","После переворота"]])}`:""}
       <label>Порядок</label>${seg(opt,"shuffle",[[false,"По порядку"],[true,"Перемешать"]])}
       <label>Какие карточки</label>${seg(opt,"onlyNew",[[false,"Все"],[true,"Только невыученные"]])}
       ${canSpeak?`<label>Озвучка</label>${seg(opt,"autoSpeak",[[false,"По кнопке"],[true,"Сама"]])}`:""}
-      ${withPron?SB.toneColors():""}
-      ${hasCJK(deck.cards)?`<label>Разбор иероглифов</label>${seg(opt,"decomp",[[false,"Выкл"],[true,"Вкл"]])}${SB.hand()}`:""}`;
+      ${withPron?SB.toneColors(deck):""}${SB.enVoice(deck)}
+      ${hasCJK(deck.cards)?`<label>Разбор иероглифов</label>${seg(opt,"decomp",[[false,"Выкл"],[true,"Вкл"]])}${SB.hand(deck)}`:""}`;
     bindSeg(opt,k=>{ saveSettings(); if(k==="shuffle"||k==="onlyNew") reorderRest(); else if(i<order.length) render(); redraw(); },root);
   }
   function reorderRest(){

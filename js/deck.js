@@ -1,3 +1,4 @@
+import { kindTts, setKind, setVoice } from "./kinds.js";
 import { alive } from "./router.js";
 import { settings } from "./settings.js";
 import { FSL, FSRS_LEECH, fsDay, fsFromCard, fsFromSm2, fsToCard, fsrsApi } from "./srs.js";
@@ -19,7 +20,7 @@ export async function loadDeck(idsStr, starOnly){
   const progs={}, own={}, timers={}, dirty={};
   await Promise.all(sets.map(async s=>{ const p=await store.getProgress(s.id);
     progs[s.id]={known:new Set(p.known||[]),srs:p.srs||{},fsrs:p.fsrs||{},miss:p.miss||{},missAt:p.missAt||{},starred:new Set(p.starred||[])}; own[s.id]=!!user&&s.ownerId===user.uid; }));
-  let cards=[]; sets.forEach(s=>s.cards.forEach(c=>cards.push({...c,sid:s.id,lang:s.lang||"auto"})));
+  let cards=[]; sets.forEach(s=>{ const f=cardKind(s); s.cards.forEach(c=>cards.push({...c,sid:s.id,...f})); });
   if(starOnly){ cards=cards.filter(c=>progs[c.sid].starred.has(c.id));
     if(!cards.length){ if(lv()) app.innerHTML=`<p class="small"><a href="#/">← Назад</a></p><div class="panel">Отмеченных карточек нет. Отмечайте трудные карточки звёздочкой ☆ во время занятий или в списке карточек.</div>`; return null; } }
   // dirty[sid] - что изменилось с последней записи; на сервер уходят только эти изменения
@@ -37,7 +38,7 @@ export async function loadDeck(idsStr, starOnly){
     if(!own[sid]){ patch.title=s.title; patch.opened=Date.now(); }
     store.saveProgress(sid,patch); };
   const deck={
-    ids:sets.map(s=>s.id), sets, cards, progs, idsStr, starOnly:!!starOnly, q:starOnly?"/star":"",
+    ids:sets.map(s=>s.id), sets, cards, ...deckKinds(cards), progs, idsStr, starOnly:!!starOnly, q:starOnly?"/star":"",
     title: (idsStr==="all"?"Все наборы":sets.length===1?sets[0].title:plural(sets.length,"набор","набора","наборов"))+(starOnly?" · ★":""),
     back: sets.length===1&&idsStr!=="all"?`#/set/${sets[0].id}`:"#/",
     isKnown:c=>progs[c.sid].known.has(c.id),
@@ -68,6 +69,21 @@ export async function loadDeck(idsStr, starOnly){
   };
   return deck;
 }
+/* Тип набора на каждой карточке: kind (zh/en/код языка/none), tts - голос языка набора (или null),
+   voice - включена ли озвучка у набора, lang - голос для кнопки озвучки и автоозвучки ("off" - не озвучивать). */
+export function cardKind(s){
+  const kind=setKind(s), voice=setVoice(s), raw=String(s.lang||"");
+  // у старых наборов с точным голосом («en-GB», «fr-CA») он сохраняется
+  const tts=kind==="none"?null:/^[a-z]{2,3}-[A-Za-z]{2,4}$/.test(raw)&&raw.split("-")[0].toLowerCase()===kind&&kind!=="en"?raw:kindTts(kind);
+  return {kind, tts, voice, lang:voice&&tts?tts:"off"};
+}
+// deck.kind - общий тип колоды ("mix" - разные), hasZh - есть китайские карточки, byKind - карточки по типу (для вариантов ответа)
+export function deckKinds(cards){
+  const byKind=new Map(); cards.forEach(c=>{ const k=c.kind||"zh"; (byKind.get(k)||byKind.set(k,[]).get(k)).push(c); });
+  return {kind:byKind.size===1?[...byKind.keys()][0]:byKind.size?"mix":"zh", hasZh:byKind.has("zh"), byKind};
+}
+// карточки того же типа, что c (из них берутся неправильные варианты)
+export const kindCards=(deck,c)=>(deck.byKind&&deck.byKind.size>1&&deck.byKind.get(c.kind||"zh"))||deck.cards;
 export function notFound(){
   app.innerHTML=`<div class="panel center" style="padding:30px"><h1>Набор не найден</h1>
   <p class="muted">Возможно, его удалили или автор закрыл доступ по ссылке.</p>${user?"":`<p>Если это ваш набор - <a href="#/login">войдите</a>.</p>`}<p><a href="#/">На главную</a></p></div>`;

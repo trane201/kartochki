@@ -1,4 +1,4 @@
-import { toneHtml } from "./pinyin.js";
+import { pHtml } from "./pinyin.js";
 import { loadHandFont, saveSettings, settings } from "./settings.js";
 import { $$, esc, toast } from "./util.js";
 
@@ -11,7 +11,8 @@ export function hzInner(t){ const e=esc(t), m=settings.hwMode, P=`<span class="h
   return m==="print"?P:m==="hand"?H:m==="swap"?H+`<span class="hzp">${e}</span>`:P+H; }
 // иероглиф с прописью; data-hz - чтобы кнопка переключения перерисовала его на месте
 let fontAsked=false;
-export const hz = t => hasHan(t) ? (fontAsked||!settings.hand||(fontAsked=true,loadHandFont()),`<span class="hz hz-${settings.hwMode}" data-hz="${esc(t)}">${hzInner(t)}</span>`) : esc(t);
+// kind - тип набора: пропись и печатный вариант с переключателем - только у китайского
+export const hz = (t,kind) => hasHan(t)&&(!kind||kind==="zh") ? (fontAsked||!settings.hand||(fontAsked=true,loadHandFont()),`<span class="hz hz-${settings.hwMode}" data-hz="${esc(t)}">${hzInner(t)}</span>`) : esc(t);
 // маленькая кнопка в углу: режимы по кругу; не переворачивает карточку и не считается ответом
 export const hwBtn = () => `<button class="hwb" data-hwb title="${esc(hwMode()[2])} - нажмите, чтобы переключить" aria-label="Пропись: ${esc(hwMode()[2])}">${hwMode()[1]}</button>`;
 export function setHwMode(m){
@@ -23,8 +24,10 @@ export function setHwMode(m){
 document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-hwb]"); if(!b) return;
   e.preventDefault(); e.stopPropagation();
   const i=HW_MODES.findIndex(m=>m[0]===settings.hwMode); setHwMode(HW_MODES[(i+1)%HW_MODES.length][0]); },true);
-export const pronHtml = c => c.p ? `<div class="pron">${toneHtml(c.p)}</div>` : "";
-export const hasPron = cards => cards.some(c=>c.p);
+export const pronHtml = c => c.p&&c.kind!=="none" ? `<div class="pron">${pHtml(c)}</div>` : "";
+export const hasPron = cards => cards.some(c=>c.p&&c.kind!=="none");
+export const isZhCard = c => !!c&&(!c.kind||c.kind==="zh");
+export const zhHan = c => isZhCard(c)&&hasHan(c.t);   // китайский иероглиф: пропись, переключатель, разбор
 
 /* ---------- Разбор иероглифов (данные Make Me a Hanzi, hanzi.json) ---------- */
 export let HANZI=null, hanziP=null;
@@ -43,7 +46,7 @@ function deckParts(deck){
   ix={byPart,pos,ready:!!HANZI}; partIndex.set(deck.cards,ix); return ix;
 }
 export function decompHtml(c, deck, force){
-  if(!settings.decomp&&!force) return "";
+  if((!settings.decomp&&!force)||(c.kind&&c.kind!=="zh")) return "";
   const chars=[...c.t].filter(ch=>/[㐀-鿿]/.test(ch));
   if(!chars.length) return "";
   if(!HANZI) return `<div class="decomp muted">Загрузка разбора…</div>`;

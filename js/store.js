@@ -152,7 +152,7 @@ export async function firebaseStore(cfg){
     },
     async saveSet(s){
       const adm=(me.email||"").toLowerCase()===ADMIN_EMAIL;   // наборы администратора - общие для всех
-      const data={title:s.title,description:s.description||"",folder:s.folder||"",lang:s.lang||"auto",cards:s.cards,public:adm||!!s.public,shared:adm,
+      const data={title:s.title,description:s.description||"",folder:s.folder||"",lang:s.lang||"auto",...(s.voice===false?{voice:false}:{}),cards:s.cards,public:adm||!!s.public,shared:adm,
         ownerId:me.uid,createdAt:s.createdAt||Date.now(),updatedAt:Date.now()};
       const ref=s.id?F.doc(db,"sets",s.id):F.doc(F.collection(db,"sets"));
       const p=F.setDoc(ref,data); bg(p);

@@ -1,7 +1,9 @@
-import { HW_MODES, hasHan, hasPron } from "./hanzi.js";
+import { HW_MODES, hasPron, isZhCard, zhHan } from "./hanzi.js";
+import { labels } from "./kinds.js";
+import { toneable } from "./pinyin.js";
 import { saveSettings, settings } from "./settings.js";
 import { store } from "./state.js";
-import { canSpeak } from "./tts.js";
+import { canHear, canSpeak } from "./tts.js";
 import { $, $$, LOADING_SHOW_MS, app, esc, toast } from "./util.js";
 
 /* ---------- Звёздочки, заметки ---------- */
@@ -9,9 +11,13 @@ export const starHtml = on => `<button class="starb ${on?"on":""}" title="${on?"
 export function wireStar(b, deck, c){ if(!b) return; b.onclick=e=>{ e.preventDefault(); e.stopPropagation(); const on=deck.toggleStar(c);
   b.classList.toggle("on",on); b.textContent=on?"★":"☆"; b.title=on?"Снять отметку":"Отметить как трудную"; toast(on?"Отмечено ★":"Отметка снята"); }; }
 export const noteHtml = c => c.n ? `<div class="note-txt">${esc(c.n)}</div>` : "";
-export const hasCJK = cards => cards.some(c=>hasHan(c.t));
+export const hasCJK = cards => cards.some(c=>zhHan(c));
 export const ALL_MODES=[["review","Повторение"],["cards","Карточки"],["test","Тест"],["write","Ввод"],["listen","Аудирование"],["tones","Тоны"],["match","Подбор"],["exam","Экзамен"],["endless","Бесконечный"]];
 export const STAR_MODES=[["cards","Карточки"],["test","Тест"],["write","Ввод"],["listen","Аудирование"],["endless","Бесконечный"]];
+/* Режимы зависят от типа набора: «Тоны» - только у китайских карточек с пиньинем, «Аудирование» - если язык набора
+   можно озвучить (у «не языка» - нет). cards - карточки колоды (с kind/tts из loadDeck). */
+export const modeOk=(m,cards)=>m==="tones"?cards.some(c=>isZhCard(c)&&toneable(c)):m==="listen"?cards.some(canHear):true;
+export const modesFor=(list,cards)=>list.filter(([m])=>modeOk(m,cards));
 
 export const demoNote=()=>store.demo?`<div class="note"><b>Демо-режим.</b> Данные хранятся только в этом браузере. Чтобы включить вход, синхронизацию между iPhone и компьютером и доступ для других людей, подключите Firebase по инструкции.</div>`:"";
 /* Загрузка страницы: прежняя страница сразу тускнеет (видно, что нажатие принято), а «Загрузка…» с заготовкой страницы
@@ -24,23 +30,25 @@ export const loading=()=>{ if(loading.quiet) return; clearTimeout(loading.t);
 // новая страница нарисована - снимаем «загрузку»
 new MutationObserver(()=>{ const f=app.firstElementChild; if(f&&!f.classList.contains("skel")){ clearTimeout(loading.t); app.classList.remove("busy"); } }).observe(app,{childList:true});
 export const seg=(obj,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button data-o="${key}" data-v="${v}" class="${String(obj[key])===String(v)?"on":""}">${l}</button>`).join("")}</span>`;
-export const GLOBAL_KEYS=new Set(["hwMode","beta","hand","front","pron","shuffle","onlyNew","revFront","nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp"]);   // общие настройки хранятся в settings
+export const GLOBAL_KEYS=new Set(["hwMode","beta","hand","front","pron","shuffle","onlyNew","revFront","nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp","enVoice"]);   // общие настройки хранятся в settings
 export const bindSeg=(obj,onChange,root=document)=>$$("[data-o]",root).forEach(b=>b.onclick=()=>{ const k=b.dataset.o, v=b.dataset.v, val=v==="true"?true:v==="false"?false:v;
   const target=GLOBAL_KEYS.has(k)?settings:obj; target[k]=val; if(target===settings) saveSettings(); onChange(k); });
 
 export const nOpts=()=>Math.max(2,+settings.nOpts||6);   // сколько вариантов показывать в вопросах с выбором
 export const optsSeg=()=>`<label>Вариантов ответа</label>${seg(settings,"nOpts",[["4","4"],["6","6"],["8","8"]])}`;
 /* Блоки настроек - общие для экранов «Начать», бесконечного режима и панели-шестерёнки во время занятия */
+const noZh=deck=>!!deck&&deck.hasZh===false;
 export const SB={
-  showPron:deck=>hasPron(deck.cards)?`<label>Пиньинь под иероглифом</label>${seg(settings,"showPron",[[true,"Показывать"],[false,"Скрыть"]])}`:"",
+  showPron:deck=>hasPron(deck.cards)?`<label>${labels(deck.kind).P} под ${labels(deck.kind).ti}</label>${seg(settings,"showPron",[[true,"Показывать"],[false,"Скрыть"]])}`:"",
   sayAsk:(note=true)=>canSpeak?`<label>Озвучка в вопросе</label>${seg(settings,"sayAsk",[[true,"Вкл"],[false,"Выкл"]])}${note?`<p class="muted small" style="margin:6px 0 0">Если выключить, слово прозвучит только после ответа - чтобы звук не подсказывал.</p>`:""}`:"",
-  tonesReq:o=>`<label>Тоны во «Вводе» пиньиня</label>${seg(o,"tonesReq",[[true,"Проверять"],[false,"Не проверять"]])}
+  tonesReq:(o,deck)=>noZh(deck)?"":`<label>Тоны во «Вводе» пиньиня</label>${seg(o,"tonesReq",[[true,"Проверять"],[false,"Не проверять"]])}
       <p class="muted small" style="margin:8px 0 0">Пиньинь можно вводить с цифрами тонов: <code>ding1</code>, <code>zhong1guo2</code>, <code>lv4</code> - это то же, что <code>dīng</code>, <code>zhōngguó</code>, <code>lǜ</code>. Пробелы не важны.</p>`,
-  toneSound:()=>canSpeak?`<label>Тоны: подсказка звуком</label>${seg(settings,"toneSound",[[false,"Без звука"],[true,"Озвучивать слово"]])}<p class="muted small" style="margin:6px 0 0">Со звуком тренируется слух, без звука - память.</p>`:"",
-  toneColors:()=>`<label>Цвета тонов</label>${seg(settings,"tones",[[true,"Цветом"],[false,"Без цвета"]])}`,
+  toneSound:deck=>canSpeak&&!noZh(deck)?`<label>Тоны: подсказка звуком</label>${seg(settings,"toneSound",[[false,"Без звука"],[true,"Озвучивать слово"]])}<p class="muted small" style="margin:6px 0 0">Со звуком тренируется слух, без звука - память.</p>`:"",
+  toneColors:deck=>noZh(deck)?"":`<label>Цвета тонов</label>${seg(settings,"tones",[[true,"Цветом"],[false,"Без цвета"]])}`,
   beta:()=>`<label>Научное повторение (бета)</label>${seg(settings,"beta",[[false,"Выкл"],[true,"Вкл"]])}
     <p class="muted small" style="margin:6px 0 0">Интервальное повторение FSRS, режим «вспомни сам», похожие варианты ответов. Тестовый режим.</p>`,
-  hand:()=>`<label>Иероглифы: печатный и пропись</label>${seg(settings,"hwMode",HW_MODES.map(([v,l,t])=>[v,`${l} <span class="small">${t.toLowerCase()}</span>`]))}`
+  enVoice:deck=>canSpeak&&deck&&deck.byKind&&deck.byKind.has("en")?`<label>Английское произношение</label>${seg(settings,"enVoice",[["en-US","Американское"],["en-GB","Британское"]])}`:"",
+  hand:deck=>noZh(deck)?"":`<label>Иероглифы: печатный и пропись</label>${seg(settings,"hwMode",HW_MODES.map(([v,l,t])=>[v,`${l} <span class="small">${t.toLowerCase()}</span>`]))}`
 };
 export const GEAR_SVG=`<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5L19.4 13zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" transform="translate(-1 0)"/></svg>`;
 export const gearBtn=()=>`<button class="iconb gearb" id="gear" title="Настройки" aria-label="Настройки">${GEAR_SVG}</button>`;

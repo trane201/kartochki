@@ -44,7 +44,11 @@ export function pickVoice(lang){
   const rank=v=>(vLang(v)===L?0:base==="zh"&&/-tw\b/.test(vLang(v))?1:2)*10+(v.localService===false?0:1);   // точный язык, затем онлайн-голос
   return same.sort((a,b)=>rank(a)-rank(b))[0];
 }
-export const LANG_RU={zh:"китайский",ja:"японский",ko:"корейский",en:"английский",fr:"французский",de:"немецкий",es:"испанский",it:"итальянский",ru:"русский"};
+// есть ли голос для языка (пока список голосов не пришёл - считаем, что есть)
+export const voiceOk=lang=>!!lang&&lang!=="off"&&(!canSpeak?false:!voices.length||!!pickVoice(lang));
+// можно ли спросить карточку на слух: у типа набора есть язык и для него есть голос (старые наборы без типа - как раньше)
+export const canHear=c=>canSpeak&&(c.kind?!!c.tts&&voiceOk(c.tts):true);
+export const LANG_RU={zh:"китайский",ja:"японский",ko:"корейский",en:"английский",fr:"французский",de:"немецкий",es:"испанский",it:"итальянский",ru:"русский",pt:"португальский",uk:"украинский",pl:"польский",cs:"чешский",tr:"турецкий",nl:"нидерландский",sv:"шведский",fi:"финский",el:"греческий",ar:"арабский",he:"иврит",hi:"хинди",th:"тайский",vi:"вьетнамский",id:"индонезийский",ka:"грузинский",hy:"армянский"};
 export const NO_VOICE_KEY="kartochki_novoice";
 export function noVoice(lang, manual){   // голоса нужного языка в системе нет - объясняем один раз за сеанс, дальше коротко
   const base=lang.split("-")[0], name=LANG_RU[base]||lang;
@@ -63,6 +67,7 @@ export function speakFail(err){
 }
 export function speak(text, lang, manual){
   if(!canSpeak||!text||lang==="off") return;
+  if(/^en-(us|gb)$/i.test(lang||"")) lang=settings.enVoice==="en-GB"?"en-GB":"en-US";   // английский - выбранным вариантом произношения
   if(!manual&&sheetOpen()) return;   // занятие на паузе под панелью
   try{
     const id=speak.id=(speak.id||0)+1;
@@ -98,7 +103,8 @@ export function speakNow(text, lang, id, manual){
   }catch(e){ setPlaying(null); if(manual) speakFail(e&&e.message); }
 }
 export const SPK_SVG=`<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a4.5 4.5 0 010 7M18.5 6a8 8 0 010 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`;
-export const spkBtn = (c, cls="") => canSpeak&&c.lang!=="off" ? `<button class="spk ${cls}" data-say="${esc(c.t)}" data-lang="${esc(langFor(c.t,c.lang))}" title="Озвучить" aria-label="Озвучить">${SPK_SVG}</button>` : "";
+// кнопки нет, если у набора выключена озвучка или в системе нет голоса для его языка (подсказка - на странице набора)
+export const spkBtn = (c, cls="") => canSpeak&&c.lang!=="off"&&(!c.kind||voiceOk(langFor(c.t,c.lang))) ? `<button class="spk ${cls}" data-say="${esc(c.t)}" data-lang="${esc(langFor(c.t,c.lang))}" title="Озвучить" aria-label="Озвучить">${SPK_SVG}</button>` : "";
 document.addEventListener("click",e=>{ const b=e.target.closest("[data-say]"); if(b){ e.preventDefault(); e.stopPropagation(); speak(b.dataset.say,b.dataset.lang,true); } },true);
 export const autoSay = c => { if(settings.autoSpeak&&c&&c.lang!=="off") speak(c.t, langFor(c.t,c.lang)); };
 

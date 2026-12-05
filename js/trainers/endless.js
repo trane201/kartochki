@@ -1,4 +1,5 @@
-import { QT, enoughOpts, makeQ, renderResult, runQuiz } from "../quiz.js";
+import { labels } from "../kinds.js";
+import { QT, enoughOpts, makeQ, qName, renderResult, runQuiz } from "../quiz.js";
 import { SB, bindSeg, groupSettings, modeHead, needTwo, optsSeg, soundSeg } from "../ui.js";
 import { $, $$, LS, app, toast } from "../util.js";
 
@@ -7,20 +8,20 @@ export function viewEndless(deck){
   if(deck.cards.length<2) return needTwo(deck);
   const groups=[["test","Тест",["td","dt","tp","pt"]],["write","Ввод",["wtp","wdt","wtd"]],["listen","Аудирование",["lt","ld"]],["tones","Тоны",["tone"]]]
     .map(([k,l,ts])=>[k,l,ts.filter(t=>deck.cards.some(QT[t].need)&&enoughOpts(deck,t))]).filter(g=>g[2].length);
-  if(!groups.length){ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">Для этих карточек не получается составить вопросы: нужно хотя бы 2 карточки с разными иероглифами и переводами.</div>`; return; }
+  if(!groups.length){ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">Для этих карточек не получается составить вопросы: нужно хотя бы 2 карточки с разными ${deck.kind==="zh"?"иероглифами":"терминами"} и ${deck.kind==="none"?"определениями":"переводами"}.</div>`; return; }
   const opt={sel:["test"],tonesReq:true,...LS.get("kartochki_endless_opts",{})};
   const EKEY="kartochki_endless_opts", save=()=>LS.set(EKEY,opt);
   // ts - выбранные виды вопросов; раньше выбирались только тренажёры целиком (sel)
   const allTs=groups.flatMap(g=>g[2]);
   if(!Array.isArray(opt.ts)) opt.ts=groups.filter(g=>(opt.sel||[]).includes(g[0])).flatMap(g=>g[2]);
   opt.ts=opt.ts.filter(t=>allTs.includes(t)); if(!opt.ts.length) opt.ts=groups[0][2].slice();
-  const shortName=t=>QT[t].name.split(": ")[1]||QT[t].name;
+  const shortName=t=>{ const n=qName(t,deck.kind); return n.split(": ")[1]||n; };
   // настройки тренажёра под его видами вопросов (те же блоки SB, что в отдельных тренажёрах)
-  const extra={write:()=>opt.ts.includes("wtp")?SB.tonesReq(opt):"",tones:()=>opt.ts.includes("tone")?SB.toneSound()+SB.toneColors():""};
+  const extra={write:()=>opt.ts.includes("wtp")?SB.tonesReq(opt,deck):"",tones:()=>opt.ts.includes("tone")?SB.toneSound(deck)+SB.toneColors(deck):""};
   const formHtml=()=>`<label>Виды вопросов (можно несколько)</label>
       ${groups.map(([k,l,ts])=>`<div class="etype"><div class="row" style="justify-content:space-between;gap:6px"><span class="small"><b>${l}</b></span>${ts.length>1?`<a href="#" class="small" data-mg="${k}">${ts.every(t=>opt.ts.includes(t))?"снять все":"выбрать все"}</a>`:""}</div>
         <span class="seg">${ts.map(t=>`<button type="button" data-m="${t}" class="${opt.ts.includes(t)?"on":""}">${shortName(t)}</button>`).join("")}</span>${extra[k]?extra[k]():""}</div>`).join("")}
-      <h3 style="margin:0">Общие</h3>${SB.showPron(deck)}${SB.sayAsk(false)}${SB.hand()}
+      <h3 style="margin:0">Общие</h3>${SB.showPron(deck)}${SB.sayAsk(false)}${SB.hand(deck)}${SB.enVoice(deck)}
       ${opt.ts.some(t=>QT[t].kind==="choice")?optsSeg():""}${soundSeg()}`;
   const bindForm=(root,redraw)=>{
     const saveTs=ts=>{ opt.ts=allTs.filter(t=>ts.includes(t)); save(); redraw(); };

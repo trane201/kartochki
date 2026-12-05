@@ -1,4 +1,4 @@
-import { QT, enoughOpts, makeQ, runList, wrongTable } from "../quiz.js";
+import { QT, enoughOpts, makeQ, qName, runList, wrongTable } from "../quiz.js";
 import { matchGame, uniqPairs } from "../trainers/match.js";
 import { SB, backLabel, bindSeg, groupSettings, modeHead, needTwo, optsSeg, seg } from "../ui.js";
 import { $, LS, app, shuffle } from "../util.js";
@@ -14,10 +14,10 @@ export function viewExam(deck){
     if(opt.n!=="all"&&+opt.n>=maxN) opt.n="all";
     app.innerHTML=modeHead(deck,"Экзамен")+`<div class="panel">
       <p class="muted small" style="margin-top:0">Вопросы всех тренажёров вперемешку. Подсказок и проверки по ходу нет - оценка и разбор ошибок в конце.</p>
-      <div class="row" style="gap:6px">${types.map(t=>`<span class="badge">${QT[t].name}</span>`).join("")}</div>
+      <div class="row" style="gap:6px">${types.map(t=>`<span class="badge">${qName(t,deck.kind)}</span>`).join("")}</div>
       <label>Количество вопросов</label>${seg(opt,"n",[...["10","20","30","50"].filter(v=>+v<maxN).map(v=>[v,v]),["all","Все ("+maxN+")"]])}
       ${optsSeg()}
-      ${SB.hand()}
+      ${SB.hand(deck)}${SB.enVoice(deck)}
       ${uniq.length>=2?`<label>Раунд «Подбор» в конце</label>${seg(opt,"match",[[true,"Включить"],[false,"Без него"]])}`:""}
       <div style="margin-top:20px"><button class="btn primary" id="go">Начать экзамен</button></div></div>`;
     groupSettings($(".panel",app));
@@ -48,7 +48,7 @@ export function viewExam(deck){
     app.innerHTML=modeHead(deck,"Итог экзамена")+`<div class="panel center" style="padding:24px 20px"><div class="score" style="color:${grade[1]}">${pct}%</div>
       <p style="font-size:20px;margin:0 0 6px"><b>${grade[0]}</b></p><p class="muted">Набрано ${score} из ${total}</p>
       <div class="row" style="justify-content:center;margin-top:12px"><button class="btn primary" id="ag">Пройти ещё раз</button><button class="btn" id="stp">Настройки</button><a class="btn ghost" href="${deck.back}">${backLabel(deck)}</a></div></div>
-      <h2>По тренажёрам</h2><div class="panel" style="padding:4px 8px"><table>${Object.entries(by).map(([t,[a,b]])=>`<tr><td>${QT[t].name}</td><td>${a} из ${b}</td></tr>`).join("")}
+      <h2>По тренажёрам</h2><div class="panel" style="padding:4px 8px"><table>${Object.entries(by).map(([t,[a,b]])=>`<tr><td>${qName(t,deck.kind)}</td><td>${a} из ${b}</td></tr>`).join("")}
       ${m?`<tr><td>Подбор</td><td>${m.pairs} пар, ошибок ${m.miss} · ${(m.time/1000).toFixed(1).replace(".",",")} с → ${mp} из ${m.pairs}</td></tr>`:""}</table></div>
       ${wrongTable(res.wrong,`<p class="muted">Ошибок в вопросах нет.</p>`)}`;
     $("#ag").onclick=start; $("#stp").onclick=setup;

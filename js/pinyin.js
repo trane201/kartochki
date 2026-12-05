@@ -1,3 +1,4 @@
+import { plainPron } from "./kinds.js";
 import { settings } from "./settings.js";
 import { nOpts } from "./ui.js";
 import { esc, shuffle } from "./util.js";
@@ -14,6 +15,8 @@ export function toneHtml(s){
   let out="", last=0; s.replace(SYL_RE,(m,off)=>{ out+=esc(s.slice(last,off))+`<span class="t${sylTone(m)}">${esc(m)}</span>`; last=off+m.length; return m; });
   return out+esc(s.slice(last));
 }
+// транскрипция карточки по типу набора: пиньинь китайского - с цветами тонов, у английского - в [скобках]
+export const pHtml=(c,v=c&&c.p)=>!v?"":(!c||!c.kind||c.kind==="zh")?toneHtml(v):plainPron(c.kind,v);
 export function pinyinKey(s, withTones){
   let out=""; for(const syl of (s.toLowerCase().replace(/u:/g,"ü").match(SYL_RE)||[])){
     let base="", tone=0; for(const ch of syl){ if(TONE_MAP[ch]){ base+=TONE_MAP[ch][0]; tone=TONE_MAP[ch][1]; } else if(/[1-5]/.test(ch)) tone=+ch%5; else base+=ch; }
@@ -31,6 +34,18 @@ export function answerMatches(given, correct){
 }
 
 /* ---------- Тоны пиньиня: разбор и варианты ---------- */
+/* Английский ответ: регистр, лишние пробелы, артикли a/an/the и «to» перед глаголом не считаются ошибкой;
+   опечатка в одну букву в слове длиннее 4 букв - "typo" («почти верно»). */
+export const enNorm=s=>normAns(s).replace(/^to /,"").replace(/^(a|an|the) /,"").trim();
+export function enMatch(given, correct){
+  const g=enNorm(given); if(!g) return false;
+  const variants=[enNorm(correct), ...String(correct).split(/[;,/]/).map(enNorm)].filter(Boolean);
+  if(variants.includes(g)) return true;
+  const gw=g.split(" ");
+  return variants.some(v=>{ const vw=v.split(" "); if(vw.length!==gw.length) return false;
+    const diff=vw.map((w,k)=>w===gw[k]?0:w.length>4&&lev(gw[k],w)<=1?1:2);
+    return !diff.includes(2)&&diff.filter(Boolean).length===1; })?"typo":false;
+}
 export const MARKS={a:"āáǎà",e:"ēéěè",i:"īíǐì",o:"ōóǒò",u:"ūúǔù","ü":"ǖǘǚǜ"};
 export function parsePinyin(p){
   const out=[], s=String(p).replace(/u:/gi,"ü"); let last=0;
