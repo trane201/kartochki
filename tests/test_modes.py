@@ -109,11 +109,37 @@ async def hz_input_tests(browser, url):
     await ctx.close()
 
 
+async def beta_toggle_tests(browser, url):
+    ctx, pg = await page(browser)
+    await go(pg, url, "#/", ".setcard")
+    sw = await pg.query_selector(".betatog .sw")
+    order = await pg.evaluate("(()=>{const b=document.querySelector('.betatog'),d=document.querySelector('.dailytile');return !!b&&!!d&&!!(b.compareDocumentPosition(d)&Node.DOCUMENT_POSITION_FOLLOWING)})()")
+    check(sw is not None and order, "переключатель «Научный режим» наверху главной, над ежедневным тестом")
+    bb = await sw.bounding_box()
+    check(bb["width"] >= 32 and bb["height"] >= 32, f"переключатель: зона нажатия не меньше 32×32 ({bb['width']:.0f}×{bb['height']:.0f})")
+    check(await pg.query_selector(".betatog .tipb[data-tip='beta']") is not None and "бета" in await pg.inner_text(".betatog"), "переключатель: подпись, метка «бета» и «?»")
+    check(not await pg.evaluate(OVERFLOW), "390 px: главная с переключателем не вылезает за край")
+    await sw.click(); await pg.wait_for_timeout(600)
+    check(await pg.evaluate("JSON.parse(localStorage.getItem('kartochki_settings')).beta===true") and await pg.get_attribute(".betatog .sw", "aria-checked") == "true", "переключатель включает научный режим")
+    await go(pg, url, "#/set/zh", ".mode")
+    check(await pg.get_attribute(".betatog .sw", "aria-checked") == "true" and "Сегодня к повторению" in await pg.inner_text("main"), "страница набора: переключатель включён (общий параметр), видно расписание FSRS")
+    pos = await pg.evaluate("(()=>{const b=document.querySelector('.betatog').getBoundingClientRect(),m=document.querySelector('.modes').getBoundingClientRect(),h=document.querySelector('h1').getBoundingClientRect();return [b.top>=h.bottom-1,b.bottom<=m.top+1,b.right<=innerWidth]})()")
+    check(all(pos), f"страница набора: переключатель под заголовком, над тренажёрами, в пределах экрана {pos}")
+    await pg.click(".betatog .betal"); await pg.wait_for_timeout(600)
+    check("Сегодня к повторению" not in await pg.inner_text("main") and await pg.get_attribute(".betatog .sw", "aria-checked") == "false", "страница набора: выключение сразу видно на странице")
+    check(not await pg.evaluate(OVERFLOW), "390 px: страница набора с переключателем не вылезает за край")
+    await go(pg, url, "#/stats", ".tile")
+    check(await pg.query_selector(".betatog, [data-o='beta']") is None, "в статистике переключателя нет")
+    check(not pg.errs, f"переключатель: нет ошибок {pg.errs[:2]}")
+    await ctx.close()
+
+
 async def main():
     async with async_playwright() as p:
         browser = await launch(p)
         with server() as url:
             await hz_input_tests(browser, url)
+            await beta_toggle_tests(browser, url)
         await browser.close()
     sys.exit(check.finish("ИТОГ (тренажёры и настройки)"))
 

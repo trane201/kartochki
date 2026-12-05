@@ -659,10 +659,10 @@ async def run(browser, name, viewport, mobile):
     both = [k for k in pf2.get("srs", {}) if k in pf2.get("fsrs", {})]
     check(len(pf2.get("srs", {})) == 1 and len(both) == 1, f"[{name}] FSRS: «Повторение» обновляет и srs{{}}, и fsrs{{}}")
     # включение и выключение беты прогресс не теряет
-    await pg.goto(URL + "#/stats"); await pg.wait_for_timeout(500)
-    await pg.click("#betabox [data-o='beta'][data-v='true']"); await pg.wait_for_timeout(300)
-    check(await pg.evaluate("JSON.parse(localStorage.getItem('kartochki_settings')).beta===true"), f"[{name}] бета: переключатель в настройках (статистика)")
-    await pg.click("#betabox [data-o='beta'][data-v='false']"); await pg.wait_for_timeout(300)
+    await pg.goto(URL + "#/"); await pg.wait_for_timeout(500)
+    await pg.click(".betatog .sw"); await pg.wait_for_timeout(300)
+    check(await pg.evaluate("JSON.parse(localStorage.getItem('kartochki_settings')).beta===true"), f"[{name}] бета: переключатель «Научный режим» на главной")
+    await pg.click(".betatog .sw"); await pg.wait_for_timeout(300)
     pf3 = await progof(sid_f)
     check(pf3.get("srs") == pf2.get("srs") and pf3.get("fsrs") == pf2.get("fsrs") and pf3.get("known") == pf2.get("known"), f"[{name}] бета: включение и выключение не меняют прогресс")
     # бета: Again - срок на сегодня, Good - на будущее (карточки с историей SM-2)

@@ -55,6 +55,15 @@ export const SB={
   enVoice:deck=>canSpeak&&deck&&deck.byKind&&deck.byKind.has("en")?`<label>Английское произношение</label>${seg(settings,"enVoice",[["en-US","Американское"],["en-GB","Британское"]])}`:"",
   hand:deck=>noZh(deck)?"":`<label>Иероглифы: печатный и пропись</label>${seg(settings,"hwMode",HW_MODES.map(([v,l,t])=>[v,`${l} <span class="small">${t.toLowerCase()}</span>`]))}`
 };
+/* Переключатель «Научный режим» (бета) наверху главной и страницы набора: один общий параметр settings.beta (сохраняется в профиле).
+   Нажатие сразу перерисовывает открытую страницу (softRefresh), остальные страницы читают settings.beta при показе. */
+export const betaToggle=()=>`<div class="betatog"><button type="button" class="sw${settings.beta?" on":""}" role="switch" aria-checked="${!!settings.beta}" data-betasw aria-label="Научный режим (бета)"><i></i></button>
+  <span class="betal" data-betasw>Научный режим</span><span class="badge">бета</span>${tipBtn("beta","Что такое научный режим")}</div>`;
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-betasw]"); if(!b) return; e.preventDefault();
+  settings.beta=!settings.beta; saveSettings();
+  $$(".betatog .sw").forEach(x=>{ x.classList.toggle("on",settings.beta); x.setAttribute("aria-checked",String(settings.beta)); });
+  toast(settings.beta?"Научный режим включён":"Научный режим выключен");
+  import("./router.js").then(m=>m.softRefresh()); });
 export const GEAR_SVG=`<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5L19.4 13zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" transform="translate(-1 0)"/></svg>`;
 export const gearBtn=()=>`<button class="iconb gearb" id="gear" title="Настройки" aria-label="Настройки">${GEAR_SVG}</button>`;
 // render(root, redraw) рисует настройки и навешивает обработчики; изменения действуют со следующего вопроса
