@@ -216,7 +216,9 @@ tr.dec-row .decomp{margin-top:0}
 #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:#1e2235;color:#fff;
   padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.25s;z-index:20;max-width:90vw;text-align:center}
 #sheet .sheet-bg{position:fixed;inset:0;background:rgba(15,18,32,.45);z-index:30}
-#sheet .sheet{position:fixed;left:0;right:0;bottom:0;z-index:31;max-width:860px;margin:0 auto;max-height:85vh;overflow:auto;overscroll-behavior:contain;
+#sheet .sheet-grip{width:44px;height:5px;border-radius:3px;background:var(--line);margin:-6px auto 10px}
+#sheet .sheet-x{min-width:44px;min-height:44px;font-size:20px}
+#sheet .sheet{transition:transform .2s;position:fixed;left:0;right:0;bottom:0;z-index:31;max-width:860px;margin:0 auto;max-height:85vh;overflow:auto;overscroll-behavior:contain;
   background:var(--panel);border-radius:16px 16px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px rgba(0,0,0,.18)}
 html.sheet-open{overflow:hidden}
 .gearb{display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:40px}
@@ -377,6 +379,7 @@ function speakFail(err){
 }
 function speak(text, lang, manual){
   if(!canSpeak||!text||lang==="off") return;
+  if(!manual&&sheetOpen()) return;   // занятие на паузе под панелью
   try{
     const id=speak.id=(speak.id||0)+1;
     let busy=false; try{ busy=speechSynthesis.speaking||speechSynthesis.pending; if(busy) speechSynthesis.cancel(); }catch{}
@@ -392,6 +395,7 @@ function speak(text, lang, manual){
 }
 function speakNow(text, lang, id, manual){
   try{
+    if(!manual&&sheetOpen()){ setPlaying(null); return; }   // отложенная автоозвучка дождалась открытия панели
     speak.unlocked=true;
     if(!voices.length) loadVoices();
     const v=pickVoice(lang);
@@ -751,13 +755,17 @@ function parseCards(text, sep, cols){
 }
 
 /* ---------- Шапка ---------- */
+const inSession=()=>/^#\/(study\/|numbers\/[a-z]|daily)/.test(location.hash);
+const openStats=()=>openSheet(root=>viewStats(root),null,{title:"Статистика",note:"",x:true,wide:true});
 function renderHeader(){
   const h=$("#hdr");
   const off=navigator.onLine?"":`<span class="badge warn" title="Изменения сохранятся, когда появится интернет">офлайн</span>`;
-  const st=(user||store.demo)?`<a class="btn ghost small" href="#/stats">Статистика</a>`:"";
+  const st=(user||store.demo)?`<a class="btn ghost small" href="#/stats" id="hstats">Статистика</a>`:"";
   if(store.demo) h.innerHTML=`${off}${st}<span class="badge">демо</span>`;
   else if(user) h.innerHTML=`${off}${st}<span class="who">${esc(user.email)}</span><button class="btn ghost small" id="out">Выйти</button>`;
   else h.innerHTML=`${off}<a class="btn small" href="#/login">Войти</a>`;
+  // во время занятия статистика открывается поверх него, занятие не прерывается
+  const hst=$("#hstats"); if(hst) hst.onclick=e=>{ if(!inSession()) return; e.preventDefault(); e.stopPropagation(); openStats(); };
   const o=$("#out"); if(o) o.onclick=async()=>{
     if(cleanup){ try{ cleanup(); }catch{} cleanup=null; }   // дописываем прогресс и статистику, пока пользователь ещё вошёл
     flushStats(); await store.signOut(); setCache.clear(); location.hash="#/"; };
@@ -1285,22 +1293,36 @@ const SB={
 const GEAR_SVG=`<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5L19.4 13zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" transform="translate(-1 0)"/></svg>`;
 const gearBtn=()=>`<button class="iconb gearb" id="gear" title="Настройки" aria-label="Настройки">${GEAR_SVG}</button>`;
 // render(root, redraw) рисует настройки и навешивает обработчики; изменения действуют со следующего вопроса
-function openSheet(render, onClose){
+/* Выезжающая снизу панель поверх страницы (настройки во время занятия, статистика).
+   Маршрут не меняется: занятие под панелью остаётся как было. Пока панель открыта, занятие на паузе:
+   горячие клавиши и автоозвучка не срабатывают, таймеры получают событие kartochki:pause / kartochki:resume. */
+function openSheet(render, onClose, o={}){
   closeSheet();
+  const title=o.title||"Настройки", note=o.note===undefined?"Изменения действуют со следующего вопроса, счёт сохраняется.":o.note;
   const w=document.createElement("div"); w.id="sheet";
-  w.innerHTML=`<div class="sheet-bg"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Настройки">
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b style="font-size:18px">Настройки</b><button class="btn small primary" id="shok">Готово</button></div>
-    <p class="muted small" style="margin:6px 0 0">Изменения действуют со следующего вопроса, счёт сохраняется.</p><div id="shbody"></div></div>`;
+  w.innerHTML=`<div class="sheet-bg"></div><div class="sheet ${o.wide?"wide":""}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b style="font-size:18px">${esc(title)}</b>${o.x?`<button class="btn small ghost sheet-x" id="shok" aria-label="Закрыть" title="Закрыть">✕</button>`:`<button class="btn small primary" id="shok">Готово</button>`}</div>
+    ${note?`<p class="muted small" style="margin:6px 0 0">${note}</p>`:""}<div id="shbody"></div></div>`;
   document.body.appendChild(w); document.documentElement.classList.add("sheet-open");
+  document.dispatchEvent(new Event("kartochki:pause"));
   const body=w.querySelector("#shbody"), redraw=()=>render(body,redraw);
   redraw();
   const close=()=>{ closeSheet(); onClose&&onClose(); };
   w.querySelector("#shok").onclick=close; w.querySelector(".sheet-bg").onclick=close;
+  // свайп вниз закрывает (когда содержимое панели прокручено к началу)
+  const sh=w.querySelector(".sheet"); let y0=null, dy=0;
+  sh.addEventListener("touchstart",e=>{ y0=sh.scrollTop<=0?e.touches[0].clientY:null; dy=0; sh.style.transition="none"; },{passive:true});
+  sh.addEventListener("touchmove",e=>{ if(y0==null) return; dy=e.touches[0].clientY-y0;
+    if(dy>0){ if(e.cancelable) e.preventDefault(); sh.style.transform=`translateY(${dy}px)`; } else { y0=null; sh.style.transform=""; } },{passive:false});
+  sh.addEventListener("touchend",()=>{ if(y0==null) return; y0=null; sh.style.transition="";
+    if(dy>90) close(); else sh.style.transform=""; });
   closeSheet.cur=close;
 }
-function closeSheet(){ const w=$("#sheet"); if(w) w.remove(); document.documentElement.classList.remove("sheet-open"); closeSheet.cur=null; }
+function closeSheet(){ const w=$("#sheet"); if(!w) return; w.remove(); document.documentElement.classList.remove("sheet-open"); closeSheet.cur=null;
+  document.dispatchEvent(new Event("kartochki:resume")); }
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&closeSheet.cur){ e.preventDefault(); e.stopImmediatePropagation(); closeSheet.cur(); } },true);
-const sheetOpen=()=>!!$("#sheet");
+function sheetOpen(){ return !!document.getElementById("sheet"); }
 const soundSeg=()=>`<label>Звуки ответа</label>${seg(settings,"sound",[[true,"Вкл"],[false,"Выкл"]])}`;
 const nSeg=(opt,N,vals=["10","20"])=>seg(opt,"n",[...vals.filter(v=>+v<N).map(v=>[v,v]),["all","Все ("+N+")"]]);
 const backLabel=deck=>deck.backLabel||(deck.back==="#/"?"На главную":"К набору");
@@ -1775,13 +1797,15 @@ function matchGame(deck,o){
   const seenT=new Set(), seenD=new Set(), uniq=deck.cards.filter(c=>{ if(seenT.has(c.t)||seenD.has(c.d)) return false; seenT.add(c.t); seenD.add(c.d); return true; });
   const fmt=ms=>(ms/1000).toFixed(1).replace(".",",")+" с";
   clearInterval(matchTimer);
-  let sel=null, miss=0, t0=0;
+  let sel=null, miss=0, t0=0, pausedAt=0;
+  const onPause=()=>{ if(t0&&!pausedAt) pausedAt=Date.now(); }, onResume=()=>{ if(pausedAt){ t0+=Date.now()-pausedAt; pausedAt=0; } };
+  document.addEventListener("kartochki:pause",onPause); document.addEventListener("kartochki:resume",onResume);
   const pick=shuffle(uniq).slice(0,Math.min(6,uniq.length)); let left=pick.length;
   const tiles=shuffle([...pick.map(c=>({c,type:"t"})),...pick.map(c=>({c,type:"d"}))]);
   app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="muted small"><b id="tm">0,0 с</b>${o.best?` · рекорд ${fmt(o.best)}`:""}</span></div>
     <p class="muted small" style="margin:0">Нажмите на иероглиф, затем на его перевод. Каждая ошибка добавляет 1 секунду.</p>
     <div class="match">${tiles.map((x,k)=>`<button class="mt ${x.type==="t"&&[...x.c.t].length<=4?"term":""}" data-k="${k}">${x.type==="t"?hz(x.c.t):esc(x.c.d)}</button>`).join("")}</div>`;
-  const tick=()=>{ const el=$("#tm"); if(el) el.textContent=fmt(Date.now()-t0+miss*1000); };
+  const tick=()=>{ const el=$("#tm"); if(el) el.textContent=fmt((pausedAt||Date.now())-t0+miss*1000); };
   $$(".mt").forEach(b=>b.onclick=()=>{
     const k=+b.dataset.k, x=tiles[k];
     if(!t0){ t0=Date.now(); matchTimer=setInterval(tick,100); }
@@ -1795,7 +1819,7 @@ function matchGame(deck,o){
     else { miss++; recordAnswer(false); if(!o.exam) sfx(false); deck.miss(x.type==="t"?x.c:y.c); b.classList.add("bad"); bs.classList.add("bad"); bs.classList.remove("sel"); sel=null;
       setTimeout(()=>{ b.classList.remove("bad"); bs.classList.remove("bad"); },400); }
   });
-  const prev=cleanup; cleanup=()=>{ clearInterval(matchTimer); prev&&prev(); };
+  const prev=cleanup; cleanup=()=>{ clearInterval(matchTimer); document.removeEventListener("kartochki:pause",onPause); document.removeEventListener("kartochki:resume",onResume); prev&&prev(); };
 }
 function viewMatch(deck){
   const seenT=new Set(), seenD=new Set(), uniq=deck.cards.filter(c=>{ if(seenT.has(c.t)||seenD.has(c.d)) return false; seenT.add(c.t); seenD.add(c.d); return true; });
@@ -1927,9 +1951,12 @@ function viewNumbers(mode){
 }
 
 /* ---------- Статистика ---------- */
-async function viewStats(){
+// root - контейнер панели поверх занятия; без него - отдельная страница #/stats
+async function viewStats(root){
   if(!user) return needAuth();
-  loading(); flushStats(); const lv=alive();
+  const box=root||app;
+  if(root) root.innerHTML=`<div class="spin">Загрузка…</div>`; else loading();
+  flushStats(); const lv=root?()=>root.isConnected:alive();
   const [mine,st]=await Promise.all([mySetsC(),store.studying()]);
   const ids=new Set(mine.map(s=>s.id));
   const others=(await Promise.all(st.filter(x=>!ids.has(x.id)).map(x=>getSetC(x.id)))).filter(Boolean);
@@ -1943,8 +1970,8 @@ async function viewStats(){
   const days=[...Array(14)].map((_,k)=>t-13+k), vals=days.map(d=>stats.days[dayStr(d)]?.n||0), mx=Math.max(1,...vals);
   const week=days.slice(7).reduce((a,d)=>a+(stats.days[dayStr(d)]?.n||0),0), tdv=stats.days[dayStr(t)]||{n:0,ok:0};
   const wk=["вс","пн","вт","ср","чт","пт","сб"];
-  app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Статистика</h1>
-    <div class="tiles">
+  box.innerHTML=`${root?"":`<p class="small"><a href="#/">← Все наборы</a></p><h1>Статистика</h1>`}
+    <div class="tiles" style="${root?"margin-top:12px":""}">
       <div class="panel tile"><b>${plural(streak(),"день","дня","дней")}</b><span class="muted small">серия занятий подряд</span></div>
       <div class="panel tile"><b>${tdv.n}</b><span class="muted small">ответов сегодня${tdv.n?`, верно ${Math.round(tdv.ok/tdv.n*100)}%`:""}</span></div>
       <div class="panel tile"><b>${week}</b><span class="muted small">ответов за 7 дней</span></div>

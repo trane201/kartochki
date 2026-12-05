@@ -556,6 +556,30 @@ async def run(browser, name, viewport, mobile):
     await pg.check("#hwc"); await pg.wait_for_timeout(200)
     check(await pg.evaluate("document.querySelectorAll('#ctab .hw').length") == 9, f"[{name}] рукописный: флажок на странице набора включает обратно")
 
+    # ---------- статистика поверх занятия ----------
+    await pg.evaluate("localStorage.setItem('kartochki_write_opts2', JSON.stringify({n:'all',dir:'wtd',tonesReq:true}))")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/write"); await pg.wait_for_timeout(300)
+    await pg.click("#go"); await pg.wait_for_timeout(200)
+    await pg.fill("#ans", "x"); await pg.click("#chk"); await pg.wait_for_timeout(100); await pg.click("#nx"); await pg.wait_for_timeout(150)
+    await pg.fill("#ans", "недописанный ответ")
+    before = await pg.evaluate("({h:location.hash, top:document.querySelector('.study-top').innerText, q:document.querySelector('#qp').innerText})")
+    await pg.click("#hstats"); await pg.wait_for_timeout(500)
+    st_open = await pg.evaluate("({sheet:!!document.querySelector('#sheet'), stats:!!document.querySelector('#sheet .tiles'), h:location.hash})")
+    check(st_open["sheet"] and st_open["stats"] and st_open["h"] == before["h"], f"[{name}] статистика открывается поверх занятия, адрес не меняется ({st_open})")
+    check(not await pg.evaluate(overflow), f"[{name}] панель статистики помещается по ширине")
+    await pg.keyboard.press("Enter"); await pg.wait_for_timeout(100)   # горячая клавиша под панелью не срабатывает
+    await pg.keyboard.press("Escape"); await pg.wait_for_timeout(200)
+    after = await pg.evaluate("({h:location.hash, top:document.querySelector('.study-top').innerText, q:document.querySelector('#qp').innerText, v:document.querySelector('#ans').value, sheet:!!document.querySelector('#sheet'), cls:document.querySelector('#qp').className})")
+    check(not after["sheet"] and after["h"] == before["h"] and after["top"] == before["top"] and after["q"] == before["q"] and after["v"] == "недописанный ответ" and "right" not in after["cls"] and "wrong" not in after["cls"],
+          f"[{name}] после закрытия (Esc) занятие продолжается: тот же вопрос, счёт и введённый текст")
+    await pg.click("#hstats"); await pg.wait_for_timeout(400)
+    await pg.click("#sheet .sheet-bg", position={"x": 10, "y": 10}); await pg.wait_for_timeout(200)
+    check(not await pg.query_selector("#sheet") and await pg.input_value("#ans") == "недописанный ответ", f"[{name}] статистика закрывается нажатием на фон")
+    await pg.click("#hstats"); await pg.wait_for_timeout(400); await pg.click("#shok"); await pg.wait_for_timeout(200)
+    check(not await pg.query_selector("#sheet"), f"[{name}] статистика закрывается крестиком")
+    await pg.goto(URL + "#/"); await pg.wait_for_timeout(300); await pg.click("#hstats"); await pg.wait_for_timeout(400)
+    check((await pg.evaluate("location.hash")) == "#/stats" and not await pg.query_selector("#sheet"), f"[{name}] вне занятия статистика - отдельная страница")
+
     check(not errs, f"[{name}] нет ошибок JavaScript: {errs[:3]}")
     await ctx.close()
 
