@@ -118,6 +118,7 @@ td .pron{font-size:13px;margin-top:2px}
 .opts{display:grid;gap:10px;margin-top:14px}
 .opts.two{grid-template-columns:1fr 1fr}
 /* раздел «Числа» */
+.dailytile{justify-content:space-between;margin:0 0 14px;color:var(--text);gap:12px;flex-wrap:nowrap}
 .numtile{justify-content:space-between;margin:0 0 14px;color:var(--text);gap:12px;flex-wrap:nowrap}
 .numtile .numglyph{font-size:24px;font-weight:700;color:var(--accent);white-space:nowrap}
 .numbig{font-size:64px;font-weight:800;line-height:1.1}
@@ -438,6 +439,7 @@ const localProg = {
   remove(id){ const a=this.all(); delete a[id]; LS.set(this.K,a); }
 };
 const localStats = { get(){ return LS.get("kartochki_stats_v1",{days:{}}); },
+  addDaily(d,run){ const a=this.get(); a.daily=a.daily||{}; const x=a.daily[d]||{runs:[]}; x.runs=[...(x.runs||[]),run]; a.daily[d]=x; LS.set("kartochki_stats_v1",a); },
   add(pend){ const a=this.get(); for(const [d,v] of Object.entries(pend)){ const c=a.days[d]||{n:0,ok:0}; a.days[d]={n:c.n+v.n,ok:c.ok+v.ok}; } LS.set("kartochki_stats_v1",a); } };
 /* Изменения прогресса передаются «разницей», а не целыми списками: так iPhone и компьютер не затирают отметки друг друга.
    patch: {knownAdd, knownDel, starAdd, starDel: [id карточек], srs:{id:{...}}, miss:{id:n}, title?, opened?} */
@@ -448,6 +450,7 @@ function applyPatch(p, patch){
   if(patch.starAdd||patch.starDel) p.starred=upd(p.starred,patch.starAdd,patch.starDel);
   if(patch.srs) p.srs={...(p.srs||{}),...patch.srs};
   if(patch.miss) p.miss={...(p.miss||{}),...patch.miss};
+  if(patch.missAt) p.missAt={...(p.missAt||{}),...patch.missAt};
   if(patch.title!=null) p.title=patch.title;
   if(patch.opened!=null) p.opened=patch.opened;
   return p;
@@ -472,7 +475,8 @@ function demoStore(){
     async sharedSets(){ return []; },
     async removeStudying(id){ localProg.remove(id); },
     async getStats(){ return localStats.get(); },
-    saveStats(pend){ localStats.add(pend); }
+    saveStats(pend){ localStats.add(pend); },
+    saveDaily(d,run){ localStats.addDaily(d,run); }
   };
 }
 
@@ -528,6 +532,7 @@ async function firebaseStore(cfg){
       if(patch.starDel?.length) b.starred=F.arrayRemove(...patch.starDel);
       if(has(patch.srs)) a.srs=patch.srs;
       if(has(patch.miss)) a.miss=patch.miss;
+      if(has(patch.missAt)) a.missAt=patch.missAt;
       if(patch.title!=null) a.title=patch.title;
       if(patch.opened!=null) a.opened=patch.opened;
       const w=F.writeBatch(db); w.set(progDoc(id),a,{merge:true}); if(has(b)) w.set(progDoc(id),b,{merge:true}); bg(w.commit());
@@ -544,6 +549,8 @@ async function firebaseStore(cfg){
     },
     async removeStudying(id){ if(!me) return localProg.remove(id); bg(F.deleteDoc(progDoc(id))); },
     async getStats(){ if(!me) return localStats.get(); try{ const s=await get(F.doc(db,"users",me.uid,"meta","stats")); return s.exists()?{days:{},...s.data()}:{days:{}}; }catch{ return {days:{}}; } },
+    saveDaily(d,run){ if(!me) return localStats.addDaily(d,run);   // попытки дня копятся списком
+      bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),{daily:{[d]:{runs:F.arrayUnion(run)}}},{merge:true})); },
     saveStats(pend){ if(!me) return localStats.add(pend);
       const days={}; for(const [d,v] of Object.entries(pend)) days[d]={n:F.increment(v.n),ok:F.increment(v.ok)};   // прибавляем, а не перезаписываем
       bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),{days},{merge:true})); }
@@ -557,7 +564,7 @@ async function sharedSetsC(){ try{ const l=await store.sharedSets(); l.forEach(s
 async function mySetsC(){ if(!user) return []; const l=await store.mySets(); l.forEach(s=>setCache.set(s.id,s)); return l; }
 
 /* ---------- Статистика занятий ---------- */
-let stats={days:{}}, statsPend={}, statsDirty=null;   // statsPend - ответы, ещё не отправленные на сервер
+let stats={days:{},daily:{}}, statsPend={}, statsDirty=null;   // statsPend - ответы, ещё не отправленные на сервер
 function bumpDay(days,d,n,ok){ const c=days[d]||{n:0,ok:0}; days[d]={n:c.n+n,ok:c.ok+ok}; }
 function recordAnswer(ok, fix){                    // fix - «засчитать»: ответ уже учтён как неверный, добавляем только «верно»
   const d=dayStr(today()), n=fix?0:1, k=ok?1:0;
@@ -677,18 +684,20 @@ async function loadDeck(idsStr, starOnly){
   if(!sets.length){ if(lv()) notFound(); return null; }
   const progs={}, own={}, timers={}, dirty={};
   await Promise.all(sets.map(async s=>{ const p=await store.getProgress(s.id);
-    progs[s.id]={known:new Set(p.known||[]),srs:p.srs||{},miss:p.miss||{},starred:new Set(p.starred||[])}; own[s.id]=!!user&&s.ownerId===user.uid; }));
+    progs[s.id]={known:new Set(p.known||[]),srs:p.srs||{},miss:p.miss||{},missAt:p.missAt||{},starred:new Set(p.starred||[])}; own[s.id]=!!user&&s.ownerId===user.uid; }));
   let cards=[]; sets.forEach(s=>s.cards.forEach(c=>cards.push({...c,sid:s.id,lang:s.lang||"auto"})));
   if(starOnly){ cards=cards.filter(c=>progs[c.sid].starred.has(c.id));
     if(!cards.length){ if(lv()) app.innerHTML=`<p class="small"><a href="#/">← Назад</a></p><div class="panel">Отмеченных карточек нет. Отмечайте трудные карточки звёздочкой ☆ во время занятий или в списке карточек.</div>`; return null; } }
   // dirty[sid] - что изменилось с последней записи; на сервер уходят только эти изменения
   const mark=(sid,kind,id)=>{ const d=dirty[sid]||={known:new Set(),starred:new Set(),srs:new Set(),miss:new Set()}; d[kind].add(id); };
+  // старые данные без missAt: такие ошибки просто не считаются «недавними»
   const flush=sid=>{ clearTimeout(timers[sid]); delete timers[sid]; const d=dirty[sid]; if(!d) return; delete dirty[sid];
     const p=progs[sid], s=sets.find(x=>x.id===sid), patch={};
     if(d.known.size){ patch.knownAdd=[...d.known].filter(x=>p.known.has(x)); patch.knownDel=[...d.known].filter(x=>!p.known.has(x)); }
     if(d.starred.size){ patch.starAdd=[...d.starred].filter(x=>p.starred.has(x)); patch.starDel=[...d.starred].filter(x=>!p.starred.has(x)); }
     if(d.srs.size) patch.srs=Object.fromEntries([...d.srs].map(x=>[x,p.srs[x]]));
-    if(d.miss.size) patch.miss=Object.fromEntries([...d.miss].map(x=>[x,p.miss[x]||0]));
+    if(d.miss.size){ patch.miss=Object.fromEntries([...d.miss].map(x=>[x,p.miss[x]||0]));
+      const at=[...d.miss].filter(x=>p.missAt[x]!=null); if(at.length) patch.missAt=Object.fromEntries(at.map(x=>[x,p.missAt[x]])); }
     if(!own[sid]){ patch.title=s.title; patch.opened=Date.now(); }
     store.saveProgress(sid,patch); };
   const deck={
@@ -701,7 +710,9 @@ async function loadDeck(idsStr, starOnly){
     setSrs(c,st){ progs[c.sid].srs[c.id]=st; mark(c.sid,"srs",c.id); this.save(c.sid); },
     isStar:c=>progs[c.sid].starred.has(c.id),
     toggleStar(c){ const st=progs[c.sid].starred, on=!st.has(c.id); on?st.add(c.id):st.delete(c.id); mark(c.sid,"starred",c.id); this.save(c.sid); return on; },
-    miss(c){ const m=progs[c.sid].miss; m[c.id]=(m[c.id]||0)+1; mark(c.sid,"miss",c.id); this.save(c.sid); },
+    miss(c){ const m=progs[c.sid].miss; m[c.id]=(m[c.id]||0)+1; progs[c.sid].missAt[c.id]=today(); mark(c.sid,"miss",c.id); this.save(c.sid); },
+    missN:c=>progs[c.sid].miss[c.id]||0,
+    missAt:c=>progs[c.sid].missAt[c.id],
     unmiss(c){ const m=progs[c.sid].miss; if(m[c.id]){ m[c.id]--; mark(c.sid,"miss",c.id); this.save(c.sid); } },
     save(sid){ clearTimeout(timers[sid]); timers[sid]=setTimeout(()=>flush(sid),700); },
     flushAll(){ Object.keys(timers).forEach(flush); }
@@ -816,6 +827,7 @@ async function route(){
     if(p[0]==="edit") return needAuth()&&await viewEditor(p[1]);
     if(p[0]==="stats"){ await viewStats(); return restoreScroll(); }
     if(p[0]==="numbers"){ viewNumbers(p[1]); return restoreScroll(); }
+    if(p[0]==="daily"){ if(!user) return needAuth(); return await viewDaily(); }
     if(p[0]==="set"&&p[1]){ if(p[2]) return location.replace(`#/study/${p[1]}/${p[2]}`); await viewSet(p[1]); return restoreScroll(); }
     if(p[0]==="study"&&p[1]) return await viewStudy(decodeURIComponent(p[1]), p[2]||"cards", p[3]==="star");
     await viewHome(true); return restoreScroll();
@@ -890,7 +902,7 @@ async function viewHome(fromRoute){
       <div class="row">${mine.length+other.length+shared.length>1?`<button class="btn" id="selmode">${sel?"Отменить выбор":"Выбрать несколько"}</button>`:""}<a class="btn primary" href="#/new">+ Новый набор</a></div></div>
     ${due?`<a class="panel row" href="#/study/all/review" style="justify-content:space-between;margin-bottom:14px;color:var(--text)"><span><b>Повторение на сегодня</b><br><span class="muted small">${plural(due,"карточка ждёт","карточки ждут","карточек ждут")} повторения во всех наборах</span></span><span class="btn primary">Начать</span></a>`
       :anySrs?`<div class="note">На сегодня всё повторено. Новые карточки можно добавить в повторение на странице набора.</div>`:""}
-    ${numbersTile()}
+    ${dailyTile()}${numbersTile()}
     ${stars?`<div class="panel row" style="justify-content:space-between;margin-bottom:14px"><span>★ Отмеченные карточки: <b>${stars}</b></span><span class="row" style="gap:6px">${STAR_MODES.map(([m,l])=>`<a class="btn small" href="#/study/all/${m}/star">${l}</a>`).join("")}</span></div>`:""}
     ${mine.length+other.length+shared.length?`<input type="search" id="q" placeholder="Поиск по всем карточкам: иероглиф, пиньинь или перевод" style="margin-bottom:6px"><div id="sr"></div>`:""}
     <div id="sets">${shared.length?`<h2>Общие наборы</h2>${groupHtml(shared,"s")}<h2 style="margin-top:30px">Мои наборы</h2>`:""}
@@ -1436,8 +1448,9 @@ function runQuiz(deck,cfg){
     q=cfg.next(i,log); if(!q) return finish();
     answered=false; selK=null;
     const listen=q.say==="listen", hoverless=matchMedia("(hover:none)").matches;
-    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${cfg.exam||deck.noStar?"":starHtml(deck.isStar(q.card))}<span class="muted small">${cfg.total?`${i+1} / ${cfg.total}`:`№ ${i+1} · верно ${right}`}</span>${cfg.settings?gearBtn():""}${cfg.endless?`<button class="btn small" id="stop">Стоп</button>`:""}</span></div>
-      ${cfg.total?`<div class="progress"><i class="b" style="width:${i/cfg.total*100}%"></i></div>`:""}
+    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${cfg.exam||deck.noStar?"":starHtml(deck.isStar(q.card))}<span class="muted small" id="qcnt">${cfg.counter?cfg.counter(i,q):cfg.total?`${i+1} / ${cfg.total}`:`№ ${i+1} · верно ${right}`}</span>${cfg.settings?gearBtn():""}${cfg.endless?`<button class="btn small" id="stop">Стоп</button>`:""}</span></div>
+      ${cfg.progress?`<div class="progress"><i class="b" style="width:${cfg.progress(i)*100}%"></i></div>`:cfg.total?`<div class="progress"><i class="b" style="width:${i/cfg.total*100}%"></i></div>`:""}
+      ${q.badge||""}
       ${(typeof cfg.showType==="function"?cfg.showType():cfg.showType)?`<div class="muted small" style="margin:4px 0 6px">${QT[q.type].name}</div>`:""}
       <div class="panel question" id="qp">${q.say==="ask"?spkBtn({...q.card,lang:q.card.lang==="off"?"auto":q.card.lang}):""}<div class="muted small" style="margin-bottom:8px">${q.head}</div>
         ${listen?`<button class="bigplay spk" data-say="${esc(q.card.t)}" data-lang="${esc(sayLang(q.card))}" aria-label="Прослушать">${PLAY_SVG}</button><div class="muted small">нажмите, чтобы прослушать ещё раз${hoverless?"":" (пробел)"}</div>`:q.askHtml}</div>
@@ -1483,6 +1496,7 @@ function runQuiz(deck,cfg){
     if(q.kind==="choice"||q.kind==="build") ok=given===q.ans; else ({ok,note}=checkWrite(q,given,(typeof cfg.tonesReq==="function"?cfg.tonesReq():cfg.tonesReq)!==false));
     recordAnswer(ok);
     const entry={q,ok,given}; log.push(entry);
+    if(cfg.onAnswer) cfg.onAnswer(q,ok,entry);
     const givenHtml=given?(q.type==="tone"||q.dir==="tp"?toneHtml(given):q.kind==="choice"?q.optHtml(given):q.kind==="build"?`${esc(given)} <span class="small">${toneHtml(joinPy([...given].map(ch=>NUM_PY[ch]||"")))}</span>`:esc(given)):"-";
     if(ok) right++; else { deck.miss(q.card); wrong.push({card:q.card,type:q.type,ask:qSummary(q),ans:q.ansHtml,given:givenHtml}); }
     if(cfg.exam){ i++; return show(); }
@@ -1834,6 +1848,132 @@ function viewMatch(deck){
   run();
 }
 
+/* ---------- Ежедневный тест ---------- */
+// Все константы - здесь. Число вопросов считает dailyCount().
+const DAILY_BASE=30, DAILY_MAX=50;            // база и потолок числа вопросов
+const DAILY_RECENT_DAYS=7;                     // «ошибки за последние 7 дней»
+const DAILY_SHARE={err:.5,fresh:.25,learned:.25};   // доли: с ошибками / новые / изученные
+const DAILY_DUP_GAP=5;                         // между двумя вопросами по одной карточке - минимум 5 других
+const DAILY_RETURN_MIN=3, DAILY_RETURN_MAX=5, DAILY_RETURNS_MAX=3;   // ошибка возвращается через 3-5 вопросов, не больше 3 раз
+const DAILY_TYPES=["td","dt","tp","pt","tone","lt"];   // без ввода с клавиатуры
+// число вопросов: база + 1 за каждую карточку с ошибкой за 7 дней (+ в бета-режиме - за просроченные сверх базы), не больше потолка
+function dailyCount({recentMiss=0,overdue=0}={}){ return Math.max(DAILY_BASE,Math.min(DAILY_MAX,DAILY_BASE+recentMiss+Math.max(0,overdue-DAILY_BASE))); }
+const dailyRuns=d=>(stats.daily&&stats.daily[d]&&stats.daily[d].runs)||[];
+const dailyDoneToday=()=>dailyRuns(dayStr(today())).length>0;
+function dailyStreak(){ let n=0, d=today(); if(!dailyRuns(dayStr(d)).length) d--; while(dailyRuns(dayStr(d)).length){ n++; d--; } return n; }   // день засчитывается один раз
+const dailyTile=()=>user?`<a class="panel row dailytile" href="#/daily"><span style="flex:1"><b>Ежедневный тест</b>${settings.beta?` <span class="badge">бета</span>`:""}<br>
+  <span class="muted small">${dailyDoneToday()?`<span style="color:var(--ok)">✓ пройден сегодня</span>`:"сегодня ещё не пройден"} · серия: ${plural(dailyStreak(),"день","дня","дней")}</span></span><span class="btn primary">Начать</span></a>`:"";
+// колода: все свои наборы и все общие наборы администратора; одинаковый иероглиф из разных наборов - одна карточка
+async function loadDailyDeck(){
+  const [mine,sh]=await Promise.all([mySetsC(),store.demo?[]:sharedSetsC()]);
+  const ids=[...new Set([...mine,...sh].map(s=>s.id))]; if(!ids.length) return null;
+  const deck=await loadDeck(ids.join(",")); if(!deck) return null;
+  const seen=new Set(); deck.cards=deck.cards.filter(c=>{ const k=String(c.t).trim(); if(seen.has(k)) return false; seen.add(k); return true; });
+  Object.assign(deck,{title:"Ежедневный тест",back:"#/",backLabel:"На главную",noStar:true});
+  return deck;
+}
+const dRecent=(deck,c)=>{ const at=deck.missAt(c); return at!=null&&today()-at<DAILY_RECENT_DAYS; };
+const dIsNew=(deck,c)=>!deck.isKnown(c)&&!deck.srs(c)&&!deck.missN(c);
+// последний день, когда карточку повторяли (для «удержания»): по SM-2
+const dLastSeen=(deck,c)=>{ const r=deck.srs(c); return r&&r.reps?r.due-r.int:null; };
+// состав обычного теста: ~50% с ошибками (больше ошибок - раньше), ~25% новые, ~25% изученные; нехватку добираем из остальных
+function dailyPlanNormal(deck){
+  const cards=deck.cards, recent=cards.filter(c=>dRecent(deck,c));
+  const N=dailyCount({recentMiss:recent.length});
+  const err=cards.filter(c=>deck.missN(c)>0).sort((a,b)=>deck.missN(b)-deck.missN(a));
+  const fresh=shuffle(cards.filter(c=>dIsNew(deck,c))), learned=shuffle(cards.filter(c=>!dIsNew(deck,c)&&!deck.missN(c)));
+  const items=[], used=new Set();
+  const take=(list,slots)=>{ for(const c of list){ if(slots<=0) break; if(used.has(c)) continue;
+    const twice=dRecent(deck,c), cost=twice?2:1; used.add(c); items.push({c}); if(twice) items.push({c,dup:true}); slots-=cost; } return slots; };
+  let rest=N; const q={err:Math.round(N*DAILY_SHARE.err),fresh:Math.round(N*DAILY_SHARE.fresh)}; q.learned=N-q.err-q.fresh;
+  rest-=q.err-take(err,q.err); rest-=q.fresh-take(fresh,q.fresh); rest-=q.learned-take(learned,q.learned);
+  if(rest>0) rest=take([...err,...learned,...fresh],rest);
+  const uniq=items.filter(x=>!x.dup).map(x=>x.c);
+  for(let k=0;rest>0&&uniq.length;k++,rest--) items.push({c:uniq[k%uniq.length],dup:true});   // карточек мало - та же карточка другим типом вопроса
+  const why=[`${DAILY_BASE} базовых`]; if(recent.length) why.push(`+${Math.min(recent.length,DAILY_MAX-DAILY_BASE)} за карточки с ошибками за неделю`);
+  return {N,items:items.slice(0,N),why:why.join(" "),parts:[["с ошибками",items.filter(x=>!x.dup&&deck.missN(x.c)>0).length],["новые",items.filter(x=>!x.dup&&dIsNew(deck,x.c)).length]]};
+}
+// порядок: одна карточка не дважды подряд и, где можно, не ближе 5 вопросов; наборы чередуются
+function dailyOrder(items){
+  const rest=shuffle(items), out=[];
+  while(rest.length){
+    const near=out.slice(-DAILY_DUP_GAP).map(x=>x.c), prev=out[out.length-1];
+    let k=rest.findIndex(x=>!near.includes(x.c)&&(!prev||x.c.sid!==prev.c.sid));
+    if(k<0) k=rest.findIndex(x=>!near.includes(x.c));
+    if(k<0) k=rest.findIndex(x=>!prev||x.c!==prev.c);
+    out.push(rest.splice(Math.max(0,k),1)[0]);
+  }
+  return out;
+}
+function viewDaily(){
+  app.innerHTML=`<div class="spin">Загрузка…</div>`;
+  const lv=alive();
+  return loadDailyDeck().then(async deck=>{
+    if(!lv()) return;
+    if(!deck||deck.cards.length<2){ app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Ежедневный тест</h1><div class="panel">Для ежедневного теста нужны наборы карточек - создайте свой или дождитесь общих наборов.</div>`; return; }
+    const plan=dailyPlanNormal(deck);
+    app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Ежедневный тест${settings.beta?` <span class="badge">бета</span>`:""}</h1>
+      <div class="panel"><p style="margin-top:0;font-size:20px"><b>Сегодня ${plural(plan.N,"вопрос","вопроса","вопросов")}</b></p>
+      <p class="muted small">${esc(plan.why)}. Карточки - из ваших и общих наборов: около половины - с частыми ошибками, четверть - новые, четверть - уже изученные. Ошибка вернётся через несколько вопросов другим типом вопроса.</p>
+      <p class="small">${plan.parts.map(([l,n])=>`${l}: <b>${n}</b>`).join(" · ")} · всего карточек: ${deck.cards.length}</p>
+      <p class="muted small">${dailyDoneToday()?"Сегодня тест уже пройден - можно пройти ещё раз, в серию день засчитывается один раз.":`Серия: ${plural(dailyStreak(),"день","дня","дней")} подряд.`}</p>
+      <button class="btn primary" id="go">Начать</button></div>`;
+    $("#go").onclick=()=>runDaily(deck,plan);
+    const prev=cleanup, onHide=()=>{ deck.flushAll(); flushStats(); };
+    document.addEventListener("visibilitychange",onHide);
+    cleanup=()=>{ prev&&prev(); onHide(); document.removeEventListener("visibilitychange",onHide); };
+  });
+}
+function runDaily(deck,plan){
+  const base=dailyOrder(plan.items), N=base.length, avail=c=>DAILY_TYPES.filter(t=>QT[t].need(c)&&enoughOpts(deck,t));
+  const usedT=new Map(), updated=new Set();
+  let bi=0, rets=0, seen=0, prevT=null, lastC=null, right=0, retN=0, retOk=0; const pending=[];
+  const pickType=(c,not)=>{ const a=avail(c), u=usedT.get(c)||new Set();
+    const ok=a.filter(t=>t!==prevT&&!u.has(t)&&t!==not), ok2=a.filter(t=>t!==prevT&&t!==not);
+    const pool=ok.length?ok:ok2.length?ok2:a; return pool[Math.floor(Math.random()*pool.length)]; };
+  const ask=(c,meta)=>{ const t=pickType(c,meta.not); prevT=t; lastC=c; (usedT.get(c)||usedT.set(c,new Set()).get(c)).add(t);
+    const q=makeQ(t,c,deck); q.dm=meta; return q; };
+  runQuiz(deck,{
+    counter:()=>`${Math.min(bi,N)}/${N}${rets?` +${plural(rets,"повтор","повтора","повторов")}`:""}`,
+    progress:()=>Math.min(1,bi/N),
+    onAnswer:(q,ok)=>{ const c=q.card;
+      if(!q.dm.ret){ if(ok) right++;
+        const ls=dLastSeen(deck,c); if(ls!=null&&today()-ls>=3){ retN++; if(ok) retOk++; } }   // «удержание»: повтор через 3+ дня
+      if(!updated.has(c)){ updated.add(c); deck.setKnown(c,ok); deck.setSrs(c,nextSrs(deck.srs(c),ok?2:0)); } },   // прогресс набора - по первому ответу
+    next:(i,log)=>{
+      if(log.length>seen){ const e=log[log.length-1]; seen=log.length;
+        if(!e.ok&&(e.q.dm.retN||0)<DAILY_RETURNS_MAX) pending.push({c:e.q.card,at:i+DAILY_RETURN_MIN+Math.floor(Math.random()*(DAILY_RETURN_MAX-DAILY_RETURN_MIN+1)),retN:(e.q.dm.retN||0)+1,not:e.q.type}); }
+      // следующий вопрос, никогда не по только что спрошенной карточке:
+      // 1) подошедший возврат ошибки, 2) обычный вопрос, 3) любой возврат, 4) вставка по другой карточке, если осталась только эта
+      const retQ=x=>{ pending.splice(pending.indexOf(x),1); rets++; return ask(x.c,{ret:true,retN:x.retN,not:x.not}); };
+      const due=pending.find(x=>x.at<=i&&x.c!==lastC); if(due) return retQ(due);
+      const k=base.findIndex((x,j)=>j>=bi&&x.c!==lastC);
+      if(k>=0){ [base[bi],base[k]]=[base[k],base[bi]]; return ask(base[bi++].c,{}); }
+      const any=pending.find(x=>x.c!==lastC); if(any) return retQ(any);
+      if(bi>=N&&!pending.length) return null;
+      const others=deck.cards.filter(c=>c!==lastC);
+      if(!others.length){ if(bi<N) return ask(base[bi++].c,{}); return retQ(pending[0]); }
+      rets++; return ask(others[Math.floor(Math.random()*others.length)],{ret:true,retN:DAILY_RETURNS_MAX});
+    },
+    onFinish:res=>{
+      deck.flushAll();
+      const acc=N?Math.round(right/N*100):0, d=dayStr(today()), run={mode:settings.beta?"beta":"normal",n:N,acc,retN,retOk,t:Date.now()};
+      if(res.log.length>=N){ (stats.daily[d]||(stats.daily[d]={runs:[]})).runs.push(run); store.saveDaily(d,run); }   // засчитываем только законченный тест
+      dailyResult(deck,res,{N,acc,right});
+    }});
+}
+function dailyResult(deck,res,{N,acc,right}){
+  const wrongCards=[...new Map(res.wrong.map(w=>[w.card,w])).values()];
+  app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p>
+    <div class="panel center" style="padding:26px 20px"><div class="muted">Ежедневный тест${settings.beta?` <span class="badge">бета</span>`:""}</div>
+    <div class="score" style="color:${acc>=80?"var(--ok)":acc>=50?"var(--accent)":"var(--bad)"}">${acc}%</div>
+    <p>Правильно с первого раза ${right} из ${N}</p>
+    <p class="muted small">Серия: ${plural(dailyStreak(),"день","дня","дней")} подряд</p>
+    <div class="row" style="justify-content:center;margin-top:12px">${wrongCards.length?`<button class="btn primary" id="rw">Повторить ошибки (${wrongCards.length})</button>`:""}<a class="btn ghost" href="#/">На главную</a></div></div>
+    ${wrongCards.length?`<h2>Ошибки</h2><div class="panel" style="padding:4px 8px"><table>${wrongCards.map(w=>`<tr><td>${w.ask}</td><td><span style="color:var(--ok)">${w.ans}</span><br><span class="muted small">ваш ответ: ${w.given}</span></td></tr>`).join("")}</table></div>`:""}`;
+  const rw=$("#rw"); if(rw) rw.onclick=()=>{ const cs=wrongCards.map(w=>w.card), again=()=>runList(deck,cs.map(c=>()=>{ const a=DAILY_TYPES.filter(t=>QT[t].need(c)&&enoughOpts(deck,t)); return makeQ(a[Math.floor(Math.random()*a.length)],c,deck); }),{again,title:"Ежедневный тест - ошибки"}); again(); };
+}
+
 /* ---------- Раздел «Числа»: китайские числительные 0-100, задания генерируются ---------- */
 const NUM_D=["零","一","二","三","四","五","六","七","八","九"];
 const NUM_KEYS_D=NUM_D;   // клавиша «0» - 零, «1» - 一 ...
@@ -2014,8 +2154,8 @@ window.addEventListener("pagehide",()=>{ try{ flushStats(); }catch{} });
   let lastUid;
   store.onAuth(async u=>{ user=u; setCache.clear(); renderHeader();
     if((u&&u.uid)!==lastUid){ lastUid=u&&u.uid; statsPend={}; }   // другой пользователь - его статистика начинается заново
-    stats={days:{}};
-    try{ const s=await store.getStats(); stats={days:{...(s.days||{})}}; }catch{}
+    stats={days:{},daily:{}};
+    try{ const s=await store.getStats(); stats={days:{...(s.days||{})},daily:{...(s.daily||{})}}; }catch{}
     for(const [d,v] of Object.entries(statsPend)) bumpDay(stats.days,d,v.n,v.ok);   // ответы, ещё не дошедшие до сервера
     if(u&&!store.demo) await moveGuestProgress();
     route(); });

@@ -58,11 +58,18 @@
   `nb` - сборка (вид ввода `kind:"build"` в `runQuiz`: кнопки `buildHtml`, «стереть»/«очистить», клавиши 0-9, T=十, B=百); `nrh/nrp/nra` - иероглифы/пиньинь/на слух → цифры (`numeric:true`, `inputmode="numeric"`); `ncz/nzc` - выбор из 4, похожие варианты `numDistractors` (二十三↔三十二, 十三↔三十, соседние).
   «Бесконечный» - выбранные режимы по кругу, ошибки возвращаются.
 
+### Ежедневный тест (`#/daily`)
+
+Кнопка `dailyTile()` на главной (отметка «пройден сегодня» и серия `dailyStreak()`). Константы и формула - в начале раздела «Ежедневный тест»: `dailyCount()` = 30 + 1 за каждую карточку с ошибкой за 7 дней (`missAt`), максимум 50.
+- Колода `loadDailyDeck()`: свои наборы + общие наборы администратора, одинаковый иероглиф - одна карточка. Состав `dailyPlanNormal()`: ~50% с ошибками (по `miss`), ~25% новые, ~25% изученные, нехватку добирает из остальных; карточки с ошибкой за 7 дней - дважды; порядок `dailyOrder()` - одна карточка не ближе 5 вопросов, наборы чередуются.
+- `runDaily()` - на общем `runQuiz` (свои `cfg.next`, `cfg.counter`, `cfg.progress`, `cfg.onAnswer`), типы `DAILY_TYPES` (без ввода), тип выбирается при показе, не повторяя предыдущий. Ошибка возвращается через 3-5 вопросов другим типом, до 3 раз, сверх N («32/40 +3 повтора»); точность - только по первым ответам. Первый ответ по карточке обновляет known/srs (SM-2) её набора.
+- Результат дня: `users/{uid}/meta/stats` поле `daily{"YYYY-MM-DD":{runs:[{mode,n,acc,retN,retOk,t}]}}` (`store.saveDaily`, `arrayUnion`), в демо - localStorage. В серию день идёт один раз.
+
 ### Данные в Firestore
 
 - `sets/{id}`: `title, description, folder, lang, cards[{id,t,p?,d,n?}], public, shared, ownerId, createdAt, updatedAt`.
   `t` - иероглиф, `p` - пиньинь, `d` - перевод, `n` - заметка. `id` карточки сохраняется при правке (на нём держится прогресс).
-- `users/{uid}/progress/{setId}`: `known[], srs{cardId:{reps,int,ease,lapses,due}}, miss{cardId:n}, starred[], title?, opened?` - личный прогресс.
+- `users/{uid}/progress/{setId}`: `known[], srs{cardId:{reps,int,ease,lapses,due}}, miss{cardId:n}, missAt{cardId:день последней ошибки}, starred[], title?, opened?` - личный прогресс (`missAt` нет в старых данных - такие ошибки не считаются недавними).
   `due` - номер дня (локальная дата / 86400000). Пишется **только изменениями** (`saveProgress(id, patch)`, patch = `{knownAdd, knownDel, starAdd, starDel, srs:{изменённые}, miss:{изменённые}, title?, opened?}`): в Firestore - `arrayUnion/arrayRemove` и `setDoc(..., {merge:true})`, локально - `applyPatch`. Так iPhone и компьютер не затирают отметки друг друга. Целые списки не писать. Ключи в map не удаляются, поэтому полный сброс - `resetProgress` (звёздочки при сбросе сохраняются).
 - `users/{uid}/meta/stats`: `days{"YYYY-MM-DD":{n,ok}}`. Счётчики прибавляются через `increment` (`statsPend` - ещё не отправленные ответы), а не перезаписываются.
 - Прогресс гостя (набор открыт по ссылке без входа) хранится в localStorage и при входе переносится в аккаунт (`moveGuestProgress`).

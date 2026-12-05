@@ -580,6 +580,48 @@ async def run(browser, name, viewport, mobile):
     await pg.goto(URL + "#/"); await pg.wait_for_timeout(300); await pg.click("#hstats"); await pg.wait_for_timeout(400)
     check((await pg.evaluate("location.hash")) == "#/stats" and not await pg.query_selector("#sheet"), f"[{name}] вне занятия статистика - отдельная страница")
 
+    # ---------- ежедневный тест (обычный режим) ----------
+    await pg.goto(URL + "#/"); await pg.wait_for_timeout(400)
+    check(await pg.query_selector("a.dailytile[href='#/daily']") is not None, f"[{name}] ежедневный тест: кнопка на главной")
+    await pg.click("a.dailytile"); await pg.wait_for_timeout(600)
+    intro = await pg.inner_text("main")
+    import re as _re
+    mN = _re.search(r"Сегодня (\d+) вопрос", intro); N = int(mN.group(1)) if mN else 0
+    check(30 <= N <= 50 and "базовых" in intro, f"[{name}] ежедневный тест: число вопросов 30-50 и объяснение ({N})")
+    await pg.click("#go"); await pg.wait_for_timeout(300)
+    cnt = await pg.inner_text("#qcnt")
+    check(cnt.startswith("1/") and cnt.endswith(f"/{N}"), f"[{name}] ежедневный тест: счётчик ({cnt})")
+    check(not await pg.query_selector("#ans"), f"[{name}] ежедневный тест: без ввода с клавиатуры")
+    seq, wrong_at, wrong_card, returned, ret_cnt, prev_card = [], None, None, None, "", None
+    same_in_row = False
+    for k in range(250):   # с возвратами ошибок вопросов больше N
+        if not await pg.query_selector("#qp"): break
+        await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(20)
+        card = await pg.eval_on_selector(".reveal-card .rv-t", PRINTED)
+        ok = "right" in await pg.evaluate("document.querySelector('#qp').className")
+        if card == prev_card: same_in_row = True
+        prev_card = card; seq.append((card, ok))
+        if wrong_at is None and not ok: wrong_at, wrong_card = len(seq) - 1, card
+        elif wrong_at is not None and returned is None and card == wrong_card:
+            returned = len(seq) - 1 - wrong_at; ret_cnt = await pg.inner_text("#qcnt")
+        await pg.click("#nx"); await pg.wait_for_timeout(20)
+    check(wrong_at is not None and returned is not None and 3 <= returned <= 6, f"[{name}] ежедневный тест: ошибка возвращается через 3-5 вопросов ({wrong_card}: через {returned})")
+    check("повтор" in ret_cnt, f"[{name}] ежедневный тест: повторы видны в счётчике отдельно ({ret_cnt})")
+    check(not same_in_row, f"[{name}] ежедневный тест: одна карточка не встречается дважды подряд")
+    res = await pg.inner_text("main")
+    check("%" in res and "Правильно с первого раза" in res and f"из {N}" in res, f"[{name}] ежедневный тест: итог с точностью по первому ответу")
+    daily = await pg.evaluate("Object.values(JSON.parse(localStorage.getItem('kartochki_stats_v1')).daily||{}).flatMap(x=>x.runs)")
+    check(len(daily) >= 1 and daily[-1]["n"] == N and daily[-1]["mode"] == "normal", f"[{name}] ежедневный тест: результат дня сохранён ({daily[-1] if daily else None})")
+    prog = await pg.evaluate("Object.values(JSON.parse(localStorage.getItem('kartochki_progress_v1')||'{}')).some(p=>p.missAt&&Object.keys(p.missAt).length)")
+    check(prog, f"[{name}] ежедневный тест: дата ошибки сохраняется в прогрессе (missAt)")
+    if await pg.query_selector("#rw"):
+        await pg.click("#rw"); await pg.wait_for_timeout(200)
+        check(await pg.query_selector(".opt") is not None, f"[{name}] ежедневный тест: «Повторить ошибки»")
+    await pg.goto(URL + "#/stats"); await pg.goto(URL + "#/"); await pg.wait_for_timeout(400)
+    tile = await pg.inner_text("a.dailytile")
+    check("пройден сегодня" in tile and "1 день" in tile, f"[{name}] ежедневный тест: на главной - пройден сегодня и серия ({tile})")
+    check(not await pg.evaluate(overflow), f"[{name}] главная с ежедневным тестом помещается по ширине")
+
     check(not errs, f"[{name}] нет ошибок JavaScript: {errs[:3]}")
     await ctx.close()
 
