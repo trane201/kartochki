@@ -40,6 +40,10 @@ h1{font-size:26px;margin:4px 0 14px}
 h2{font-size:19px;margin:26px 0 10px}
 .muted{color:var(--muted)}
 .small{font-size:14px}
+/* группы настроек: тонкая линия между группами на всю ширину панели (не перед первой и не после последней) */
+.sgroup+.sgroup{border-top:1px solid var(--line);margin:14px calc(-1 * var(--pad,0px)) 0;padding:14px var(--pad,0px) 0}
+.sgroup+.sgroup>label:first-child,.sgroup+.sgroup>h3:first-child,.sgroup+.sgroup>.etype:first-child,.sgroup+.sgroup>[data-sgroup]:first-child>label:first-child{margin-top:0}   /* сразу под линией - без лишнего отступа */
+.panel,#sheet .sheet{--pad:16px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--panel);color:var(--text);
   border-radius:10px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer;min-height:44px;text-align:center}
@@ -138,6 +142,7 @@ td .pron{font-size:13px;margin-top:2px}
 .keypad .btn small{font-size:12px;font-weight:400;color:var(--muted)}
 .keypad .wide{grid-column:span 2}
 .etype{margin:10px 0 4px}
+.sgroup>.etype{margin-bottom:0}
 .etype .seg{margin-top:6px}
 .opt{text-align:left;font:inherit;color:var(--text);background:var(--panel);border:2px solid var(--line);border-radius:12px;padding:14px 16px;cursor:pointer;min-height:52px;word-break:break-word}
 .opt.right{border-color:var(--ok);background:var(--ok-soft)}
@@ -1415,7 +1420,7 @@ function openSheet(render, onClose, o={}){
     ${note?`<p class="muted small" style="margin:6px 0 0">${note}</p>`:""}<div id="shbody"></div></div>`;
   document.body.appendChild(w); document.documentElement.classList.add("sheet-open");
   document.dispatchEvent(new Event("kartochki:pause"));
-  const body=w.querySelector("#shbody"), redraw=()=>render(body,redraw);
+  const body=w.querySelector("#shbody"), redraw=()=>{ render(body,redraw); groupSettings(body); };
   redraw();
   const close=()=>{ closeSheet(); onClose&&onClose(); };
   w.querySelector("#shok").onclick=close; w.querySelector(".sheet-bg").onclick=close;
@@ -1432,6 +1437,28 @@ function closeSheet(){ const w=$("#sheet"); if(!w) return; w.remove(); document.
   document.dispatchEvent(new Event("kartochki:resume")); }
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&closeSheet.cur){ e.preventDefault(); e.stopImmediatePropagation(); closeSheet.cur(); } },true);
 function sheetOpen(){ return !!document.getElementById("sheet"); }
+/* Раскладывает подряд идущие настройки контейнера по группам .sgroup (линия между ними - в CSS).
+   Новая группа - с подписи настройки (label), группы видов вопросов (.etype), заголовка (h3) или [data-sgroup];
+   после заголовка h3 («Общие») всё до следующего заголовка - одна группа; подпись без своих кнопок
+   («Виды вопросов») объединяется со следующей группой видов. То, что идёт до первой группы, остаётся как есть
+   (с prefix:true - тоже становится группой). */
+function groupSettings(root,o={}){
+  if(!root) return;
+  const kids=[...root.childNodes]; if(!kids.some(n=>n.nodeType===1&&n.matches("label:not(.check),.etype,h3,[data-sgroup]"))) return;
+  const groups=[]; let cur=null, inH3=false, headOnly=false;
+  const start=()=>{ cur=document.createElement("div"); cur.className="sgroup"; groups.push(cur); };
+  if(o.prefix) start();
+  for(const n of kids){
+    if(n.nodeType!==1){ (cur||root).appendChild(n); continue; }
+    if(n.classList.contains("sgroup")){ groups.push(n); cur=null; continue; }   // уже разложено
+    const h3=n.matches("h3"), et=n.matches(".etype"), lab=n.matches("label:not(.check)"), mark=n.matches("[data-sgroup]");
+    if(h3) inH3=true;
+    const boundary=h3||mark||et||(lab&&!inH3);
+    if(boundary&&!(et&&cur&&headOnly)){ start(); headOnly=lab; } else if(cur) headOnly=false;
+    if(cur) cur.appendChild(n); else root.appendChild(n);
+  }
+  groups.forEach(g=>{ if(!g.parentNode) root.appendChild(g); });
+}
 const soundSeg=()=>`<label>Звуки ответа</label>${seg(settings,"sound",[[true,"Вкл"],[false,"Выкл"]])}`;
 const nSeg=(opt,N,vals=["10","20"])=>seg(opt,"n",[...vals.filter(v=>+v<N).map(v=>[v,v]),["all","Все ("+N+")"]]);
 const backLabel=deck=>deck.backLabel||(deck.back==="#/"?"На главную":"К набору");
@@ -1703,6 +1730,7 @@ function trainer(deck,{title,key,defaults,form,types,intro,tonesReq}){
     app.innerHTML=modeHead(deck,title)+`<div class="panel">${intro?`<p class="muted small" style="margin-top:0">${intro}</p>`:""}${form(opt)}
       <label>Количество вопросов</label>${nSeg(opt,N)}${SB.hand()}${soundSeg()}
       <div style="margin-top:20px"><button class="btn primary" id="go">Начать</button></div></div>`;
+    groupSettings($(".panel",app));
     bindSeg(opt,()=>{ LS.set(key,opt); setup(); });
     $("#go").onclick=start;
   };
@@ -1770,6 +1798,7 @@ function viewExam(deck){
       ${SB.hand()}
       ${uniq.length>=2?`<label>Раунд «Подбор» в конце</label>${seg(opt,"match",[[true,"Включить"],[false,"Без него"]])}`:""}
       <div style="margin-top:20px"><button class="btn primary" id="go">Начать экзамен</button></div></div>`;
+    groupSettings($(".panel",app));
     bindSeg(opt,()=>{ LS.set("kartochki_exam_opts",opt); setup(); });
     $("#go").onclick=start;
   };
@@ -1821,7 +1850,7 @@ function viewEndless(deck){
   const formHtml=()=>`<label>Виды вопросов (можно несколько)</label>
       ${groups.map(([k,l,ts])=>`<div class="etype"><div class="row" style="justify-content:space-between;gap:6px"><span class="small"><b>${l}</b></span>${ts.length>1?`<a href="#" class="small" data-mg="${k}">${ts.every(t=>opt.ts.includes(t))?"снять все":"выбрать все"}</a>`:""}</div>
         <span class="seg">${ts.map(t=>`<button type="button" data-m="${t}" class="${opt.ts.includes(t)?"on":""}">${shortName(t)}</button>`).join("")}</span>${extra[k]?extra[k]():""}</div>`).join("")}
-      <h3 style="margin:18px 0 0">Общие</h3>${SB.showPron(deck)}${SB.sayAsk(false)}${SB.hand()}
+      <h3 style="margin:0">Общие</h3>${SB.showPron(deck)}${SB.sayAsk(false)}${SB.hand()}
       ${opt.ts.some(t=>QT[t].kind==="choice")?optsSeg():""}${soundSeg()}`;
   const bindForm=(root,redraw)=>{
     const saveTs=ts=>{ opt.ts=allTs.filter(t=>ts.includes(t)); save(); redraw(); };
@@ -1835,8 +1864,8 @@ function viewEndless(deck){
       <p class="muted small" style="margin-top:0">Вопросы выбранных тренажёров идут по кругу без конца, пока вы не нажмёте «Стоп». Карточки, на которых вы ошиблись, возвращаются через несколько вопросов.</p>
       <div id="eform">${formHtml()}</div>
       <div style="margin-top:20px"><button class="btn primary" id="go">Начать</button></div></div>`;
-    const root=$("#eform"), redraw=()=>{ root.innerHTML=formHtml(); bindForm(root,redraw); };
-    bindForm(root,redraw);
+    const root=$("#eform"), redraw=()=>{ root.innerHTML=formHtml(); bindForm(root,redraw); groupSettings(root); };
+    bindForm(root,redraw); groupSettings(root);
     $("#go").onclick=start;
   };
   const start=()=>{
@@ -1874,6 +1903,7 @@ function viewReview(deck){
         <label>Что показывать сначала</label>${seg(settings,"revFront",[["t","Иероглиф"],["d","Перевод"]])}
         <p class="muted small">Сайт показывает карточку в тот день, когда вы вот-вот её забудете: трудные - чаще, лёгкие - через всё более длинные промежутки. Достаточно заниматься понемногу каждый день.</p>
         <button class="btn primary" id="go" ${due.length+newCount?"":"disabled"}>Начать (${due.length+newCount})</button></div>`;
+    groupSettings($(".panel",app));
     $$("[data-o]").forEach(b=>b.onclick=()=>{ if(b.dataset.o==="n") newCount=+b.dataset.v; else { settings[b.dataset.o]=b.dataset.v; saveSettings(); } intro(); });
     $("#go").onclick=()=>{ queue=[...shuffle(due),...shuffle(fresh).slice(0,newCount)]; started=true; show(); };
     if(!due.length&&!fresh.length) nextDate();
@@ -2090,7 +2120,8 @@ function viewDaily(){
       <p class="small">${plan.parts.map(([l,n])=>`${l}: <b>${n}</b>`).join(" · ")} · всего карточек: ${deck.cards.length}</p>
       <p class="muted small">${dailyDoneToday()?"Сегодня тест уже пройден - можно пройти ещё раз, в серию день засчитывается один раз.":`Серия: ${plural(dailyStreak(),"день","дня","дней")} подряд.`}</p>
       <button class="btn primary" id="go">Начать</button>
-      <div id="betabox" style="margin-top:14px">${SB.beta()}</div></div>`;
+      <div id="betabox" data-sgroup>${SB.beta()}</div></div>`;
+    groupSettings($(".panel",app),{prefix:true});
     $("#go").onclick=()=>runDaily(deck,plan);
     bindSeg(settings,()=>{ saveSettings(); viewDaily(); },$("#betabox"));
     const prev=cleanup, onHide=()=>{ deck.flushAll(); flushStats(); };
@@ -2270,7 +2301,8 @@ function viewNumbers(mode){
       <label>Бесконечный: какие режимы</label>${mseg("modes",[["build","Сборка"],["read","Обратный"],["choice","Выбор"]])}
       ${soundSeg()}
     </div>
-    <div class="modes">${NUM_MODES.map(([m,l,d])=>`<a class="panel mode" href="#/numbers/${m}"><b>${l}</b><span class="muted small">${d}</span></a>`).join("")}</div>`;
+    <div class="modes" id="nummodes">${NUM_MODES.map(([m,l,d])=>`<a class="panel mode" href="#/numbers/${m}"><b>${l}</b><span class="muted small">${d}</span></a>`).join("")}</div>`;
+  groupSettings($(".panel",app));
   $$("[data-nm]").forEach(b=>b.onclick=()=>{ const k=b.dataset.nm, v=b.dataset.v;
     if(o[k].includes(v)){ if(o[k].length>1) o[k]=o[k].filter(x=>x!==v); else return toast("Нужен хотя бы один вариант"); } else o[k]=[...o[k],v];
     save(); viewNumbers(); });

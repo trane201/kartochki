@@ -742,6 +742,23 @@ async def run(browser, name, viewport, mobile):
     await pg.evaluate("localStorage.setItem('kartochki_settings', JSON.stringify({...JSON.parse(localStorage.getItem('kartochki_settings')||'{}'), hwMode:'both'}))")
     await pg.reload(); await pg.wait_for_timeout(300)
 
+    # ---------- разделители групп настроек ----------
+    await pg.evaluate("localStorage.setItem('kartochki_endless_opts', JSON.stringify({ts:['td','wtp','lt'],tonesReq:true}))")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/endless"); await pg.wait_for_timeout(400)
+    sep = await pg.evaluate("""(()=>{ const g=[...document.querySelectorAll('#eform > .sgroup')], line=getComputedStyle(document.documentElement).getPropertyValue('--line').trim();
+      const tmp=document.createElement('i'); tmp.style.color=line; document.body.appendChild(tmp); const lc=getComputedStyle(tmp).color; tmp.remove();
+      const panel=document.querySelector('.panel').getBoundingClientRect();
+      return {n:g.length, first:getComputedStyle(g[0]).borderTopWidth, rest:g.slice(1).every(x=>getComputedStyle(x).borderTopWidth==='1px'&&getComputedStyle(x).borderTopColor===lc),
+        full:g.slice(1).every(x=>{ const r=x.getBoundingClientRect(); return Math.abs(r.left-panel.left)<=1.5&&Math.abs(r.right-panel.right)<=1.5; }),
+        links:document.querySelectorAll('#eform [data-mg]').length, h3:!!g[g.length-1].querySelector('h3')}; })()""")
+    check(sep["n"] == 5 and sep["first"] == "0px" and sep["rest"] and sep["full"] and sep["h3"] and sep["links"] >= 2,
+          f"[{name}] настройки: линии между группами видов вопросов и перед «Общими», на всю ширину, цвет рамок ({sep})")
+    await pg.click("#go"); await pg.wait_for_timeout(200); await pg.click("#gear"); await pg.wait_for_timeout(200)
+    check(await pg.evaluate("document.querySelectorAll('#shbody > .sgroup').length") >= 4 and not await pg.evaluate(overflow), f"[{name}] настройки: те же разделители в шестерёнке")
+    await pg.keyboard.press("Escape")
+    await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/test"); await pg.wait_for_timeout(300)
+    check(await pg.evaluate("document.querySelectorAll('.panel > .sgroup').length") >= 4, f"[{name}] настройки: разделители и в других тренажёрах")
+
     check(not errs, f"[{name}] нет ошибок JavaScript: {errs[:3]}")
     await ctx.close()
 
