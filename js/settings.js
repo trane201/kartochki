@@ -2,7 +2,7 @@ import { store, user } from "./state.js";
 import { LS } from "./util.js";
 
 /* ---------- Настройки (в браузере) ---------- */
-export const settings = { beta:false, hand:true, nOpts:"6", tones:true, autoSpeak:false, front:"t", revFront:"t", pron:"front", shuffle:false, onlyNew:false, decomp:false, sound:true, showPron:true, sayAsk:true, toneSound:false, enVoice:"en-US", ...LS.get("kartochki_settings",{}) };
+export const settings = { beta:false, hzInput:false, hand:true, nOpts:"6", tones:true, autoSpeak:false, front:"t", revFront:"t", pron:"front", shuffle:false, onlyNew:false, decomp:false, sound:true, showPron:true, sayAsk:true, toneSound:false, enVoice:"en-US", ...LS.get("kartochki_settings",{}) };
 export const saveSettings = () => { settings.hand=settings.hwMode!=="print"; LS.set("kartochki_settings", settings); if(settings.hand) loadHandFont();
   if(saveSettings.beta!==settings.beta){ saveSettings.beta=settings.beta; if(typeof store!=="undefined"&&store&&user&&store.savePrefs) store.savePrefs({beta:!!settings.beta}); } };   // бета-режим - в профиле
 /* Рукописный вариант иероглифов: классический печатный кайшу 楷体 - AR PL KaitiM GB (Arphic Public License), fonts/kaiti/.
@@ -15,4 +15,11 @@ export function loadHandFont(){ if(document.getElementById("handcss")) return;
 if(!["both","swap","print","hand"].includes(settings.hwMode)) settings.hwMode=settings.hand===false?"print":"both";
 settings.hand=settings.hwMode!=="print";
 saveSettings.beta=settings.beta;
+/* Ввод иероглифов с клавиатуры (вид вопроса «Ввод: иероглиф» у китайских карточек) - по умолчанию выключен: у многих нет китайской
+   раскладки. Тем, у кого он уже выбран в сохранённых настройках «Ввода» или бесконечного режима, включается сам (один раз). */
+if(typeof LS.get("kartochki_settings",{}).hzInput!=="boolean"){
+  const w=LS.get("kartochki_write_opts2",{}), e=LS.get("kartochki_endless_opts",{});
+  settings.hzInput=w.dir==="wdt"||(Array.isArray(e.ts)?e.ts.includes("wdt"):(e.sel||[]).includes("write"));
+  LS.set("kartochki_settings",settings);
+}
 

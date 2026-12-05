@@ -8,7 +8,7 @@
 import os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TESTS = ["smoke_test.py", "test_full.py", "test_kinds.py", "test_help.py", "test_beta.py", "test_offline.py", "test_perf.py", "test_perf_fb.py"]
+TESTS = ["smoke_test.py", "test_full.py", "test_kinds.py", "test_help.py", "test_beta.py", "test_modes.py", "test_offline.py", "test_perf.py", "test_perf_fb.py"]
 
 failed = []
 for t in TESTS:

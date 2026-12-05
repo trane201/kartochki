@@ -181,6 +181,8 @@ td .hz,.opt .hz,.reveal-card .hz,.sres .hz{justify-content:flex-start}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex-wrap:wrap;max-width:100%;vertical-align:middle}
 .seg button{border:0;background:var(--panel);color:var(--text);font:inherit;padding:9px 14px;cursor:pointer;min-height:42px;flex:1 1 auto;box-shadow:0 0 0 .5px var(--line)}
 .seg button.on{background:var(--accent);color:#fff}
+.seg button:disabled{color:var(--muted);background:var(--bg);cursor:not-allowed;opacity:.6}
+#hzin{border-radius:10px;transition:box-shadow .3s}#hzin.flash{box-shadow:0 0 0 3px var(--accent-soft),0 0 0 4px var(--accent)}
 .opts-row{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;justify-content:center;margin-top:18px}
 .opts-row>span{display:inline-flex;gap:8px;align-items:center}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
