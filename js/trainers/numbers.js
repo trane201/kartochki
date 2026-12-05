@@ -2,7 +2,7 @@ import { NUM_CARDS, NUM_LEVELS, NUM_OPTS_KEY, makeNumQ, numHanzi, numOpt, numPoo
 import { renderResult, runList, runQuiz } from "../quiz.js";
 import { viewCards } from "../trainers/cards.js";
 import { canSpeak } from "../tts.js";
-import { SB, bindSeg, groupSettings, seg, soundSeg } from "../ui.js";
+import { SB, bindSeg, groupSettings, seg, soundSeg, tipBtn } from "../ui.js";
 import { $, $$, LS, app, esc, plural, shuffle, toast } from "../util.js";
 
 export function numDeck(cards){ const known=new Set();
@@ -57,7 +57,7 @@ export function viewNumbers(mode){
       <label>Бесконечный: какие режимы</label>${mseg("modes",[["build","Сборка"],["read","Обратный"],["choice","Выбор"]])}
       ${soundSeg()}
     </div>
-    <div class="modes" id="nummodes">${NUM_MODES.map(([m,l,d])=>`<a class="panel mode" href="#/numbers/${m}"><b>${l}</b><span class="muted small">${d}</span></a>`).join("")}</div>`;
+    <div class="modes" id="nummodes">${NUM_MODES.map(([m,l,d])=>`<a class="panel mode" href="#/numbers/${m}"><b>${l}${tipBtn("num-"+m)}</b><span class="muted small">${d}</span></a>`).join("")}</div>`;
   groupSettings($(".panel",app));
   $$("[data-nm]").forEach(b=>b.onclick=()=>{ const k=b.dataset.nm, v=b.dataset.v;
     if(o[k].includes(v)){ if(o[k].length>1) o[k]=o[k].filter(x=>x!==v); else return toast("Нужен хотя бы один вариант"); } else o[k]=[...o[k],v];

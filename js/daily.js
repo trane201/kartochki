@@ -4,6 +4,7 @@ import { FSRS_FAMILIAR_S, FSRS_NEW_PER_DAY, fsDay, fsRetr, loadFSRS } from "./sr
 import { store, user } from "./state.js";
 import { stats } from "./stats.js";
 import { mySetsC, sharedSetsC } from "./store.js";
+import { tipBtn } from "./ui.js";
 import { dayStr, plural, shuffle, today } from "./util.js";
 
 /* ---------- Ежедневный тест ---------- */
@@ -19,7 +20,7 @@ export function dailyCount({recentMiss=0,overdue=0}={}){ return Math.max(DAILY_B
 export const dailyRuns=d=>(stats.daily&&stats.daily[d]&&stats.daily[d].runs)||[];
 export const dailyDoneToday=()=>dailyRuns(dayStr(today())).length>0;
 export function dailyStreak(){ let n=0, d=today(); if(!dailyRuns(dayStr(d)).length) d--; while(dailyRuns(dayStr(d)).length){ n++; d--; } return n; }   // день засчитывается один раз
-export const dailyTile=()=>user?`<a class="panel row dailytile" href="#/daily"><span style="flex:1"><b>Ежедневный тест</b>${settings.beta?` <span class="badge">бета</span>`:""}<br>
+export const dailyTile=()=>user?`<a class="panel row dailytile" href="#/daily"><span style="flex:1"><b>Ежедневный тест</b>${tipBtn("daily","Что такое ежедневный тест")}${settings.beta?` <span class="badge">бета</span>`:""}<br>
   <span class="muted small">${dailyDoneToday()?`<span style="color:var(--ok-text)">✓ пройден сегодня</span>`:"сегодня ещё не пройден"} · серия: ${plural(dailyStreak(),"день","дня","дней")}</span></span><span class="btn primary">Начать</span></a>`:"";
 // колода: все свои наборы и все общие наборы администратора; одинаковый иероглиф (термин) из наборов одного типа - одна карточка
 export async function loadDailyDeck(){

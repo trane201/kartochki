@@ -43,13 +43,13 @@ def seed():
     for k in range(4):
         mkset(f"sh{k}", f"Общий {k + 1}", 50, owner="admin", shared=True)
     srv[f"users/{UID}/meta/stats"] = {"days": {"2026-12-01": {"n": 40, "ok": 30}}, "daily": {}}
-    srv[f"users/{UID}/meta/prefs"] = {"beta": False}
+    srv[f"users/{UID}/meta/prefs"] = {"beta": False, "welcomeSeen": True, "seenVersion": "999"}   # без окна приветствия
     return srv
 
 
 def site_copy():
     d = tempfile.mkdtemp(prefix="kartochki-perf-")
-    for f in ["index.html", "sw.js", "icon-180.png", "ts-fsrs.umd.js", "hanzi.json", "xlsx.mini.min.js", "css", "js", "fonts"]:
+    for f in ["index.html", "sw.js", "icon-180.png", "ts-fsrs.umd.js", "hanzi.json", "xlsx.mini.min.js", "changelog.json", "css", "js", "fonts"]:
         src = os.path.join(ROOT, f)
         (shutil.copytree if os.path.isdir(src) else shutil.copy)(src, os.path.join(d, f))
     open(os.path.join(d, "config.js"), "w").write(CONFIG)

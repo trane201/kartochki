@@ -7,7 +7,7 @@ import { saveSettings, settings } from "../settings.js";
 import { store, user } from "../state.js";
 import { emptyProgress, setCache } from "../store.js";
 import { LANG_RU, canSpeak, spkBtn, voiceOk, voicesReady } from "../tts.js";
-import { STAR_MODES, bindSeg, hasCJK, loading, modeOk, modesFor, noteHtml, seg, starHtml, wireStar } from "../ui.js";
+import { STAR_MODES, bindSeg, hasCJK, loading, modeOk, modesFor, noteHtml, seg, starHtml, tipBtn, wireStar } from "../ui.js";
 import { $, $$, SET_ROWS_FIRST, SET_ROWS_PAUSE_MS, SET_ROWS_STEP, app, errText, esc, hash, plural, toast } from "../util.js";
 
 /* ---------- Страница набора ---------- */
@@ -28,17 +28,17 @@ export async function viewSet(id){
     <div class="progress"><i style="width:${N?di.long/N*100:0}%"></i><i class="b" style="width:${N?Math.max(0,known-di.long)/N*100:0}%"></i></div>
     ${settings.beta?`<p class="small" style="margin:10px 0 4px"><b>Сегодня к повторению: ${di.due}</b> <span class="badge">бета</span></p>${forecastHtml(forecast7(deck.cards.map(deck.fsrsState)))}`:""}</div>
     <div class="modes">
-      <a class="panel mode" href="#/study/${id}/review"><b>Повторение</b><span class="muted small">${di.due?`<span class="badge warn">${di.due} к повторению</span> `:""}${di.fresh?`новых: ${di.fresh}`:di.due?"":"на сегодня всё"}</span></a>
-      <a class="panel mode" href="#/study/${id}/cards"><b>Карточки</b><span class="muted small">Переворачивайте и отмечайте, что знаете</span></a>
-      <a class="panel mode" href="#/study/${id}/test"><b>Тест</b><span class="muted small">Выбор ответа из вариантов</span></a>
-      <a class="panel mode" href="#/study/${id}/write"><b>Ввод</b><span class="muted small">Напишите ответ сами${hasPron(deck.cards)?" - в том числе "+L.pa:""}</span></a>
-      ${modeOk("listen",deck.cards)?`<a class="panel mode" href="#/study/${id}/listen"><b>Аудирование</b><span class="muted small">Слушайте и выбирайте, что прозвучало</span></a>`:""}
-      ${modeOk("tones",deck.cards)?`<a class="panel mode" href="#/study/${id}/tones"><b>Тоны</b><span class="muted small">Выберите пиньинь с правильными тонами</span></a>`:""}
-      <a class="panel mode" href="#/study/${id}/match"><b>Подбор</b><span class="muted small">Соедините пары на время</span></a>
-      <a class="panel mode" href="#/study/${id}/exam"><b>Экзамен</b><span class="muted small">Все тренажёры вперемешку, оценка в конце</span></a>
-      <a class="panel mode" href="#/study/${id}/endless"><b>Бесконечный</b><span class="muted small">Выбранные тренажёры по кругу, пока не остановитесь</span></a>
+      <a class="panel mode" href="#/study/${id}/review"><b>Повторение${tipBtn("review")}</b><span class="muted small">${di.due?`<span class="badge warn">${di.due} к повторению</span> `:""}${di.fresh?`новых: ${di.fresh}`:di.due?"":"на сегодня всё"}</span></a>
+      <a class="panel mode" href="#/study/${id}/cards"><b>Карточки${tipBtn("cards")}</b><span class="muted small">Переворачивайте и отмечайте, что знаете</span></a>
+      <a class="panel mode" href="#/study/${id}/test"><b>Тест${tipBtn("test")}</b><span class="muted small">Выбор ответа из вариантов</span></a>
+      <a class="panel mode" href="#/study/${id}/write"><b>Ввод${tipBtn("write")}</b><span class="muted small">Напишите ответ сами${hasPron(deck.cards)?" - в том числе "+L.pa:""}</span></a>
+      ${modeOk("listen",deck.cards)?`<a class="panel mode" href="#/study/${id}/listen"><b>Аудирование${tipBtn("listen")}</b><span class="muted small">Слушайте и выбирайте, что прозвучало</span></a>`:""}
+      ${modeOk("tones",deck.cards)?`<a class="panel mode" href="#/study/${id}/tones"><b>Тоны${tipBtn("tones")}</b><span class="muted small">Выберите пиньинь с правильными тонами</span></a>`:""}
+      <a class="panel mode" href="#/study/${id}/match"><b>Подбор${tipBtn("match")}</b><span class="muted small">Соедините пары на время</span></a>
+      <a class="panel mode" href="#/study/${id}/exam"><b>Экзамен${tipBtn("exam")}</b><span class="muted small">Все тренажёры вперемешку, оценка в конце</span></a>
+      <a class="panel mode" href="#/study/${id}/endless"><b>Бесконечный${tipBtn("endless")}</b><span class="muted small">Выбранные тренажёры по кругу, пока не остановитесь</span></a>
     </div>
-    ${stars?`<div class="panel row" style="justify-content:space-between;margin-bottom:12px"><span>★ Отмеченные: <b>${stars}</b></span><span class="row" style="gap:6px">${modesFor(STAR_MODES,deck.cards).map(([m,l])=>`<a class="btn small" href="#/study/${id}/${m}/star">${l}</a>`).join("")}</span></div>`:""}
+    ${stars?`<div class="panel row" style="justify-content:space-between;margin-bottom:12px"><span>★ Отмеченные: <b>${stars}</b>${tipBtn("star")}</span><span class="row" style="gap:6px">${modesFor(STAR_MODES,deck.cards).map(([m,l])=>`<a class="btn small" href="#/study/${id}/${m}/star">${l}</a>`).join("")}</span></div>`:""}
     <div class="row">
       ${own?`<button class="btn" id="sh">Поделиться</button><a class="btn" href="#/edit/${id}">Изменить</a>`:""}
       ${!own&&user?`<button class="btn" id="cp">Скопировать к себе</button>`:""}

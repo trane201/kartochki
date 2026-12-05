@@ -26,7 +26,9 @@ CARDS = """丁=dīng — гвоздь
 # озвучка и звуки - заглушки, чтобы тест не зависел от голосов в системе
 # голоса - как в Chromium: при первом вызове список пуст, приходит через 300 мс событием voiceschanged;
 # window.__voiceLangs задаёт, какие голоса «установлены в системе»
-STUB = """window.__said=[]; window.__voiceLangs=JSON.parse(sessionStorage.getItem('__voiceLangs')||'null')||['zh-CN','en-US','ru-RU'];
+STUB = """// приветствие и «Что нового» считаются просмотренными (иначе окно закроет главную); тест приветствия ставит localStorage.__onbTest
+try{ if(!localStorage.getItem('__onbTest')&&!localStorage.getItem('kartochki_demo_prefs')) localStorage.setItem('kartochki_demo_prefs',JSON.stringify({welcomeSeen:true,seenVersion:'999'})); }catch(e){}
+window.__said=[]; window.__voiceLangs=JSON.parse(sessionStorage.getItem('__voiceLangs')||'null')||['zh-CN','en-US','ru-RU'];
 let __vs=[]; setTimeout(()=>{ __vs=(window.__voiceLangs).map(l=>({lang:l,name:'Test '+l,localService:true,default:false,voiceURI:l}));
   speechSynthesis.dispatchEvent(new Event('voiceschanged')); },300);
 speechSynthesis.getVoices=()=>__vs;
@@ -629,8 +631,8 @@ async def run(browser, name, viewport, mobile):
     # ---------- научное повторение (FSRS): данные и переключатель ----------
     TODAY = "Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5)"
     progof = lambda sid_: pg.evaluate(f"(JSON.parse(localStorage.getItem('kartochki_progress_v1')||'{{}}')['{sid_}'])||{{}}")
-    async def setbeta(on):   # настройки читаются при загрузке страницы - после записи перезагружаем
-        await pg.evaluate(f"localStorage.setItem('kartochki_settings', JSON.stringify({{...JSON.parse(localStorage.getItem('kartochki_settings')||'{{}}'), beta:{'true' if on else 'false'}}}))")
+    async def setbeta(on):   # настройки и профиль (в демо - localStorage) читаются при загрузке страницы - после записи перезагружаем
+        await pg.evaluate(f"localStorage.setItem('kartochki_settings', JSON.stringify({{...JSON.parse(localStorage.getItem('kartochki_settings')||'{{}}'), beta:{'true' if on else 'false'}}})); localStorage.setItem('kartochki_demo_prefs', JSON.stringify({{...JSON.parse(localStorage.getItem('kartochki_demo_prefs')||'{{}}'), beta:{'true' if on else 'false'}}}))")
         await pg.reload(); await pg.wait_for_timeout(500)
     async def mkset(title, lines):
         await pg.goto(URL + "#/new"); await pg.wait_for_timeout(400)

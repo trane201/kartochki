@@ -58,14 +58,15 @@ class Checks:
         return 0 if not self.problems else 1
 
 
-async def demo_page(browser, viewport, mobile, sw=False):
+async def demo_page(browser, viewport, mobile, sw=False, onb_seen=True):
     """Страница в демо-режиме: config.js подменён пустым, озвучка - заглушка.
+    onb_seen=False - приветствие не отмечается просмотренным заранее (для его проверки).
     Ошибки JavaScript и console.error копятся в page.errs."""
     ctx = await browser.new_context(viewport=viewport, has_touch=mobile, is_mobile=mobile,
                                     service_workers="allow" if sw else "block", accept_downloads=True)
     await ctx.route("**/config.js", lambda r: r.fulfill(content_type="application/javascript", body=DEMO_CONFIG))
     pg = await ctx.new_page()
-    await pg.add_init_script(STUB)
+    await pg.add_init_script(("" if onb_seen else "localStorage.setItem('__onbTest','1');") + STUB)
     pg.errs = []
     pg.on("pageerror", lambda e: pg.errs.append("JS: " + str(e)))
     pg.on("console", lambda m: m.type == "error" and pg.errs.append("console: " + m.text))

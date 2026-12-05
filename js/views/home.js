@@ -6,9 +6,10 @@ import { pHtml, pinyinKey } from "../pinyin.js";
 import { alive, hs, route, setHs } from "../router.js";
 import { settings } from "../settings.js";
 import { isAdmin, store, user } from "../state.js";
+import { openFeedback } from "../router.js";
 import { statsReady } from "../stats.js";
 import { getSetC, localProg, mySetsC, sharedSetsC } from "../store.js";
-import { ALL_MODES, STAR_MODES, demoNote, loading } from "../ui.js";
+import { ALL_MODES, STAR_MODES, demoNote, loading, tipBtn } from "../ui.js";
 import { $, $$, SEARCH_MAX, app, errText, esc, plural, toast, today } from "../util.js";
 
 /* ---------- Главная ---------- */
@@ -22,7 +23,7 @@ export async function viewHome(fromRoute){
     app.innerHTML=`<div class="panel center" style="padding:32px 20px">
       <h1>Учите с карточками и тестами</h1>
       <p class="muted">Слова любого языка, термины, определения: вставьте список «слово - перевод», учите на телефоне и компьютере, делитесь ссылкой.</p>
-      <div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="#/login">Войти или зарегистрироваться</a></div>
+      <div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="#/login">Войти или зарегистрироваться</a><a class="btn" href="#/help">Как пользоваться</a></div>
     </div>${localSt.length?`<h2>Открытые по ссылке</h2><div class="grid">${localSt.map(studyCard).join("")}</div>`:""}`;
     bindRemove(); return;
   }
@@ -66,13 +67,14 @@ export async function viewHome(fromRoute){
     ${due?`<a class="panel row" href="#/study/all/review" style="justify-content:space-between;margin-bottom:14px;color:var(--text)"><span><b>Повторение на сегодня</b><br><span class="muted small">${plural(due,"карточка ждёт","карточки ждут","карточек ждут")} повторения во всех наборах</span></span><span class="btn primary">Начать</span></a>`
       :anySrs?`<div class="note">На сегодня всё повторено. Новые карточки можно добавить в повторение на странице набора.</div>`:""}
     ${dailyTile()}${hasZh?numbersTile():""}
-    ${stars?`<div class="panel row" style="justify-content:space-between;margin-bottom:14px"><span>★ Отмеченные карточки: <b>${stars}</b></span><span class="row" style="gap:6px">${STAR_MODES.map(([m,l])=>`<a class="btn small" href="#/study/all/${m}/star">${l}</a>`).join("")}</span></div>`:""}
+    ${stars?`<div class="panel row" style="justify-content:space-between;margin-bottom:14px"><span>★ Отмеченные карточки: <b>${stars}</b>${tipBtn("star")}</span><span class="row" style="gap:6px">${STAR_MODES.map(([m,l])=>`<a class="btn small" href="#/study/all/${m}/star">${l}</a>`).join("")}</span></div>`:""}
     ${mine.length+other.length+shared.length?`<input type="search" id="q" placeholder="Поиск по всем карточкам" style="margin-bottom:6px"><div id="sr"></div>`:""}
     <div id="sets">${shared.length?`<h2>Общие наборы</h2>${groupHtml(shared,"s")}<h2 style="margin-top:30px">Мои наборы</h2>`:""}
       ${mine.length?groupHtml(mine,"m")
       :`<div class="panel muted">${shared.length?"Здесь появятся ваши собственные наборы. Общие наборы выше можно учить и без них.":"Пока нет наборов. Нажмите «Новый набор» и вставьте список слов."}</div>`}
     ${other.length?`<h2>Открытые по ссылке</h2><div class="grid">${other.map(studyCard).join("")}</div>`:""}</div>
-    ${mine.length?`<div class="row" style="margin-top:30px"><span class="muted small">Резервная копия всех наборов и прогресса:</span><button class="btn small" id="bk">Скачать</button><button class="btn small" id="rsb">Восстановить из файла</button><input type="file" id="rsf" accept=".json,application/json" hidden></div>`:""}
+    ${footLinks()}
+    ${mine.length?`<div class="row" style="margin-top:14px"><span class="muted small">Резервная копия всех наборов и прогресса:</span><button class="btn small" id="bk">Скачать</button><button class="btn small" id="rsb">Восстановить из файла</button><input type="file" id="rsf" accept=".json,application/json" hidden></div>`:""}
     ${sel?`<div class="selbar"><span class="small muted">Выбрано: ${sel.size}</span><button class="btn small" id="selall">${allIds.every(id=>sel.has(id))?"Снять все":"Выбрать все"}</button><select id="gm" style="width:auto;padding:8px 10px">${ALL_MODES.filter(([m])=>m!=="tones"||anyZh).map(([m,l])=>`<option value="${m}" ${m===homeGm?"selected":""}>${l}</option>`).join("")}</select>
       <label class="small" style="display:inline-flex;gap:6px;align-items:center;margin:0;font-weight:400"><input type="checkbox" id="gs" ${homeGs?"checked":""}> только ★</label>
       <button class="btn small primary" id="gogo" ${sel.size?"":"disabled"}>Начать</button></div>`:""}`;
@@ -89,11 +91,17 @@ export async function viewHome(fromRoute){
       location.hash=`#/study/${ids}/${homeGm}${homeGs?"/star":""}`; };
   }
   if(keepY) window.scrollTo(0,keepY);
+  bindFootLinks();
+  // приветствие (один раз) или «Что нового» - только на главной, когда она показана
+  if(fromRoute&&!sel) import("../onboard.js").then(m=>{ if(lv()) m.maybeOnboard({hasSets:mine.length>0,hasShared:shared.length>0}); }).catch(()=>{});
   const q=$("#q"); if(q){ let tm; q.oninput=()=>{ clearTimeout(tm); tm=setTimeout(()=>search(q.value,[...mine,...shared],other),150); }; }
   const bk=$("#bk"); if(bk) bk.onclick=()=>backupAll().catch(e=>toast(`Не удалось сделать копию: ${errText(e)}`));
   const rsb=$("#rsb"); if(rsb){ rsb.onclick=()=>$("#rsf").click(); $("#rsf").onchange=e=>{ const f=e.target.files[0]; if(f) restoreBackup(f).catch(x=>toast(`Не удалось восстановить: ${errText(x)}`)); }; }
 }
-export const numbersTile=()=>`<a class="panel row numtile" href="#/numbers"><span class="numglyph">一二三</span><span style="flex:1"><b>Числа по-китайски</b><br><span class="muted small">0-100: карточки, сборка, на слух, выбор</span></span><span class="btn">Открыть</span></a>`;
+// ссылки внизу главной и статистики: помощь, обратная связь, у администратора - сообщения
+export const footLinks=()=>`<div class="row footlinks" style="margin-top:30px"><a class="btn small ghost" href="#/help">Как пользоваться</a><button class="btn small ghost" type="button" id="fbopen">Сообщить об ошибке / предложить идею</button>${isAdmin()?`<a class="btn small ghost" href="#/feedback" id="fbadmin">Обратная связь</a>`:""}</div>`;
+export const bindFootLinks=()=>{ const b=$("#fbopen"); if(b) b.onclick=openFeedback; };
+export const numbersTile=()=>`<a class="panel row numtile" href="#/numbers"><span class="numglyph">一二三</span><span style="flex:1"><b>Числа по-китайски</b>${tipBtn("numbers")}<br><span class="muted small">0-100: карточки, сборка, на слух, выбор</span></span><span class="btn">Открыть</span></a>`;
 export const studyCard=s=>`<a class="panel setcard ${homeSel&&homeSel.has(s.id)?"sel":""}" href="#/set/${s.id}" data-id="${s.id}">${homeSel?`<span class="chk"></span>`:`<button class="x" data-rm="${s.id}" title="Убрать из списка">×</button>`}
   <b>${esc(s.title||"Набор")}</b><span class="muted small">${s.gone?`<span class="badge warn">недоступен</span> автор удалил набор или закрыл ссылку`:`выучено ${(s.known||[]).length}`}</span></a>`;
 export function bindRemove(){ $$("[data-rm]").forEach(b=>b.onclick=async e=>{ e.preventDefault(); e.stopPropagation(); await store.removeStudying(b.dataset.rm); route(); }); }
