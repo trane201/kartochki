@@ -1,17 +1,43 @@
-import { renderHeader, route } from "./router.js";
+import { renderHeader, route, softRefresh } from "./router.js";
 import { saveSettings, settings } from "./settings.js";
-import { setStore, setUser, store } from "./state.js";
-import { bumpDay, flushStats, resetStatsPend, setStats, stats, statsPend } from "./stats.js";
-import { demoStore, firebaseStore, moveGuestProgress, setCache } from "./store.js";
-import { LS, app, errText, esc, firebaseConfig } from "./util.js";
+import { cleanup, setStore, setUser, store } from "./state.js";
+import { flushStats, loadStats, resetStatsPend, setStats } from "./stats.js";
+import { demoStore, firebaseStore, localProg, moveGuestProgress, setCache } from "./store.js";
+import { LS, SW_CHECK_DELAY_MS, SW_RECHECK_MS, app, errText, esc, firebaseConfig } from "./util.js";
 
 import "./numbers.js";   // window.kartochkiNumbers - запись чисел для автотеста
 
 /* ---------- Запуск ---------- */
 // офлайн-режим: на https (сайт) и на localhost (проверка автотестом tests/test_offline.py)
-if("serviceWorker" in navigator&&window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(()=>{});
+if("serviceWorker" in navigator&&window.isSecureContext) setupSW();
+/* Новая версия сайта: service worker отдаёт файлы из кэша сразу, а свежую версию проверяет в фоне - после запуска
+   и при возвращении в приложение спустя время. Скачалась - плашка «обновить»; без нажатия новая версия включится
+   при следующем открытии сайта. Посреди занятия страница сама не перезагружается. */
+function setupSW(){
+  const sw=navigator.serviceWorker, had=!!sw.controller;
+  sw.register("sw.js").catch(()=>{});
+  const ask=()=>{ if(sw.controller) sw.controller.postMessage("check"); };
+  setTimeout(ask,SW_CHECK_DELAY_MS);
+  let hiddenAt=0;
+  document.addEventListener("visibilitychange",()=>{ if(document.hidden) hiddenAt=Date.now(); else if(hiddenAt&&Date.now()-hiddenAt>SW_RECHECK_MS) ask(); });
+  sw.addEventListener("message",e=>{ if(e.data==="update-ready") updateBar(); else if(e.data==="applied") location.reload(); });
+  sw.addEventListener("controllerchange",()=>{ if(had) updateBar(); });   // установился новый service worker (новый CACHE)
+}
+function updateBar(){
+  if(document.getElementById("upd")) return;
+  const d=document.createElement("div"); d.id="upd"; d.setAttribute("role","status");
+  d.innerHTML=`<span>Доступна новая версия</span><button class="btn small primary" id="updgo">Обновить</button><button class="iconb" id="updx" aria-label="Позже" title="Позже - обновится при следующем открытии">×</button>`;
+  document.body.appendChild(d);
+  d.querySelector("#updgo").onclick=()=>{ try{ if(cleanup) cleanup(); }catch{} flushStats();   // дописываем прогресс
+    const c=navigator.serviceWorker.controller; if(c){ c.postMessage("apply"); setTimeout(()=>location.reload(),1500); } else location.reload(); };
+  d.querySelector("#updx").onclick=()=>d.remove();
+}
 window.addEventListener("hashchange",route);
+document.addEventListener("touchstart",()=>{},{passive:true});   // без этого Safari на iPhone не показывает :active (отклик на нажатие)
 window.addEventListener("pagehide",()=>{ try{ flushStats(); }catch{} });
+// настройки из профиля (сейчас - переключатель беты): поменялись - перерисовываем открытую страницу
+function loadPrefs(cur){ store.getPrefs().then(pr=>{ if(cur()&&typeof pr.beta==="boolean"&&pr.beta!==settings.beta){
+  settings.beta=pr.beta; saveSettings.beta=pr.beta; LS.set("kartochki_settings",settings); softRefresh(); } },()=>{}); }
 (async()=>{
   try{ setStore(/^AIza/.test(firebaseConfig.apiKey)&&firebaseConfig.projectId?await firebaseStore(firebaseConfig):demoStore()); }
   catch(e){ console.error(e); app.innerHTML=`<div class="err">Не удалось подключиться к Firebase: ${esc(errText(e))}. Проверьте интернет и обновите страницу.</div>`; return; }
@@ -20,10 +46,11 @@ window.addEventListener("pagehide",()=>{ try{ flushStats(); }catch{} });
     setUser(u); setCache.clear(); renderHeader();
     if((u&&u.uid)!==lastUid){ lastUid=u&&u.uid; resetStatsPend(); }   // другой пользователь - его статистика начинается заново
     setStats({days:{},daily:{}});
-    if(u){ try{ const pr=await store.getPrefs(); if(cur()&&typeof pr.beta==="boolean"){ settings.beta=pr.beta; saveSettings.beta=pr.beta; LS.set("kartochki_settings",settings); } }catch{} }
-    try{ const s=await store.getStats(); if(!cur()) return; setStats({days:{...(s.days||{})},daily:{...(s.daily||{})}}); }catch{}
-    if(!cur()) return;
-    for(const [d,v] of Object.entries(statsPend)) bumpDay(stats.days,d,v.n,v.ok);   // ответы, ещё не дошедшие до сервера
-    if(u&&!store.demo) await moveGuestProgress();
-    if(cur()) route(); });
+    // страница показывается сразу; настройки, статистика и перенос гостевого прогресса - в фоне (данные приходят из кэша подписок)
+    loadStats(cur); route();
+    if(u) loadPrefs(cur);
+    if(u&&!store.demo&&localProg.list().length) moveGuestProgress().then(()=>{ if(cur()) softRefresh(); },e=>console.error(e));
+  });
+  // изменения с другого устройства: статистика пересчитывается, открытая страница (главная, набор, статистика) тихо обновляется
+  store.onChange(kind=>{ if(kind==="stats") loadStats(()=>true); else if(kind==="prefs") loadPrefs(()=>true); else softRefresh(); });
 })();

@@ -38,25 +38,33 @@ export const QT={
 export const RECALL_TYPES=["rct","rcd","rcl"];
 export const RECALL_GRADES=["Не вспомнил","Трудно","Вспомнил","Легко"];
 // похожие неправильные варианты (бета): общий ключ или компонент (hanzi.json), тот же слог пиньиня в другом тоне, похожий перевод
+/* Признаки карточки для сравнения считаются один раз и запоминаются (WeakMap по объекту карточки):
+   подбор вариантов вызывается на каждом вопросе, а в колоде ежедневного теста бывает больше тысячи карточек. */
+const FEAT=new WeakMap();
+function feat(x){ let f=FEAT.get(x); if(f&&f.hz===!!HANZI) return f;
+  const ds=HANZI?[...x.t].map(compsOf).filter(Boolean):[];
+  f={hz:!!HANZI, k0:x.p?pinyinKey(x.p,false):"", k1:pinyinKey(x.p||"",true),
+    parts:new Set(ds.flatMap(d=>d.parts)), rads:new Set(ds.map(d=>d.rad).filter(Boolean)),
+    words:new Set(normAns(x.d).split(" ").filter(z=>z.length>=3))};
+  f.syl=f.k0.split("|").filter(Boolean); FEAT.set(x,f); return f; }
+const meets=(a,b)=>{ for(const v of a) if(b.has(v)) return true; return false; };
+export const pinKey=x=>feat(x).k1;   // пиньинь с тонами (для омофонов)
 export function simScore(c,x){
-  let sc=0;
-  if(HANZI){ const ca=[...c.t].map(compsOf).filter(Boolean), xa=[...x.t].map(compsOf).filter(Boolean);
-    const cp=new Set(ca.flatMap(d=>d.parts)), cr=new Set(ca.map(d=>d.rad).filter(Boolean));
-    if(xa.some(d=>d.parts.some(p=>cp.has(p)))) sc+=3; if(xa.some(d=>d.rad&&cr.has(d.rad))) sc+=2; }
-  if(c.p&&x.p){ const a=pinyinKey(c.p,false), b=pinyinKey(x.p,false);
-    if(a&&a===b) sc+=3; else if(a.split("|").filter(Boolean).some(y=>b.split("|").includes(y))) sc+=2; }
-  const w=v=>normAns(v).split(" ").filter(z=>z.length>=3), cw=new Set(w(c.d)); if(w(x.d).some(z=>cw.has(z))) sc+=2;
+  let sc=0; const a=feat(c), b=feat(x);
+  if(HANZI){ if(meets(b.parts,a.parts)) sc+=3; if(meets(b.rads,a.rads)) sc+=2; }
+  if(a.k0&&b.k0){ if(a.k0===b.k0) sc+=3; else if(a.syl.some(y=>b.syl.includes(y))) sc+=2; }
+  if(meets(b.words,a.words)) sc+=2;
   return sc;
 }
 export function pickWrong(pool,c,field,deck,k){
   if(!deck.similar) return shuffle(pool).slice(0,k);
-  const byVal=new Map(); deck.cards.forEach(x=>{ const v=x[field]; if(pool.includes(v)&&!byVal.has(v)) byVal.set(v,x); });
+  const want=new Set(pool), byVal=new Map(); deck.cards.forEach(x=>{ const v=x[field]; if(want.has(v)&&!byVal.has(v)) byVal.set(v,x); });
   return [...byVal.entries()].map(([v,x])=>[v,simScore(c,x)+Math.random()*0.9]).sort((a,b)=>b[1]-a[1]).slice(0,k).map(a=>a[0]);
 }
 export const Q_FIELD={td:"d",dt:"t",tp:"p",lt:"t",ld:"d",pt:"p"};
 export const enoughOpts=(deck,t)=>!Q_FIELD[t]||new Set(deck.cards.map(c=>c[Q_FIELD[t]]).filter(Boolean)).size>=2;
 // неправильные варианты «пиньинь → иероглиф»: без омофонов (тот же пиньинь - иначе правильных ответов два)
-export const ptPool=(c,deck)=>[...new Set(deck.cards.filter(x=>x.t!==c.t&&pinyinKey(x.p||"",true)!==pinyinKey(c.p,true)).map(x=>x.t))];
+export const ptPool=(c,deck)=>{ const k=pinKey(c); return [...new Set(deck.cards.filter(x=>x.t!==c.t&&pinKey(x)!==k).map(x=>x.t))]; };
 export const fieldHtml=(f,v)=>f==="p"?toneHtml(v):f==="t"?`<span class="${[...v].length<=3?"big-opt":""}">${hz(v)}</span>`:esc(v);
 export function makeQ(type,c,deck,o={}){
   if(QT[type]&&QT[type].num) return makeNumQ(type,c);

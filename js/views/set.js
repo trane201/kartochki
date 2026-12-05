@@ -8,7 +8,7 @@ import { store, user } from "../state.js";
 import { emptyProgress, setCache } from "../store.js";
 import { spkBtn } from "../tts.js";
 import { STAR_MODES, hasCJK, loading, noteHtml, starHtml, wireStar } from "../ui.js";
-import { $, $$, app, errText, esc, hash, plural, toast } from "../util.js";
+import { $, $$, SET_ROWS_FIRST, SET_ROWS_PAUSE_MS, SET_ROWS_STEP, app, errText, esc, hash, plural, toast } from "../util.js";
 
 /* ---------- Страница набора ---------- */
 export async function viewSet(id){
@@ -19,6 +19,8 @@ export async function viewSet(id){
   const di=dueInfo(deck), stars=deck.cards.filter(deck.isStar).length;
   if(!own) store.saveProgress(id,{title:s.title,opened:Date.now()});
   const rowHtml=c=>`<tr data-cid="${esc(c.id)}"><td>${hz(c.t)}${spkBtn(c,"inline")}${settings.beta&&leech(deck.fsrsState(c))?` <span class="badge warn" title="Часто забывается">трудная</span>`:""}${pronHtml(c)}</td><td>${esc(c.d)}${noteHtml(c)}</td><td class="acts">${starHtml(deck.isStar(c))}${own?`<button class="iconb" data-edit title="Изменить карточку" aria-label="Изменить">✎</button>`:""}</td></tr>`;
+  // длинный список рисуем частями: первые строки сразу, остальные - следом, не задерживая показ страницы (тихое обновление - целиком)
+  const first=loading.quiet?Infinity:SET_ROWS_FIRST;
   app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a>${s.folder?` <span class="muted">· ${esc(s.folder)}</span>`:""}</p>
     <h1>${esc(s.title)}</h1>${s.description?`<p class="muted">${esc(s.description)}</p>`:""}
     <div class="panel"><div class="row" style="justify-content:space-between"><span>${plural(N,"карточка","карточки","карточек")}</span><span class="muted small">знаю ${known} из ${N} · в долгой памяти ${di.long}</span></div>
@@ -44,13 +46,13 @@ export async function viewSet(id){
     </div>
     <div class="row" style="margin-top:10px"><span class="muted small">Скачать набор:</span><button class="btn small" id="xx">Excel</button><button class="btn small" id="xc">CSV</button></div>
     <div class="row" style="justify-content:space-between;align-items:flex-end"><h2>Все карточки</h2>${hasCJK(deck.cards)?`<label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="dcp" ${settings.decomp?"checked":""}> разбор иероглифов</label><label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="hwc" ${settings.hwMode!=="print"?"checked":""}> пропись</label>`:""}</div>
-    <div class="panel" style="padding:4px 8px"><table id="ctab">${deck.cards.map(rowHtml).join("")}</table>
+    <div class="panel" style="padding:4px 8px"><table id="ctab"><tbody>${deck.cards.slice(0,first).map(rowHtml).join("")}</tbody></table>
     ${own?`<button class="btn ghost small" id="addc" style="margin:6px 0">+ Добавить карточку</button>`:""}</div>`;
   const showDecomp=()=>{ $$("#ctab tr.dec-row").forEach(r=>r.remove()); if(!settings.decomp) return;
     $$("#ctab tr[data-cid]").forEach(tr=>{ const c=deck.cards.find(x=>x.id===tr.dataset.cid); if(!c) return; const h=decompHtml(c,deck);
       if(h) tr.insertAdjacentHTML("afterend",`<tr class="dec-row"><td colspan="3" style="border-top:0;padding-top:0;font-weight:400">${h}</td></tr>`); }); };
   const hwc=$("#hwc"); if(hwc) hwc.onchange=()=>{ settings.hwMode=hwc.checked?(settings.hwMode==="print"?"both":settings.hwMode):"print"; saveSettings();   // перерисовываем только строки таблицы
-    $("#ctab").innerHTML=deck.cards.map(rowHtml).join(""); $$("#ctab tr[data-cid]").forEach(bindRow); showDecomp(); };
+    $("#ctab tbody").innerHTML=deck.cards.map(rowHtml).join(""); $$("#ctab tr[data-cid]").forEach(bindRow); showDecomp(); };
   const dcp=$("#dcp"); if(dcp){ dcp.onchange=()=>{ settings.decomp=dcp.checked; saveSettings(); if(settings.decomp&&!HANZI) loadHanzi().then(showDecomp); showDecomp(); }; if(settings.decomp){ if(!HANZI) loadHanzi().then(showDecomp); showDecomp(); } }
   const bindRow=tr=>{
     const c=deck.cards.find(x=>x.id===tr.dataset.cid); if(!c) return;
@@ -58,6 +60,12 @@ export async function viewSet(id){
     const eb=tr.querySelector("[data-edit]"); if(eb) eb.onclick=()=>editRow(tr,c);
   };
   $$("#ctab tr[data-cid]").forEach(bindRow);
+  if(N>first){ let i=first; const tb=$("#ctab tbody");
+    const step=()=>{ if(!lv()||!tb.isConnected) return;
+      const part=deck.cards.slice(i,i+SET_ROWS_STEP); tb.insertAdjacentHTML("beforeend",part.map(rowHtml).join(""));
+      [...tb.querySelectorAll("tr[data-cid]")].slice(i).forEach(bindRow); i+=part.length;
+      if(i<deck.cards.length) setTimeout(step,SET_ROWS_PAUSE_MS); else if(settings.decomp) showDecomp(); };
+    requestAnimationFrame(()=>setTimeout(step,SET_ROWS_PAUSE_MS)); }   // сначала браузер показывает страницу, потом дорисовываем
   const saveCards=async cards=>{ const cur=setCache.get(id)||s; const upd={...cur,cards}; await store.saveSet(upd); setCache.set(id,{...upd,updatedAt:Date.now()}); };
   const editRow=(tr,c)=>{
     const isNew=!c;
@@ -83,7 +91,7 @@ export async function viewSet(id){
       try{ await saveCards(cur.filter(x=>x.id!==c.id)); }catch(e){ return toast(`Не удалось удалить: ${errText(e)}`); }
       toast("Карточка удалена"); viewSet(id); };
   };
-  const addc=$("#addc"); if(addc) addc.onclick=()=>{ const tr=document.createElement("tr"); $("#ctab").appendChild(tr); addc.style.display="none"; editRow(tr,null); tr.scrollIntoView({block:"center"}); };
+  const addc=$("#addc"); if(addc) addc.onclick=()=>{ const tr=document.createElement("tr"); $("#ctab tbody").appendChild(tr); addc.style.display="none"; editRow(tr,null); tr.scrollIntoView({block:"center"}); };
   $("#xx").onclick=()=>exportXlsx(s).catch(e=>toast(e.message));
   $("#xc").onclick=()=>exportCsv(s);
   const sh=$("#sh"); if(sh) sh.onclick=async()=>{

@@ -32,6 +32,11 @@ async def main():
     pre = re.findall(r'href="(js/[^"]+)"', open(os.path.join(ROOT, "index.html"), encoding="utf-8").read())
     check(all(os.path.exists(os.path.join(ROOT, x)) for x in pre), f"index.html: modulepreload указывает на существующие файлы")
 
+    # версия Firebase одна и та же в util.js, sw.js и index.html (предзагрузка модулей)
+    ver = re.search(r'FB_VERSION = "([^"]+)"', open(os.path.join(ROOT, "js", "util.js"), encoding="utf-8").read()).group(1)
+    html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
+    check(f"firebasejs/{ver}/" in sw and f"firebasejs/{ver}/" in html, f"версия Firebase {ver} совпадает в util.js, sw.js и index.html")
+
     d = site_copy()
     try:
         with server(d) as url:
@@ -66,6 +71,26 @@ async def main():
                     await pg.evaluate(f"location.hash='{h}'"); await pg.wait_for_timeout(900)
                     check(await pg.query_selector(sel) is not None, f"без сети: {what}")
                 check(not errs, f"без сети: нет ошибок JavaScript {errs[:2]}")
+                await ctx.set_offline(False)
+
+                # новая версия сайта: файлы отдаются из кэша, новая версия скачивается в фоне -> плашка; включается по кнопке
+                # или при следующем открытии, а не посреди занятия
+                util_js = os.path.join(d, "js", "util.js")
+                served = "fetch('js/util.js').then(r=>r.text())"
+                async def publish(mark):
+                    open(util_js, "a", encoding="utf-8").write(f"\n// {mark}\n")
+                    await pg.evaluate("navigator.serviceWorker.controller.postMessage('check')")
+                    await pg.wait_for_selector("#upd", timeout=15000)
+                await pg.evaluate(f"location.hash='#/study/{sid}/test'"); await pg.wait_for_selector("#go")
+                await publish("версия-2")
+                check("версия-2" not in await pg.evaluate(served), "новая версия: до нажатия «Обновить» работают прежние файлы")
+                check(await pg.query_selector("#go") is not None, "новая версия: занятие не прерывается (без перезагрузки)")
+                await pg.click("#updgo"); await pg.wait_for_load_state("load"); await pg.wait_for_timeout(1200)
+                check("версия-2" in await pg.evaluate(served) and not await pg.query_selector("#upd"), "новая версия: «Обновить» включает её")
+                await publish("версия-3")
+                await pg.reload(); await pg.wait_for_timeout(1200)
+                check("версия-3" in await pg.evaluate(served), "новая версия: без нажатия включается при следующем открытии")
+                check(not errs, f"обновление: нет ошибок JavaScript {errs[:2]}")
                 await ctx.close(); await browser.close()
     finally:
         shutil.rmtree(d, ignore_errors=True)
