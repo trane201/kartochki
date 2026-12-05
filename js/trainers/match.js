@@ -1,3 +1,4 @@
+import { labels } from "../kinds.js";
 import { hwBtn, hz } from "../hanzi.js";
 import { sayLang } from "../quiz.js";
 import { alive } from "../router.js";
@@ -27,8 +28,8 @@ export function matchGame(deck,o){
   const pick=shuffle(uniq).slice(0,Math.min(6,uniq.length)); let left=pick.length;
   const tiles=shuffle([...pick.map(c=>({c,type:"t"})),...pick.map(c=>({c,type:"d"}))]);
   app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:8px;flex-wrap:nowrap"><span class="muted small"><b id="tm">0,0 с</b>${o.best?` · рекорд ${fmt(o.best)}`:""}</span>${hasCJK(pick)?hwBtn():""}</span></div>
-    <p class="muted small" style="margin:0">Нажмите на иероглиф, затем на его перевод. Каждая ошибка добавляет 1 секунду.</p>
-    <div class="match">${tiles.map((x,k)=>`<button class="mt ${x.type==="t"&&[...x.c.t].length<=4?"term":""}" data-k="${k}">${x.type==="t"?hz(x.c.t):esc(x.c.d)}</button>`).join("")}</div>`;
+    <p class="muted small" style="margin:0">Нажмите на ${labels(deck.kind).t}, затем на ${deck.kind==="none"?"его определение":"его перевод"}. Каждая ошибка добавляет 1 секунду.</p>
+    <div class="match">${tiles.map((x,k)=>`<button class="mt ${x.type==="t"&&[...x.c.t].length<=4?"term":""}" data-k="${k}">${x.type==="t"?hz(x.c.t,x.c.kind):esc(x.c.d)}</button>`).join("")}</div>`;
   const tick=()=>{ const el=$("#tm"); if(el) el.textContent=fmt((pausedAt||Date.now())-t0+miss*1000); };
   $$(".mt").forEach(b=>b.onclick=()=>{
     const k=+b.dataset.k, x=tiles[k];

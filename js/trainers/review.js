@@ -1,6 +1,7 @@
+import { labels } from "../kinds.js";
 import { isDue } from "../deck.js";
-import { HANZI, decompHtml, hasHan, hasPron, hwBtn, hz, loadHanzi, pronHtml, termCls } from "../hanzi.js";
-import { toneHtml } from "../pinyin.js";
+import { HANZI, decompHtml, hasPron, hwBtn, hz, loadHanzi, pronHtml, termCls, zhHan } from "../hanzi.js";
+import { pHtml } from "../pinyin.js";
 import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { FSL, fsDay, fsRetr, fsToCard, fsrsApi, ivLabel, nextSrs } from "../srs.js";
@@ -23,7 +24,7 @@ export function viewReview(deck){
       <div class="panel">
         <p style="margin-top:0">К повторению сегодня: <b>${due.length}</b>${fresh.length?` · новых карточек: <b>${fresh.length}</b>`:""}</p>
         ${fresh.length?`<label>Сколько новых добавить</label>${seg({n:String(newCount)},"n",[...[0,5,10,20].filter(v=>v<fresh.length).map(v=>[String(v),String(v)]),[String(fresh.length),"Все ("+fresh.length+")"]])}`:""}
-        <label>Что показывать сначала</label>${seg(settings,"revFront",[["t","Иероглиф"],["d","Перевод"]])}
+        <label>Что показывать сначала</label>${seg(settings,"revFront",[["t",labels(deck.kind).T],["d",labels(deck.kind).D]])}
         <p class="muted small">Сайт показывает карточку в тот день, когда вы вот-вот её забудете: трудные - чаще, лёгкие - через всё более длинные промежутки. Достаточно заниматься понемногу каждый день.</p>
         <button class="btn primary" id="go" ${due.length+newCount?"":"disabled"}>Начать (${due.length+newCount})</button></div>`;
     groupSettings($(".panel",app));
@@ -40,13 +41,13 @@ export function viewReview(deck){
     if(!queue.length) return finish();
     shown=false; const c=queue[0], sched=deck.srs(c);
     const rev=settings.revFront==="d";   // сначала перевод - вспоминаем иероглиф
-    const front=rev?`<div>${esc(c.d)}</div>`:`<div><div${termCls(c.t)}>${hz(c.t)}</div>${settings.pron==="front"?pronHtml(c):""}</div>`;
+    const front=rev?`<div>${esc(c.d)}</div>`:`<div><div${termCls(c.t)}>${hz(c.t,c.kind)}</div>${settings.pron==="front"?pronHtml(c):""}</div>`;
     if(settings.decomp&&!HANZI&&hasCJK([c])) { const lv=alive(); loadHanzi().then(()=>{ if(lv()&&queue[0]===c&&!shown) show(); }); }
-    const back=`<div><div style="font-size:${[...c.t].length<=3?"1.8em":".8em"}">${hz(c.t)}</div>${c.p?`<div class="pron" style="margin:4px 0 14px">${toneHtml(c.p)}</div>`:`<div style="height:12px"></div>`}<div>${esc(c.d)}</div>${noteHtml(c)}${decompHtml(c,deck)}</div>`;
+    const back=`<div><div style="font-size:${[...c.t].length<=3?"1.8em":".8em"}">${hz(c.t,c.kind)}</div>${c.p?`<div class="pron" style="margin:4px 0 14px">${pHtml(c)}</div>`:`<div style="height:12px"></div>`}<div>${esc(c.d)}</div>${noteHtml(c)}${decompHtml(c,deck)}</div>`;
     app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${starHtml(deck.isStar(c))}<span class="muted small">осталось ${queue.length}${sched?"":" · новая"}</span>${gearBtn()}</span></div>
       <div class="flip noanim" id="card"><div class="inner">
-        <div class="face front"><span class="hint">${sched?(rev?"Вспомните иероглиф":"Вспомните ответ"):"Новая карточка"}</span>${rev?"":spkBtn(c)}${front}${hasHan(c.t)&&!rev?hwBtn():""}</div>
-        <div class="face back"><span class="hint">Ответ</span>${spkBtn(c)}${back}${hasHan(c.t)?hwBtn():""}</div></div></div>
+        <div class="face front"><span class="hint">${sched?(rev?"Вспомните "+labels(c.kind).t:"Вспомните ответ"):"Новая карточка"}</span>${rev?"":spkBtn(c)}${front}${zhHan(c)&&!rev?hwBtn():""}</div>
+        <div class="face back"><span class="hint">Ответ</span>${spkBtn(c)}${back}${zhHan(c)?hwBtn():""}</div></div></div>
       <div id="ctl"><button class="btn primary" id="sh" style="width:100%;margin-top:14px">Показать ответ</button></div>
       <p class="center muted small" style="margin:8px 0 0">${matchMedia("(hover:none)").matches?"Нажмите на карточку или кнопку":"Пробел - показать ответ, 1-4 - оценка, S - озвучить"}</p>
 `;
@@ -57,11 +58,11 @@ export function viewReview(deck){
     $("#card").onclick=reveal; $("#sh").onclick=reveal;
   }
   function reviewSettings(root,redraw){   // шестерёнка: вид карточки обновляется сразу, оценки и очередь сохраняются
-    root.innerHTML=`<label>Что показывать сначала</label>${seg(settings,"revFront",[["t","Иероглиф"],["d","Перевод"]])}
-      ${hasPron(deck.cards)&&settings.revFront!=="d"?`<label>Пиньинь</label>${seg(settings,"pron",[["front","Сразу"],["back","Вместе с ответом"]])}`:""}
+    root.innerHTML=`<label>Что показывать сначала</label>${seg(settings,"revFront",[["t",labels(deck.kind).T],["d",labels(deck.kind).D]])}
+      ${hasPron(deck.cards)&&settings.revFront!=="d"?`<label>${labels(deck.kind).P}</label>${seg(settings,"pron",[["front","Сразу"],["back","Вместе с ответом"]])}`:""}
       ${canSpeak?`<label>Озвучка</label>${seg(settings,"autoSpeak",[[false,"По кнопке"],[true,"Сама"]])}`:""}
-      ${hasPron(deck.cards)?SB.toneColors():""}
-      ${hasCJK(deck.cards)?`<label>Разбор иероглифов</label>${seg(settings,"decomp",[[false,"Выкл"],[true,"Вкл"]])}${SB.hand()}`:""}`;
+      ${hasPron(deck.cards)?SB.toneColors(deck):""}${SB.enVoice(deck)}
+      ${hasCJK(deck.cards)?`<label>Разбор иероглифов</label>${seg(settings,"decomp",[[false,"Выкл"],[true,"Вкл"]])}${SB.hand(deck)}`:""}`;
     bindSeg(settings,()=>{ saveSettings(); if(queue.length){ const was=shown; show(); if(was) reveal(); } redraw(); },root);
   }
   function reveal(){

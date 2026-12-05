@@ -4,7 +4,7 @@
 // складывает полный комплект в NEXT и сообщает странице ("update-ready" -> плашка «Доступна новая версия - обновить»).
 // Новая версия включается целиком при следующем открытии страницы (или по кнопке «обновить»), а не посреди занятия,
 // и старые файлы не смешиваются с новыми.
-const CACHE = "kartochki-v7";
+const CACHE = "kartochki-v8";
 const NEXT = CACHE + "-next";
 // Версия Firebase должна совпадать с FB_VERSION в js/util.js и с адресом в index.html
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
@@ -14,7 +14,7 @@ const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 const KAITI = "./fonts/kaiti/";
 // Модули приложения (js/) - все, включая тренажёры, которые грузятся по требованию:
 // иначе без интернета не открылся бы тренажёр, в который ещё не заходили. Новый модуль - добавить сюда.
-const MODULES = ["./js/daily.js", "./js/deck.js", "./js/files.js", "./js/hanzi.js", "./js/main.js",
+const MODULES = ["./js/daily.js", "./js/deck.js", "./js/files.js", "./js/hanzi.js", "./js/kinds.js", "./js/main.js",
   "./js/numbers.js", "./js/pinyin.js", "./js/quiz.js", "./js/router.js", "./js/settings.js",
   "./js/sfx.js", "./js/srs.js", "./js/state.js", "./js/stats.js", "./js/store.js",
   "./js/trainers/basic.js", "./js/trainers/cards.js", "./js/trainers/daily.js", "./js/trainers/endless.js", "./js/trainers/exam.js",

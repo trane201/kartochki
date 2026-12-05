@@ -1,3 +1,4 @@
+import { labels, setKind } from "./kinds.js";
 import { route } from "./router.js";
 import { store } from "./state.js";
 import { emptyProgress, mySetsC, normalizeSet, setCache } from "./store.js";
@@ -12,7 +13,7 @@ export function loadXLSX(){
 }
 export function download(blob,name){ const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },2000); }
 export const safeName=t=>String(t).replace(/[\\/:*?"<>|]+/g," ").trim().slice(0,80)||"набор";
-export const setRows=set=>[["Иероглиф","Пиньинь","Перевод","Заметка"],...set.cards.map(c=>[c.t,c.p||"",c.d,c.n||""])];
+export const setRows=set=>{ const L=labels(setKind(set)); return [[L.T,L.P||"Транскрипция",L.D,"Заметка"],...set.cards.map(c=>[c.t,c.p||"",c.d,c.n||""])]; };
 export async function exportXlsx(set){
   const X=await loadXLSX(), ws=X.utils.aoa_to_sheet(setRows(set));
   ws["!cols"]=[{wch:14},{wch:18},{wch:40},{wch:40}];
@@ -30,13 +31,13 @@ export async function readTableFile(file){
   const X=await loadXLSX();
   const wb=/\.(csv|tsv)$/.test(n)?X.read(await file.text(),{type:"string"}):X.read(await file.arrayBuffer(),{type:"array"});
   const rows=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:"",raw:false}).map(r=>r.map(v=>String(v).replace(/[\t\r\n]+/g," ").trim())).filter(r=>r.some(Boolean));
-  if(rows.length&&/^(термин|иероглиф|term|word|слово|hanzi|汉字|front)/i.test(rows[0][0]||"")) rows.shift();
+  if(rows.length&&/^(термин|иероглиф|term|word|слово|hanzi|汉字|front|понятие|вопрос)/i.test(rows[0][0]||"")) rows.shift();
   return {rows};
 }
 export async function backupAll(){
   const mine=await mySetsC(), out={app:"kartochki",version:1,exported:new Date().toISOString(),sets:[]};
   for(const set of mine){ const pr=await store.getProgress(set.id);
-    out.sets.push({title:set.title,description:set.description||"",folder:set.folder||"",lang:set.lang||"auto",public:!!set.public,cards:set.cards,
+    out.sets.push({title:set.title,description:set.description||"",folder:set.folder||"",lang:set.lang||"auto",...(set.voice===false?{voice:false}:{}),public:!!set.public,cards:set.cards,
       progress:{known:pr.known||[],srs:pr.srs||{},fsrs:pr.fsrs||{},miss:pr.miss||{},missAt:pr.missAt||{},starred:pr.starred||[]}}); }
   download(new Blob([JSON.stringify(out)],{type:"application/json"}),`kartochki-${dayStr(today())}.json`);
   toast(`Скачано: ${plural(out.sets.length,"набор","набора","наборов")}`);
@@ -49,7 +50,7 @@ export async function restoreBackup(file){
   for(const x of list){
     const cards=normalizeSet({cards:x.cards}).cards.slice(0,MAX_CARDS).map(({id,t,d,p,n})=>({id,t,d,...(p?{p}:{}),...(n?{n}:{})}));
     if(!cards.length) continue;
-    const nid=await store.saveSet({title:x.title.slice(0,200),description:String(x.description||""),folder:String(x.folder||""),lang:String(x.lang||"auto"),public:false,cards});
+    const nid=await store.saveSet({title:x.title.slice(0,200),description:String(x.description||""),folder:String(x.folder||""),lang:String(x.lang||"auto"),...(x.voice===false?{voice:false}:{}),public:false,cards});
     const pr=x.progress||{}, obj=v=>v&&typeof v==="object"&&!Array.isArray(v)?v:{}, arr=v=>Array.isArray(v)?v:[];
     await store.resetProgress(nid,{...emptyProgress(arr(pr.starred)),known:arr(pr.known),srs:obj(pr.srs),fsrs:obj(pr.fsrs),miss:obj(pr.miss),missAt:obj(pr.missAt)});
   }
@@ -78,7 +79,7 @@ export function splitLine(line, sep, n){
   parts.push(rest);
   return parts.length>1?parts:null;
 }
-/* cols=2: иероглиф | перевод; cols=3: иероглиф | пиньинь | перевод
+/* cols=2: термин | перевод; cols=3: термин | транскрипция (пиньинь) | перевод
    (строка только из двух частей в режиме 3 тоже принимается - без пиньиня) */
 export function parseCards(text, sep, cols){
   const cards=[], bad=[];

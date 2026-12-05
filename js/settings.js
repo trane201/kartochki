@@ -2,7 +2,7 @@ import { store, user } from "./state.js";
 import { LS } from "./util.js";
 
 /* ---------- Настройки (в браузере) ---------- */
-export const settings = { beta:false, hand:true, nOpts:"6", tones:true, autoSpeak:false, front:"t", revFront:"t", pron:"front", shuffle:false, onlyNew:false, decomp:false, sound:true, showPron:true, sayAsk:true, toneSound:false, ...LS.get("kartochki_settings",{}) };
+export const settings = { beta:false, hand:true, nOpts:"6", tones:true, autoSpeak:false, front:"t", revFront:"t", pron:"front", shuffle:false, onlyNew:false, decomp:false, sound:true, showPron:true, sayAsk:true, toneSound:false, enVoice:"en-US", ...LS.get("kartochki_settings",{}) };
 export const saveSettings = () => { settings.hand=settings.hwMode!=="print"; LS.set("kartochki_settings", settings); if(settings.hand) loadHandFont();
   if(saveSettings.beta!==settings.beta){ saveSettings.beta=settings.beta; if(typeof store!=="undefined"&&store&&user&&store.savePrefs) store.savePrefs({beta:!!settings.beta}); } };   // бета-режим - в профиле
 /* Рукописный вариант иероглифов: классический печатный кайшу 楷体 - AR PL KaitiM GB (Arphic Public License), fonts/kaiti/.

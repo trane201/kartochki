@@ -1,5 +1,5 @@
 import { hz } from "./hanzi.js";
-import { toneHtml } from "./pinyin.js";
+import { pHtml, toneHtml } from "./pinyin.js";
 import { LS, esc, shuffle } from "./util.js";
 
 /* ---------- Раздел «Числа»: китайские числительные 0-100, задания генерируются ---------- */
@@ -17,7 +17,7 @@ export function numHanzi(n){
   return NUM_D[t]+"十"+(u?NUM_D[u]:"");        // 二十, 二十一 …
 }
 export const numPinyin=n=>joinPy([...numHanzi(n)].map(ch=>NUM_PY[ch]));
-export const NUM_CARDS=[...Array(101)].map((_,n)=>({id:"n"+n,num:n,t:numHanzi(n),p:numPinyin(n),d:String(n),lang:"zh-CN",sid:"numbers"}));
+export const NUM_CARDS=[...Array(101)].map((_,n)=>({id:"n"+n,num:n,t:numHanzi(n),p:numPinyin(n),d:String(n),lang:"zh-CN",kind:"zh",tts:"zh-CN",voice:true,sid:"numbers"}));
 window.kartochkiNumbers={hanzi:numHanzi,pinyin:numPinyin};   // для автотеста
 export const NUM_LEVELS=[["1","0-10",n=>n<=10],["2","11-19",n=>n>=11&&n<=19],["3","Десятки 20-90",n=>n>=20&&n<=90&&n%10===0],["4","Любые 0-99",n=>n<=99],["5","100",n=>n===100]];
 export const NUM_OPTS_KEY="kartochki_numbers_opts";
@@ -37,10 +37,10 @@ export function numDistractors(n){
   return [...shuffle(out.slice(0,4)), ...out.slice(4)].slice(0,3);
 }
 export const numBig=c=>`<div class="numbig">${esc(c.d)}</div>`;
-export const numZh=(c,py)=>`<div class="big">${hz(c.t)}</div>${py?`<div class="pron">${toneHtml(c.p)}</div>`:""}`;
+export const numZh=(c,py)=>`<div class="big">${hz(c.t,c.kind)}</div>${py?`<div class="pron">${pHtml(c)}</div>`:""}`;
 export function makeNumQ(type,c){
   const o=numOpt(), py=o.py!==false;
-  const base={type,card:c,say:"after",ansHtml:`${hz(c.t)} ${toneHtml(c.p)} - ${esc(c.d)}`};
+  const base={type,card:c,say:"after",ansHtml:`${hz(c.t,c.kind)} ${pHtml(c)} - ${esc(c.d)}`};
   if(type==="nb") return {...base,kind:"build",py,head:"Число",prompt:"Соберите число по-китайски и нажмите «Проверить»",askHtml:numBig(c),ans:c.t};
   if(type==="ncz") return {...base,kind:"choice",head:"Число",prompt:"Как это по-китайски?",askHtml:numBig(c),ans:c.t,
     options:shuffle([c.t,...numDistractors(c.num).map(numHanzi)]),optHtml:v=>`<span class="big-opt">${hz(v)}</span>${py?` <span class="muted small">${toneHtml(joinPy([...v].map(ch=>NUM_PY[ch])))}</span>`:""}`};
@@ -48,8 +48,8 @@ export function makeNumQ(type,c){
     options:shuffle([c.d,...numDistractors(c.num).map(String)]),optHtml:v=>`<b style="font-size:22px">${esc(v)}</b>`};
   const w={...base,kind:"write",numeric:true,prompt:"Напишите число цифрами",ans:c.d,placeholder:"например 23"};
   if(type==="nra") return {...w,head:"Прослушайте",say:"listen",askHtml:""};
-  if(type==="nrp") return {...w,head:"Пиньинь",askHtml:`<div class="numpy">${toneHtml(c.p)}</div>`};
-  return {...w,head:"Иероглифы",askHtml:`<div class="big">${hz(c.t)}</div>`};
+  if(type==="nrp") return {...w,head:"Пиньинь",askHtml:`<div class="numpy">${pHtml(c)}</div>`};
+  return {...w,head:"Иероглифы",askHtml:`<div class="big">${hz(c.t,c.kind)}</div>`};
 }
 export function buildHtml(q,cfg){
   const keys=["一","二","三","四","五","六","七","八","九","零","十","百"];

@@ -1,7 +1,7 @@
 import { DAILY_RETURNS_MAX, DAILY_RETURN_MAX, DAILY_RETURN_MIN, DAILY_TYPES, dLastSeen, dailyDoneToday, dailyOrder, dailyPlanBeta, dailyPlanNormal, dailyStreak, loadDailyDeck } from "../daily.js";
 import { leech } from "../deck.js";
 import { HANZI, decompHtml, hz, loadHanzi } from "../hanzi.js";
-import { toneHtml } from "../pinyin.js";
+import { pHtml } from "../pinyin.js";
 import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz, wrongTable } from "../quiz.js";
 import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
@@ -18,7 +18,7 @@ export function viewDaily(){
     if(!lv()) return;
     if(!deck||deck.cards.length<2){ app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Ежедневный тест</h1><div class="panel">Для ежедневного теста нужны наборы карточек - создайте свой или дождитесь общих наборов.</div>`; return; }
     const beta=!!settings.beta;
-    if(beta&&!HANZI) await loadHanzi();   // похожие варианты и разбор иероглифов
+    if(beta&&!HANZI&&deck.hasZh) await loadHanzi();   // похожие варианты и разбор иероглифов
     if(!lv()) return;
     deck.similar=beta;
     const plan=beta?dailyPlanBeta(deck):dailyPlanNormal(deck);
@@ -94,8 +94,8 @@ export function dailyResult(deck,res,{N,acc,right,beta,leeches=[],tomorrow}){
 // «Разобрать трудные» (бета): разбор иероглифа, тоны, озвучка, затем «вспомни сам»
 export function viewLeeches(deck,list){
   app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Трудные карточки <span class="badge">бета</span></h1>
-    <p class="muted small">Эти карточки вы забывали ${FSRS_LEECH} раз и больше. Рассмотрите состав иероглифа, тоны и послушайте слово, затем проверьте себя.</p>
-    ${list.map(c=>`<div class="panel" style="margin-bottom:10px;position:relative">${spkBtn(c)}<div class="big">${hz(c.t)}</div>${c.p?`<div class="pron" style="font-size:20px">${toneHtml(c.p)}</div>`:""}<div style="margin-top:6px">${esc(c.d)}</div>${noteHtml(c)}${decompHtml(c,deck,true)}</div>`).join("")}
+    <p class="muted small">Эти карточки вы забывали ${FSRS_LEECH} раз и больше. ${list.some(c=>c.kind==="zh")?"Рассмотрите состав иероглифа, тоны и послушайте слово":"Посмотрите на них ещё раз"+(list.some(c=>c.lang!=="off")?" и послушайте":"")}, затем проверьте себя.</p>
+    ${list.map(c=>`<div class="panel" style="margin-bottom:10px;position:relative">${spkBtn(c)}<div class="big">${hz(c.t,c.kind)}</div>${c.p?`<div class="pron" style="font-size:20px">${pHtml(c)}</div>`:""}<div style="margin-top:6px">${esc(c.d)}</div>${noteHtml(c)}${decompHtml(c,deck,true)}</div>`).join("")}
     <div class="row"><button class="btn primary" id="rc">Вспомнить сам</button><a class="btn ghost" href="#/">На главную</a></div>`;
   $("#rc").onclick=()=>{ const again=()=>runList(deck,shuffle(list).map(c=>()=>makeQ("rct",c,deck)),{again,title:"Трудные карточки"},{rich:true}); again(); };
 }

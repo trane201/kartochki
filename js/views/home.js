@@ -1,7 +1,8 @@
 import { dailyTile } from "../daily.js";
 import { progDue } from "../deck.js";
 import { backupAll, restoreBackup } from "../files.js";
-import { pinyinKey, toneHtml } from "../pinyin.js";
+import { kindName, setKind } from "../kinds.js";
+import { pHtml, pinyinKey } from "../pinyin.js";
 import { alive, hs, route, setHs } from "../router.js";
 import { settings } from "../settings.js";
 import { isAdmin, store, user } from "../state.js";
@@ -20,9 +21,9 @@ export async function viewHome(fromRoute){
   if(!user){
     app.innerHTML=`<div class="panel center" style="padding:32px 20px">
       <h1>Учите с карточками и тестами</h1>
-      <p class="muted">Создавайте наборы, вставляя список «иероглиф - пиньинь - перевод», учите на телефоне и компьютере, делитесь ссылкой.</p>
+      <p class="muted">Слова любого языка, термины, определения: вставьте список «слово - перевод», учите на телефоне и компьютере, делитесь ссылкой.</p>
       <div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="#/login">Войти или зарегистрироваться</a></div>
-    </div>${numbersTile()}${localSt.length?`<h2>Открытые по ссылке</h2><div class="grid">${localSt.map(studyCard).join("")}</div>`:""}`;
+    </div>${localSt.length?`<h2>Открытые по ссылке</h2><div class="grid">${localSt.map(studyCard).join("")}</div>`:""}`;
     bindRemove(); return;
   }
   loading(); const lv=alive();
@@ -43,6 +44,8 @@ export async function viewHome(fromRoute){
   const anySrs=studying.some(x=>(x.srs&&Object.keys(x.srs).length)||(settings.beta&&x.fsrs&&Object.keys(x.fsrs).length));
   let stars=0;
   [...mine,...shared,...avail].forEach(s=>{ const sr=new Set(stMap[s.id]?.starred||[]); s.cards.forEach(c=>{ if(sr.has(c.id)) stars++; }); });
+  // китайские подсказки и «Числа по-китайски» - только если у пользователя есть китайские наборы (свои, открытые или изучаемые общие)
+  const hasZh=[...mine,...avail,...shared.filter(x=>stMap[x.id])].some(x=>setKind(x)==="zh"), anyZh=hasZh||shared.some(x=>setKind(x)==="zh");
   const sel=homeSel;
   const allIds=[...shared,...mine,...other.filter(s=>!s.gone)].map(s=>s.id);   // для «Выбрать все»
   // папки
@@ -56,21 +59,21 @@ export async function viewHome(fromRoute){
   const setTile=s=>{ const pr=stMap[s.id]||{}; const d=s.cards.filter(c=>progDue(pr,c.id,t)).length;
     return `<a class="panel setcard ${sel&&sel.has(s.id)?"sel":""}" href="#/set/${s.id}" data-id="${s.id}">${sel?`<span class="chk"></span>`:""}
       <b>${esc(s.title)}</b><span class="muted small">${plural(s.cards.length,"карточка","карточки","карточек")}</span>
-      ${s.shared?` <span class="badge">общий</span>`:s.public?` <span class="badge">по ссылке</span>`:""}${d?` <span class="badge warn">повторить ${d}</span>`:""}</a>`; };
+      <span class="badge kind">${kindName(setKind(s))}</span>${s.shared?` <span class="badge">общий</span>`:s.public?` <span class="badge">по ссылке</span>`:""}${d?` <span class="badge warn">повторить ${d}</span>`:""}</a>`; };
   app.innerHTML=`${demoNote()}
     <div class="row" style="justify-content:space-between"><h1>${shared.length?"Наборы":"Мои наборы"}</h1>
       <div class="row">${mine.length+other.length+shared.length>1?`<button class="btn" id="selmode">${sel?"Отменить выбор":"Выбрать несколько"}</button>`:""}<a class="btn primary" href="#/new">+ Новый набор</a></div></div>
     ${due?`<a class="panel row" href="#/study/all/review" style="justify-content:space-between;margin-bottom:14px;color:var(--text)"><span><b>Повторение на сегодня</b><br><span class="muted small">${plural(due,"карточка ждёт","карточки ждут","карточек ждут")} повторения во всех наборах</span></span><span class="btn primary">Начать</span></a>`
       :anySrs?`<div class="note">На сегодня всё повторено. Новые карточки можно добавить в повторение на странице набора.</div>`:""}
-    ${dailyTile()}${numbersTile()}
+    ${dailyTile()}${hasZh?numbersTile():""}
     ${stars?`<div class="panel row" style="justify-content:space-between;margin-bottom:14px"><span>★ Отмеченные карточки: <b>${stars}</b></span><span class="row" style="gap:6px">${STAR_MODES.map(([m,l])=>`<a class="btn small" href="#/study/all/${m}/star">${l}</a>`).join("")}</span></div>`:""}
-    ${mine.length+other.length+shared.length?`<input type="search" id="q" placeholder="Поиск по всем карточкам: иероглиф, пиньинь или перевод" style="margin-bottom:6px"><div id="sr"></div>`:""}
+    ${mine.length+other.length+shared.length?`<input type="search" id="q" placeholder="Поиск по всем карточкам" style="margin-bottom:6px"><div id="sr"></div>`:""}
     <div id="sets">${shared.length?`<h2>Общие наборы</h2>${groupHtml(shared,"s")}<h2 style="margin-top:30px">Мои наборы</h2>`:""}
       ${mine.length?groupHtml(mine,"m")
       :`<div class="panel muted">${shared.length?"Здесь появятся ваши собственные наборы. Общие наборы выше можно учить и без них.":"Пока нет наборов. Нажмите «Новый набор» и вставьте список слов."}</div>`}
     ${other.length?`<h2>Открытые по ссылке</h2><div class="grid">${other.map(studyCard).join("")}</div>`:""}</div>
     ${mine.length?`<div class="row" style="margin-top:30px"><span class="muted small">Резервная копия всех наборов и прогресса:</span><button class="btn small" id="bk">Скачать</button><button class="btn small" id="rsb">Восстановить из файла</button><input type="file" id="rsf" accept=".json,application/json" hidden></div>`:""}
-    ${sel?`<div class="selbar"><span class="small muted">Выбрано: ${sel.size}</span><button class="btn small" id="selall">${allIds.every(id=>sel.has(id))?"Снять все":"Выбрать все"}</button><select id="gm" style="width:auto;padding:8px 10px">${ALL_MODES.map(([m,l])=>`<option value="${m}" ${m===homeGm?"selected":""}>${l}</option>`).join("")}</select>
+    ${sel?`<div class="selbar"><span class="small muted">Выбрано: ${sel.size}</span><button class="btn small" id="selall">${allIds.every(id=>sel.has(id))?"Снять все":"Выбрать все"}</button><select id="gm" style="width:auto;padding:8px 10px">${ALL_MODES.filter(([m])=>m!=="tones"||anyZh).map(([m,l])=>`<option value="${m}" ${m===homeGm?"selected":""}>${l}</option>`).join("")}</select>
       <label class="small" style="display:inline-flex;gap:6px;align-items:center;margin:0;font-weight:400"><input type="checkbox" id="gs" ${homeGs?"checked":""}> только ★</label>
       <button class="btn small primary" id="gogo" ${sel.size?"":"disabled"}>Начать</button></div>`:""}`;
   bindRemove();
@@ -108,7 +111,7 @@ export async function search(qs, mine, other){
     if(hit){ res.push({s,c}); if(res.length>=SEARCH_MAX) break; }
   }
   if($("#q")?.value.trim().toLowerCase()!==q) return;
-  box.innerHTML=res.length?`<div class="panel" style="padding:4px">${res.map(({s,c})=>`<a class="sres" href="#/set/${s.id}"><b>${esc(c.t)}</b>${c.p?` <span class="pron" style="font-size:14px">${toneHtml(c.p)}</span>`:""} - ${esc(c.d)}<br><span class="muted small">${esc(s.title)}</span></a>`).join("")}</div>`
+  box.innerHTML=res.length?`<div class="panel" style="padding:4px">${res.map(({s,c})=>`<a class="sres" href="#/set/${s.id}"><b>${esc(c.t)}</b>${c.p&&setKind(s)!=="none"?` <span class="pron" style="font-size:14px">${pHtml({...c,kind:setKind(s)})}</span>`:""} - ${esc(c.d)}<br><span class="muted small">${esc(s.title)}</span></a>`).join("")}</div>`
     :`<div class="panel muted">Ничего не найдено</div>`;
 }
 

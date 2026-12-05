@@ -1,28 +1,29 @@
 import { dueInfo, forecast7, forecastHtml, leech, loadDeck } from "../deck.js";
 import { exportCsv, exportXlsx } from "../files.js";
 import { HANZI, decompHtml, hasPron, hz, loadHanzi, pronHtml } from "../hanzi.js";
-import { toneable } from "../pinyin.js";
+import { kindName, labels } from "../kinds.js";
 import { alive, route } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { store, user } from "../state.js";
 import { emptyProgress, setCache } from "../store.js";
-import { spkBtn } from "../tts.js";
-import { STAR_MODES, hasCJK, loading, noteHtml, starHtml, wireStar } from "../ui.js";
+import { LANG_RU, canSpeak, spkBtn, voiceOk, voicesReady } from "../tts.js";
+import { STAR_MODES, bindSeg, hasCJK, loading, modeOk, modesFor, noteHtml, seg, starHtml, wireStar } from "../ui.js";
 import { $, $$, SET_ROWS_FIRST, SET_ROWS_PAUSE_MS, SET_ROWS_STEP, app, errText, esc, hash, plural, toast } from "../util.js";
 
 /* ---------- Страница набора ---------- */
 export async function viewSet(id){
   loading(); const lv=alive();
   const deck=await loadDeck(id); if(!lv()||!deck) return;
-  const s=deck.sets[0], own=!!user&&s.ownerId===user.uid;
+  const s=deck.sets[0], own=!!user&&s.ownerId===user.uid, L=labels(deck.kind), c0=deck.cards[0]||{};
   const known=deck.cards.filter(deck.isKnown).length, N=s.cards.length;
   const di=dueInfo(deck), stars=deck.cards.filter(deck.isStar).length;
   if(!own) store.saveProgress(id,{title:s.title,opened:Date.now()});
-  const rowHtml=c=>`<tr data-cid="${esc(c.id)}"><td>${hz(c.t)}${spkBtn(c,"inline")}${settings.beta&&leech(deck.fsrsState(c))?` <span class="badge warn" title="Часто забывается">трудная</span>`:""}${pronHtml(c)}</td><td>${esc(c.d)}${noteHtml(c)}</td><td class="acts">${starHtml(deck.isStar(c))}${own?`<button class="iconb" data-edit title="Изменить карточку" aria-label="Изменить">✎</button>`:""}</td></tr>`;
+  const rowHtml=c=>`<tr data-cid="${esc(c.id)}"><td>${hz(c.t,c.kind)}${spkBtn(c,"inline")}${settings.beta&&leech(deck.fsrsState(c))?` <span class="badge warn" title="Часто забывается">трудная</span>`:""}${pronHtml(c)}</td><td>${esc(c.d)}${noteHtml(c)}</td><td class="acts">${starHtml(deck.isStar(c))}${own?`<button class="iconb" data-edit title="Изменить карточку" aria-label="Изменить">✎</button>`:""}</td></tr>`;
   // длинный список рисуем частями: первые строки сразу, остальные - следом, не задерживая показ страницы (тихое обновление - целиком)
   const first=loading.quiet?Infinity:SET_ROWS_FIRST;
   app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a>${s.folder?` <span class="muted">· ${esc(s.folder)}</span>`:""}</p>
-    <h1>${esc(s.title)}</h1>${s.description?`<p class="muted">${esc(s.description)}</p>`:""}
+    <h1>${esc(s.title)}</h1><p class="row" style="gap:6px;margin:-6px 0 10px"><span class="badge">${kindName(deck.kind)}</span>${deck.kind!=="none"&&!c0.voice?`<span class="badge">без озвучки</span>`:""}</p>
+    <div id="novoice"></div>${s.description?`<p class="muted">${esc(s.description)}</p>`:""}
     <div class="panel"><div class="row" style="justify-content:space-between"><span>${plural(N,"карточка","карточки","карточек")}</span><span class="muted small">знаю ${known} из ${N} · в долгой памяти ${di.long}</span></div>
     <div class="progress"><i style="width:${N?di.long/N*100:0}%"></i><i class="b" style="width:${N?Math.max(0,known-di.long)/N*100:0}%"></i></div>
     ${settings.beta?`<p class="small" style="margin:10px 0 4px"><b>Сегодня к повторению: ${di.due}</b> <span class="badge">бета</span></p>${forecastHtml(forecast7(deck.cards.map(deck.fsrsState)))}`:""}</div>
@@ -30,14 +31,14 @@ export async function viewSet(id){
       <a class="panel mode" href="#/study/${id}/review"><b>Повторение</b><span class="muted small">${di.due?`<span class="badge warn">${di.due} к повторению</span> `:""}${di.fresh?`новых: ${di.fresh}`:di.due?"":"на сегодня всё"}</span></a>
       <a class="panel mode" href="#/study/${id}/cards"><b>Карточки</b><span class="muted small">Переворачивайте и отмечайте, что знаете</span></a>
       <a class="panel mode" href="#/study/${id}/test"><b>Тест</b><span class="muted small">Выбор ответа из вариантов</span></a>
-      <a class="panel mode" href="#/study/${id}/write"><b>Ввод</b><span class="muted small">Напишите ответ сами${hasPron(s.cards)?" - в том числе пиньинь":""}</span></a>
-      <a class="panel mode" href="#/study/${id}/listen"><b>Аудирование</b><span class="muted small">Слушайте и выбирайте, что прозвучало</span></a>
-      ${deck.cards.some(toneable)?`<a class="panel mode" href="#/study/${id}/tones"><b>Тоны</b><span class="muted small">Выберите пиньинь с правильными тонами</span></a>`:""}
+      <a class="panel mode" href="#/study/${id}/write"><b>Ввод</b><span class="muted small">Напишите ответ сами${hasPron(deck.cards)?" - в том числе "+L.pa:""}</span></a>
+      ${modeOk("listen",deck.cards)?`<a class="panel mode" href="#/study/${id}/listen"><b>Аудирование</b><span class="muted small">Слушайте и выбирайте, что прозвучало</span></a>`:""}
+      ${modeOk("tones",deck.cards)?`<a class="panel mode" href="#/study/${id}/tones"><b>Тоны</b><span class="muted small">Выберите пиньинь с правильными тонами</span></a>`:""}
       <a class="panel mode" href="#/study/${id}/match"><b>Подбор</b><span class="muted small">Соедините пары на время</span></a>
       <a class="panel mode" href="#/study/${id}/exam"><b>Экзамен</b><span class="muted small">Все тренажёры вперемешку, оценка в конце</span></a>
       <a class="panel mode" href="#/study/${id}/endless"><b>Бесконечный</b><span class="muted small">Выбранные тренажёры по кругу, пока не остановитесь</span></a>
     </div>
-    ${stars?`<div class="panel row" style="justify-content:space-between;margin-bottom:12px"><span>★ Отмеченные: <b>${stars}</b></span><span class="row" style="gap:6px">${STAR_MODES.map(([m,l])=>`<a class="btn small" href="#/study/${id}/${m}/star">${l}</a>`).join("")}</span></div>`:""}
+    ${stars?`<div class="panel row" style="justify-content:space-between;margin-bottom:12px"><span>★ Отмеченные: <b>${stars}</b></span><span class="row" style="gap:6px">${modesFor(STAR_MODES,deck.cards).map(([m,l])=>`<a class="btn small" href="#/study/${id}/${m}/star">${l}</a>`).join("")}</span></div>`:""}
     <div class="row">
       ${own?`<button class="btn" id="sh">Поделиться</button><a class="btn" href="#/edit/${id}">Изменить</a>`:""}
       ${!own&&user?`<button class="btn" id="cp">Скопировать к себе</button>`:""}
@@ -45,9 +46,15 @@ export async function viewSet(id){
       ${own?`<button class="btn ghost danger" id="dl">Удалить</button>`:""}
     </div>
     <div class="row" style="margin-top:10px"><span class="muted small">Скачать набор:</span><button class="btn small" id="xx">Excel</button><button class="btn small" id="xc">CSV</button></div>
-    <div class="row" style="justify-content:space-between;align-items:flex-end"><h2>Все карточки</h2>${hasCJK(deck.cards)?`<label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="dcp" ${settings.decomp?"checked":""}> разбор иероглифов</label><label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="hwc" ${settings.hwMode!=="print"?"checked":""}> пропись</label>`:""}</div>
+    <div class="row" style="justify-content:space-between;align-items:flex-end"><h2>Все карточки</h2>${deck.kind==="en"&&canSpeak&&c0.voice?`<span class="small" id="envo">${seg(settings,"enVoice",[["en-US","US"],["en-GB","UK"]])}</span>`:""}${hasCJK(deck.cards)?`<label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="dcp" ${settings.decomp?"checked":""}> разбор иероглифов</label><label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="hwc" ${settings.hwMode!=="print"?"checked":""}> пропись</label>`:""}</div>
     <div class="panel" style="padding:4px 8px"><table id="ctab"><tbody>${deck.cards.slice(0,first).map(rowHtml).join("")}</tbody></table>
     ${own?`<button class="btn ghost small" id="addc" style="margin:6px 0">+ Добавить карточку</button>`:""}</div>`;
+  const envo=$("#envo"), envoBind=()=>bindSeg({},()=>{ envo.innerHTML=seg(settings,"enVoice",[["en-US","US"],["en-GB","UK"]]); envoBind(); },envo); if(envo) envoBind();
+  // нет голоса для языка набора - кнопки озвучки скрываются, подсказка - как добавить голос
+  if(canSpeak&&c0.voice&&c0.tts) voicesReady.then(()=>{ if(!lv()||voiceOk(c0.tts)) return;
+    $$("#ctab .spk").forEach(b=>b.remove()); const nv=$("#novoice"); if(!nv) return;
+    const name=LANG_RU[c0.tts.split("-")[0]]||kindName(deck.kind).toLowerCase();
+    nv.innerHTML=`<div class="note small">Озвучка скрыта: в системе нет голоса для языка «${esc(name)}». Добавьте голос в настройках речи (iPhone: Настройки → Универсальный доступ → Устный контент → Голоса; Windows: Параметры → Время и язык → Речь) и перезапустите браузер.</div>`; });
   const showDecomp=()=>{ $$("#ctab tr.dec-row").forEach(r=>r.remove()); if(!settings.decomp) return;
     $$("#ctab tr[data-cid]").forEach(tr=>{ const c=deck.cards.find(x=>x.id===tr.dataset.cid); if(!c) return; const h=decompHtml(c,deck);
       if(h) tr.insertAdjacentHTML("afterend",`<tr class="dec-row"><td colspan="3" style="border-top:0;padding-top:0;font-weight:400">${h}</td></tr>`); }); };
@@ -70,16 +77,16 @@ export async function viewSet(id){
   const editRow=(tr,c)=>{
     const isNew=!c;
     tr.innerHTML=`<td colspan="3"><div class="cedit">
-      <input type="text" class="e-t" placeholder="Иероглиф" value="${esc(c?.t||"")}">
-      <input type="text" class="e-p" placeholder="Пиньинь (необязательно), например ding1 или dīng" value="${esc(c?.p||"")}">
-      <input type="text" class="e-d" placeholder="Перевод" value="${esc(c?.d||"")}">
+      <input type="text" class="e-t" placeholder="${L.T}" value="${esc(c?.t||"")}">
+      ${L.p?`<input type="text" class="e-p" placeholder="${L.P} (необязательно)${deck.kind==="zh"?", например ding1 или dīng":""}" value="${esc(c?.p||"")}">`:""}
+      <input type="text" class="e-d" placeholder="${L.D}" value="${esc(c?.d||"")}">
       <textarea class="e-n" placeholder="Заметка или пример (необязательно)">${esc(c?.n||"")}</textarea>
       <div class="row"><button class="btn small primary e-save">Сохранить</button><button class="btn small e-cancel">Отмена</button>${isNew?"":`<button class="btn small ghost danger e-del">Удалить карточку</button>`}</div></div></td>`;
     tr.querySelector(".e-t").focus();
     tr.querySelector(".e-cancel").onclick=()=>viewSet(id);
     tr.querySelector(".e-save").onclick=async()=>{
-      const t=tr.querySelector(".e-t").value.trim(), pr=tr.querySelector(".e-p").value.trim(), d=tr.querySelector(".e-d").value.trim(), n=tr.querySelector(".e-n").value.trim();
-      if(!t||!d) return toast("Нужны иероглиф и перевод");
+      const t=tr.querySelector(".e-t").value.trim(), pr=(tr.querySelector(".e-p")?.value||c?.p||"").trim(), d=tr.querySelector(".e-d").value.trim(), n=tr.querySelector(".e-n").value.trim();
+      if(!t||!d) return toast(`Нужны ${L.t} и ${L.d}`);
       const cur=(setCache.get(id)||s).cards;
       const nc={id:c?.id||hash(t+"\u0001"+d+Date.now()),t,d,...(pr?{p:pr}:{}),...(n?{n}:{})};
       const b=tr.querySelector(".e-save"); b.disabled=true;
@@ -102,7 +109,7 @@ export async function viewSet(id){
     try{ await navigator.clipboard.writeText(url); toast("Ссылка скопирована"); }catch{ prompt("Скопируйте ссылку:",url); }
   };
   const cp=$("#cp"); if(cp) cp.onclick=async()=>{ cp.disabled=true;
-    try{ const nid=await store.saveSet({title:s.title,description:s.description,folder:"",lang:s.lang,cards:s.cards,public:false}); toast("Набор скопирован"); location.hash="#/set/"+nid; }
+    try{ const nid=await store.saveSet({title:s.title,description:s.description,folder:"",lang:s.lang,...(s.voice===false?{voice:false}:{}),cards:s.cards,public:false}); toast("Набор скопирован"); location.hash="#/set/"+nid; }
     catch(e){ cp.disabled=false; toast(`Не удалось скопировать: ${errText(e)}`); } };
   const rp=$("#rp"); if(rp) rp.onclick=async()=>{ if(!confirm("Сбросить прогресс по этому набору (отметки «знаю», интервальное повторение и счётчик ошибок)? Звёздочки останутся.")) return;
     deck.flushAll(); await store.resetProgress(id,{...emptyProgress([...deck.progs[id].starred]),...(own?{}:{title:s.title,opened:Date.now()})}); route(); };
