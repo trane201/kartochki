@@ -1,0 +1,21 @@
+"""Все автотесты подряд. Запуск из корня репозитория:
+
+    pip install playwright && python -m playwright install chromium   # один раз
+    python tests/run_all.py
+
+Код возврата 1, если хотя бы один тест не прошёл.
+"""
+import os, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TESTS = ["smoke_test.py", "test_full.py", "test_offline.py", "test_perf.py"]
+
+failed = []
+for t in TESTS:
+    print(f"\n===== {t} =====", flush=True)
+    start = time.time()
+    code = subprocess.call([sys.executable, os.path.join(HERE, t)])
+    print(f"----- {t}: {'пройден' if code == 0 else 'ОШИБКИ'} за {time.time() - start:.0f} с", flush=True)
+    if code: failed.append(t)
+print("\nИТОГ:", "все тесты пройдены" if not failed else "не пройдены: " + ", ".join(failed))
+sys.exit(1 if failed else 0)

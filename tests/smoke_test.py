@@ -73,7 +73,8 @@ async def finish_quiz(pg, limit=60):
         break
 
 async def run(browser, name, viewport, mobile):
-    ctx = await browser.new_context(viewport=viewport, has_touch=mobile, is_mobile=mobile)
+    # service worker выключен: его запросы Playwright не перехватывает, и config.js пришёл бы настоящий
+    ctx = await browser.new_context(viewport=viewport, has_touch=mobile, is_mobile=mobile, service_workers="block")
     pg = await ctx.new_page(); errs = []
     await ctx.route("**/config.js", lambda r: r.fulfill(content_type="application/javascript", body="window.FIREBASE_CONFIG={};"))
     await pg.add_init_script(STUB)
