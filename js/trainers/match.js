@@ -10,10 +10,15 @@ import { backLabel, hasCJK, modeHead } from "../ui.js";
 import { $, $$, LS, app, esc, shuffle } from "../util.js";
 
 /* ---------- Режим «Подбор» ---------- */
+// карточки для подбора: без повторов иероглифа и перевода (иначе пару нельзя однозначно сопоставить)
+export function uniqPairs(cards){
+  const seenT=new Set(), seenD=new Set();
+  return cards.filter(c=>{ if(seenT.has(c.t)||seenD.has(c.d)) return false; seenT.add(c.t); seenD.add(c.d); return true; });
+}
 export let matchTimer=null;
 export function matchGame(deck,o){
   const live=alive();
-  const seenT=new Set(), seenD=new Set(), uniq=deck.cards.filter(c=>{ if(seenT.has(c.t)||seenD.has(c.d)) return false; seenT.add(c.t); seenD.add(c.d); return true; });
+  const uniq=uniqPairs(deck.cards);
   const fmt=ms=>(ms/1000).toFixed(1).replace(".",",")+" с";
   clearInterval(matchTimer);
   let sel=null, miss=0, t0=0, pausedAt=0;
@@ -41,7 +46,7 @@ export function matchGame(deck,o){
   const prev=cleanup; setCleanup(()=>{ clearInterval(matchTimer); document.removeEventListener("kartochki:pause",onPause); document.removeEventListener("kartochki:resume",onResume); prev&&prev(); });
 }
 export function viewMatch(deck){
-  const seenT=new Set(), seenD=new Set(), uniq=deck.cards.filter(c=>{ if(seenT.has(c.t)||seenD.has(c.d)) return false; seenT.add(c.t); seenD.add(c.d); return true; });
+  const uniq=uniqPairs(deck.cards);
   if(uniq.length<2){ app.innerHTML=modeHead(deck,"Подбор")+`<div class="panel">Для игры нужно хотя бы 2 разные карточки.</div>`; return; }
   const BK="kartochki_match_best", key=deck.idsStr+deck.q, fmt=ms=>(ms/1000).toFixed(1).replace(".",",")+" с";
   const run=()=>matchGame(deck,{best:LS.get(BK,{})[key],onDone:r=>{

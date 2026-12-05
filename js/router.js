@@ -3,7 +3,7 @@ import { cleanup, setAfterLogin, setCleanup, store, user } from "./state.js";
 import { flushStats } from "./stats.js";
 import { setCache } from "./store.js";
 import { closeSheet, loading, openSheet } from "./ui.js";
-import { $, app, esc, toast } from "./util.js";
+import { $, app, errText, esc, toast } from "./util.js";
 import { viewHome } from "./views/home.js";
 
 /* Страницы и тренажёры загружаются по требованию: на первом экране (главная) их код не нужен */
@@ -21,17 +21,20 @@ const loadTrainer=mode=>{ const [f,fn]=TRAINERS[mode]||TRAINERS.cards; return im
 export const inSession=()=>/^#\/(study\/|numbers\/[a-z]|daily)/.test(location.hash);
 export const openStats=()=>openSheet(root=>viewStats(root),null,{title:"Статистика",note:"",x:true,wide:true});
 export function renderHeader(){
+  if(!store) return;   // события online/offline могут прийти до запуска хранилища
   const h=$("#hdr");
   const off=navigator.onLine?"":`<span class="badge warn" title="Изменения сохранятся, когда появится интернет">офлайн</span>`;
-  const st=(user||store.demo)?`<a class="btn ghost small" href="#/stats" id="hstats">Статистика</a>`:"";
-  if(store.demo) h.innerHTML=`${off}${st}<span class="badge">демо</span>`;
-  else if(user) h.innerHTML=`${off}${st}<span class="who">${esc(user.email)}</span><button class="btn ghost small" id="out">Выйти</button>`;
+  const statsLink=(user||store.demo)?`<a class="btn ghost small" href="#/stats" id="hstats">Статистика</a>`:"";
+  if(store.demo) h.innerHTML=`${off}${statsLink}<span class="badge">демо</span>`;
+  else if(user) h.innerHTML=`${off}${statsLink}<span class="who">${esc(user.email)}</span><button class="btn ghost small" id="out">Выйти</button>`;
   else h.innerHTML=`${off}<a class="btn small" href="#/login">Войти</a>`;
   // во время занятия статистика открывается поверх него, занятие не прерывается
   const hst=$("#hstats"); if(hst) hst.onclick=e=>{ if(!inSession()) return; e.preventDefault(); e.stopPropagation(); openStats(); };
   const o=$("#out"); if(o) o.onclick=async()=>{
     if(cleanup){ try{ cleanup(); }catch{} setCleanup(null); }   // дописываем прогресс и статистику, пока пользователь ещё вошёл
-    flushStats(); await store.signOut(); setCache.clear(); location.hash="#/"; };
+    flushStats(); o.disabled=true;
+    try{ if(await store.signOut()===false){ o.disabled=false; return; } }catch(e){ o.disabled=false; return toast(`Не удалось выйти: ${errText(e)}`); }
+    setCache.clear(); location.hash="#/"; };
 }
 window.addEventListener("online",()=>{ renderHeader(); toast("Снова онлайн - изменения синхронизируются"); });
 window.addEventListener("offline",()=>{ renderHeader(); toast("Нет интернета - можно заниматься дальше, прогресс сохранится позже"); });
@@ -60,8 +63,8 @@ export async function route(){
   const prevHash=curHash;
   leaveGuard=null; curHash=location.hash;
   closeSheet(); clearTimeout(scrollT);
-  const st=hs(), savedScroll=st.scroll;
-  if(!st.v) setHs({v:1,from:prevHash!==location.hash?prevHash:(st.from||null)});   // новая запись: помним, откуда пришли
+  const hstate=hs(), savedScroll=hstate.scroll;
+  if(!hstate.v) setHs({v:1,from:prevHash!==location.hash?prevHash:(hstate.from||null)});   // новая запись: помним, откуда пришли
   routeId++;
   if(cleanup){ try{ cleanup(); }catch{} setCleanup(null); }
   const p=(location.hash.slice(1)||"/").split("/").filter(Boolean), live=alive();
@@ -80,13 +83,14 @@ export async function route(){
   }catch(e){
     console.error(e);
     if(!live()) return;
-    app.innerHTML=`<div class="err">Не удалось открыть страницу: ${esc(e.message||e)}${navigator.onLine?"":". Нет интернета - попробуйте, когда связь появится"}</div><p><a href="#/">На главную</a></p>`;
+    app.innerHTML=`<div class="err">Не удалось открыть страницу: ${esc(e.offline?e.message:errText(e))}${navigator.onLine||e.offline?"":". Попробуйте, когда появится связь"}</div><p><a href="#/">На главную</a></p>`;
   }
 }
 export function needAuth(){ if(user) return true; setAfterLogin(location.hash); location.hash="#/login"; return false; }
 export async function viewStudy(ids, mode, star){
   loading(); const lv=alive();
   const [deck,run]=await Promise.all([loadDeck(ids, star),loadTrainer(mode)]); if(!lv()||!deck) return;
+  if(!deck.cards.length){ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">В наборе нет карточек - сначала добавьте их.</div>`; return; }
   const prev=cleanup;
   run(deck);
   const inner=cleanup;

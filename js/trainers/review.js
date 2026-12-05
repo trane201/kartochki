@@ -38,14 +38,14 @@ export function viewReview(deck){
   }
   function show(){
     if(!queue.length) return finish();
-    shown=false; const c=queue[0], st=deck.srs(c);
+    shown=false; const c=queue[0], sched=deck.srs(c);
     const rev=settings.revFront==="d";   // сначала перевод - вспоминаем иероглиф
     const front=rev?`<div>${esc(c.d)}</div>`:`<div><div${termCls(c.t)}>${hz(c.t)}</div>${settings.pron==="front"?pronHtml(c):""}</div>`;
     if(settings.decomp&&!HANZI&&hasCJK([c])) { const lv=alive(); loadHanzi().then(()=>{ if(lv()&&queue[0]===c&&!shown) show(); }); }
     const back=`<div><div style="font-size:${[...c.t].length<=3?"1.8em":".8em"}">${hz(c.t)}</div>${c.p?`<div class="pron" style="margin:4px 0 14px">${toneHtml(c.p)}</div>`:`<div style="height:12px"></div>`}<div>${esc(c.d)}</div>${noteHtml(c)}${decompHtml(c,deck)}</div>`;
-    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${starHtml(deck.isStar(c))}<span class="muted small">осталось ${queue.length}${st?"":" · новая"}</span>${gearBtn()}</span></div>
+    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${starHtml(deck.isStar(c))}<span class="muted small">осталось ${queue.length}${sched?"":" · новая"}</span>${gearBtn()}</span></div>
       <div class="flip noanim" id="card"><div class="inner">
-        <div class="face front"><span class="hint">${st?(rev?"Вспомните иероглиф":"Вспомните ответ"):"Новая карточка"}</span>${rev?"":spkBtn(c)}${front}${hasHan(c.t)&&!rev?hwBtn():""}</div>
+        <div class="face front"><span class="hint">${sched?(rev?"Вспомните иероглиф":"Вспомните ответ"):"Новая карточка"}</span>${rev?"":spkBtn(c)}${front}${hasHan(c.t)&&!rev?hwBtn():""}</div>
         <div class="face back"><span class="hint">Ответ</span>${spkBtn(c)}${back}${hasHan(c.t)?hwBtn():""}</div></div></div>
       <div id="ctl"><button class="btn primary" id="sh" style="width:100%;margin-top:14px">Показать ответ</button></div>
       <p class="center muted small" style="margin:8px 0 0">${matchMedia("(hover:none)").matches?"Нажмите на карточку или кнопку":"Пробел - показать ответ, 1-4 - оценка, S - озвучить"}</p>
@@ -65,12 +65,12 @@ export function viewReview(deck){
     bindSeg(settings,()=>{ saveSettings(); if(queue.length){ const was=shown; show(); if(was) reveal(); } redraw(); },root);
   }
   function reveal(){
-    if(shown) return; shown=true; const c=queue[0], st=deck.srs(c);
+    if(shown) return; shown=true; const c=queue[0], sched=deck.srs(c);
     $("#card").classList.add("flipped");
     if(settings.revFront==="d") autoSay(c);
     const g=settings.beta&&fsrsApi()
       ? [1,2,3,4].map(r=>{ const x=deck.fsrsState(c), now=new Date(), d=fsDay(+fsrsApi().next(x?fsToCard(x):FSL.createEmptyCard(now),now,r).card.due)-today(); return d<=0?"сегодня":ivLabel(d); })
-      : [0,1,2,3].map(k=>k===0?"сейчас":ivLabel(nextSrs(st,k).int));
+      : [0,1,2,3].map(k=>k===0?"сейчас":ivLabel(nextSrs(sched,k).int));
     $("#ctl").innerHTML=`<div class="grades">
       <button class="btn dont" data-g="0">Не помню<small>${g[0]}</small></button><button class="btn hard" data-g="1">Трудно<small>${g[1]}</small></button>
       <button class="btn know" data-g="2">Помню<small>${g[2]}</small></button><button class="btn easy" data-g="3">Легко<small>${g[3]}</small></button></div>`;

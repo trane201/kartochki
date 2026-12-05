@@ -32,16 +32,16 @@ export function fsRating(ok,ms,kind,hint){
 export const fsRetr=x=>{ const f=fsrsApi(); if(!f||!x) return 1; try{ return f.retrievability(fsToCard(x),new Date(),false); }catch{ return 1; } };
 
 /* ---------- Интервальное повторение (упрощённый SM-2) ---------- */
-export function nextSrs(st, grade){                   // grade: 0 не помню, 1 трудно, 2 помню, 3 легко
-  st={reps:0,int:0,ease:2.5,lapses:0,...(st||{})};
-  if(grade===0) return {reps:0,int:0,ease:Math.max(1.3,st.ease-0.2),lapses:st.lapses+1,due:today()};
+export function nextSrs(prev, grade){                   // grade: 0 не помню, 1 трудно, 2 помню, 3 легко
+  prev={reps:0,int:0,ease:2.5,lapses:0,...(prev||{})};
+  if(grade===0) return {reps:0,int:0,ease:Math.max(1.3,prev.ease-0.2),lapses:prev.lapses+1,due:today()};
   let int;
-  if(st.reps===0) int=[0,1,1,3][grade];
-  else if(st.reps===1) int=[0,2,3,5][grade];
-  else int=Math.round(st.int*[0,1.2,st.ease,st.ease*1.3][grade]);
+  if(prev.reps===0) int=[0,1,1,3][grade];
+  else if(prev.reps===1) int=[0,2,3,5][grade];
+  else int=Math.round(prev.int*[0,1.2,prev.ease,prev.ease*1.3][grade]);
   int=Math.max(1,Math.min(int,3650));
-  if(st.reps>=1&&int<=st.int&&grade>=2) int=st.int+1;
-  return {reps:st.reps+1,int,ease:Math.max(1.3,st.ease+[0,-0.15,0,0.15][grade]),lapses:st.lapses,due:today()+int};
+  if(prev.reps>=1&&int<=prev.int&&grade>=2) int=prev.int+1;
+  return {reps:prev.reps+1,int,ease:Math.max(1.3,prev.ease+[0,-0.15,0,0.15][grade]),lapses:prev.lapses,due:today()+int};
 }
 export const ivLabel = d => d<=0?"сейчас":d<7?d+" д":d<30?Math.round(d/7)+" нед":d<365?Math.round(d/30)+" мес":(d/365).toFixed(1).replace(".0","")+" г";
 

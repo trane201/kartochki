@@ -9,6 +9,9 @@ import { SB, bindSeg, gearBtn, hasCJK, noteHtml, openSheet, seg, sheetOpen, star
 import { $, app, esc, shuffle, toast } from "../util.js";
 
 /* ---------- Режим «Карточки» ---------- */
+// смахивание: сдвиг (px), после которого жест считается горизонтальным или вертикальным; сдвиг, после которого карточка улетает
+const SWIPE_START=8, SWIPE_FLY=70;
+const FLY_MS=280;   // карточка улетает (анимация .fly в CSS - .3s), затем показывается следующая
 export function viewCards(deck){
   const opt=settings, withPron=hasPron(deck.cards);
   let order=[], i=0, flipped=false, round={k:0,u:0}, unknown=[], base=deck.cards;
@@ -42,11 +45,11 @@ export function viewCards(deck){
     card.addEventListener("touchstart",e=>{ if(busy) return; sx=e.touches[0].clientX; sy=e.touches[0].clientY; dx=0; drag=false; card.classList.remove("enter","back-in"); },{passive:true});
     // не пассивный: горизонтальный жест забираем себе (preventDefault), чтобы не ехала страница; вертикальный отдаём прокрутке
     card.addEventListener("touchmove",e=>{ if(sx===null) return; dx=e.touches[0].clientX-sx; const dy=e.touches[0].clientY-sy;
-      if(!drag){ if(Math.abs(dy)>8&&Math.abs(dy)>=Math.abs(dx)){ sx=null; return; } if(Math.abs(dx)>8) drag=true; else return; }
+      if(!drag){ if(Math.abs(dy)>SWIPE_START&&Math.abs(dy)>=Math.abs(dx)){ sx=null; return; } if(Math.abs(dx)>SWIPE_START) drag=true; else return; }
       if(e.cancelable) e.preventDefault();
       card.style.transform=`translateX(${dx}px) rotate(${dx/18}deg)`; },{passive:false});
     const endDrag=()=>{ if(sx===null) return; sx=null; if(!drag) return; swiped=true; setTimeout(()=>{ swiped=false; },400);
-      if(Math.abs(dx)>70) go(dx<0?1:-1);
+      if(Math.abs(dx)>SWIPE_FLY) go(dx<0?1:-1);
       else { card.classList.add("back-in"); card.style.transform=""; } };
     card.addEventListener("touchend",endDrag); card.addEventListener("touchcancel",endDrag);
     $("#no").onclick=()=>mark(false); $("#yes").onclick=()=>mark(true);
@@ -81,7 +84,7 @@ export function viewCards(deck){
     if(!card||matchMedia("(prefers-reduced-motion: reduce)").matches) return next();
     busy=true; card.classList.remove("enter","back-in"); card.classList.add("fly");
     card.style.transform=`translate(${out*120}vw, 80px) rotate(${out*28}deg)`; card.style.opacity="0";
-    setTimeout(next,280);
+    setTimeout(next,FLY_MS);
   }
   function flip(){ flipped=!flipped; $("#card")?.classList.toggle("flipped",flipped); if(flipped&&opt.front==="d") autoSay(order[i]); }
   function mark(k){
@@ -94,7 +97,7 @@ export function viewCards(deck){
     const total=deck.cards.length, kn=deck.cards.filter(deck.isKnown).length;
     app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a></div>
       <div class="panel center" style="padding:30px 20px"><h1>Круг пройден</h1>
-      <p>Знаю: <b style="color:var(--ok)">${round.k}</b> · Ещё учить: <b style="color:var(--bad)">${round.u}</b></p>
+      <p>Знаю: <b style="color:var(--ok-text)">${round.k}</b> · Ещё учить: <b style="color:var(--bad-text)">${round.u}</b></p>
       <div class="progress" style="max-width:360px;margin:12px auto"><i style="width:${Math.round(kn/total*100)}%"></i></div>
       <p class="muted small">Всего знаю ${kn} из ${total}</p>
       <div class="row" style="justify-content:center;margin-top:16px">

@@ -1,14 +1,14 @@
-import { dueInfo, forecast7, forecastHtml, isDue, leech, loadDeck } from "../deck.js";
+import { dueInfo, forecast7, forecastHtml, leech, loadDeck } from "../deck.js";
 import { exportCsv, exportXlsx } from "../files.js";
 import { HANZI, decompHtml, hasPron, hz, loadHanzi, pronHtml } from "../hanzi.js";
 import { toneable } from "../pinyin.js";
 import { alive, route } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { store, user } from "../state.js";
-import { setCache } from "../store.js";
+import { emptyProgress, setCache } from "../store.js";
 import { spkBtn } from "../tts.js";
 import { STAR_MODES, hasCJK, loading, noteHtml, starHtml, wireStar } from "../ui.js";
-import { $, $$, app, esc, hash, plural, toast } from "../util.js";
+import { $, $$, app, errText, esc, hash, plural, toast } from "../util.js";
 
 /* ---------- Страница набора ---------- */
 export async function viewSet(id){
@@ -16,9 +16,7 @@ export async function viewSet(id){
   const deck=await loadDeck(id); if(!lv()||!deck) return;
   const s=deck.sets[0], own=!!user&&s.ownerId===user.uid;
   const known=deck.cards.filter(deck.isKnown).length, N=s.cards.length;
-  const di=settings.beta
-    ? (()=>{ let due=0,fresh=0,long=0; deck.cards.forEach(c=>{ const x=deck.fsrsState(c); if(!x) fresh++; else { if(isDue(deck,c)) due++; if(x.stab>=21) long++; } }); return {due,fresh,long}; })()
-    : dueInfo(deck.cards,deck.srs), stars=deck.cards.filter(deck.isStar).length;
+  const di=dueInfo(deck), stars=deck.cards.filter(deck.isStar).length;
   if(!own) store.saveProgress(id,{title:s.title,opened:Date.now()});
   const rowHtml=c=>`<tr data-cid="${esc(c.id)}"><td>${hz(c.t)}${spkBtn(c,"inline")}${settings.beta&&leech(deck.fsrsState(c))?` <span class="badge warn" title="Часто забывается">трудная</span>`:""}${pronHtml(c)}</td><td>${esc(c.d)}${noteHtml(c)}</td><td class="acts">${starHtml(deck.isStar(c))}${own?`<button class="iconb" data-edit title="Изменить карточку" aria-label="Изменить">✎</button>`:""}</td></tr>`;
   app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a>${s.folder?` <span class="muted">· ${esc(s.folder)}</span>`:""}</p>
@@ -76,11 +74,14 @@ export async function viewSet(id){
       if(!t||!d) return toast("Нужны иероглиф и перевод");
       const cur=(setCache.get(id)||s).cards;
       const nc={id:c?.id||hash(t+"\u0001"+d+Date.now()),t,d,...(pr?{p:pr}:{}),...(n?{n}:{})};
-      await saveCards(isNew?[...cur,nc]:cur.map(x=>x.id===c.id?nc:x)); toast("Сохранено"); viewSet(id);
+      const b=tr.querySelector(".e-save"); b.disabled=true;
+      try{ await saveCards(isNew?[...cur,nc]:cur.map(x=>x.id===c.id?nc:x)); }catch(e){ b.disabled=false; return toast(`Не удалось сохранить: ${errText(e)}`); }
+      toast("Сохранено"); viewSet(id);
     };
     const del=tr.querySelector(".e-del"); if(del) del.onclick=async()=>{ if(!confirm(`Удалить карточку «${c.t}»?`)) return;
       const cur=(setCache.get(id)||s).cards; if(cur.length<=1) return toast("В наборе должна остаться хотя бы одна карточка");
-      await saveCards(cur.filter(x=>x.id!==c.id)); toast("Карточка удалена"); viewSet(id); };
+      try{ await saveCards(cur.filter(x=>x.id!==c.id)); }catch(e){ return toast(`Не удалось удалить: ${errText(e)}`); }
+      toast("Карточка удалена"); viewSet(id); };
   };
   const addc=$("#addc"); if(addc) addc.onclick=()=>{ const tr=document.createElement("tr"); $("#ctab").appendChild(tr); addc.style.display="none"; editRow(tr,null); tr.scrollIntoView({block:"center"}); };
   $("#xx").onclick=()=>exportXlsx(s).catch(e=>toast(e.message));
@@ -93,9 +94,10 @@ export async function viewSet(id){
     try{ await navigator.clipboard.writeText(url); toast("Ссылка скопирована"); }catch{ prompt("Скопируйте ссылку:",url); }
   };
   const cp=$("#cp"); if(cp) cp.onclick=async()=>{ cp.disabled=true;
-    const nid=await store.saveSet({title:s.title,description:s.description,folder:"",lang:s.lang,cards:s.cards,public:false}); toast("Набор скопирован"); location.hash="#/set/"+nid; };
+    try{ const nid=await store.saveSet({title:s.title,description:s.description,folder:"",lang:s.lang,cards:s.cards,public:false}); toast("Набор скопирован"); location.hash="#/set/"+nid; }
+    catch(e){ cp.disabled=false; toast(`Не удалось скопировать: ${errText(e)}`); } };
   const rp=$("#rp"); if(rp) rp.onclick=async()=>{ if(!confirm("Сбросить прогресс по этому набору (отметки «знаю», интервальное повторение и счётчик ошибок)? Звёздочки останутся.")) return;
-    deck.flushAll(); await store.resetProgress(id,{known:[],srs:{},miss:{},starred:[...deck.progs[id].starred],...(own?{}:{title:s.title,opened:Date.now()})}); route(); };
-  const dl=$("#dl"); if(dl) dl.onclick=async()=>{ if(!confirm(`Удалить набор «${s.title}»? Это нельзя отменить.`)) return; await store.deleteSet(id); setCache.delete(id); toast("Набор удалён"); location.hash="#/"; };
+    deck.flushAll(); await store.resetProgress(id,{...emptyProgress([...deck.progs[id].starred]),...(own?{}:{title:s.title,opened:Date.now()})}); route(); };
+  const dl=$("#dl"); if(dl) dl.onclick=async()=>{ if(!confirm(`Удалить набор «${s.title}»? Это нельзя отменить.`)) return; try{ await store.deleteSet(id); }catch(e){ return toast(`Не удалось удалить: ${errText(e)}`); } setCache.delete(id); toast("Набор удалён"); location.hash="#/"; };
 }
 

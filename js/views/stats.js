@@ -25,11 +25,11 @@ export async function viewStats(root){
   const box=root||app;
   if(root) root.innerHTML=`<div class="spin">Загрузка…</div>`; else loading();
   flushStats(); const lv=root?()=>root.isConnected:alive();
-  const [mine,st]=await Promise.all([mySetsC(),store.studying()]);
+  const [mine,studying]=await Promise.all([mySetsC(),store.studying()]);
   const ids=new Set(mine.map(s=>s.id));
-  const others=(await Promise.all(st.filter(x=>!ids.has(x.id)).map(x=>getSetC(x.id)))).filter(Boolean);
+  const others=(await Promise.all(studying.filter(x=>!ids.has(x.id)).map(x=>getSetC(x.id,true)))).filter(Boolean);
   if(!lv()) return;
-  const pm=Object.fromEntries(st.map(x=>[x.id,x])), t=today();
+  const pm=Object.fromEntries(studying.map(x=>[x.id,x])), t=today();
   let total=0, known=0, long=0, due=0, inSrs=0; const hard=[], fsAll=[];
   for(const s of [...mine,...others]){ const p=pm[s.id]||{}, kn=new Set(p.known||[]), srs=p.srs||{}, miss=p.miss||{};
     for(const c of s.cards){ total++; if(kn.has(c.id)) known++; const r=srs[c.id]; if(r){ inSrs++; if(!settings.beta&&r.int>=21) long++; }

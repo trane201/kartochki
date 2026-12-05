@@ -7,6 +7,7 @@ export function viewEndless(deck){
   if(deck.cards.length<2) return needTwo(deck);
   const groups=[["test","Тест",["td","dt","tp","pt"]],["write","Ввод",["wtp","wdt","wtd"]],["listen","Аудирование",["lt","ld"]],["tones","Тоны",["tone"]]]
     .map(([k,l,ts])=>[k,l,ts.filter(t=>deck.cards.some(QT[t].need)&&enoughOpts(deck,t))]).filter(g=>g[2].length);
+  if(!groups.length){ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">Для этих карточек не получается составить вопросы: нужно хотя бы 2 карточки с разными иероглифами и переводами.</div>`; return; }
   const opt={sel:["test"],tonesReq:true,...LS.get("kartochki_endless_opts",{})};
   const EKEY="kartochki_endless_opts", save=()=>LS.set(EKEY,opt);
   // ts - выбранные виды вопросов; раньше выбирались только тренажёры целиком (sel)

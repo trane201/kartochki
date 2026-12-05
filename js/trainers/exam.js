@@ -1,5 +1,5 @@
-import { QT, enoughOpts, makeQ, runList } from "../quiz.js";
-import { matchGame } from "../trainers/match.js";
+import { QT, enoughOpts, makeQ, runList, wrongTable } from "../quiz.js";
+import { matchGame, uniqPairs } from "../trainers/match.js";
 import { SB, backLabel, bindSeg, groupSettings, modeHead, needTwo, optsSeg, seg } from "../ui.js";
 import { $, LS, app, shuffle } from "../util.js";
 
@@ -8,7 +8,7 @@ export function viewExam(deck){
   if(deck.cards.length<2) return needTwo(deck);
   const opt={n:"20",match:true,...LS.get("kartochki_exam_opts",{})};
   const types=Object.keys(QT).filter(t=>QT[t].kind!=="recall"&&!QT[t].num&&deck.cards.some(QT[t].need)&&enoughOpts(deck,t));
-  const seenT=new Set(), seenD=new Set(), uniq=deck.cards.filter(c=>{ if(seenT.has(c.t)||seenD.has(c.d)) return false; seenT.add(c.t); seenD.add(c.d); return true; });
+  const uniq=uniqPairs(deck.cards);
   const maxN=types.reduce((a,t)=>a+deck.cards.filter(QT[t].need).length,0);
   const setup=()=>{
     if(opt.n!=="all"&&+opt.n>=maxN) opt.n="all";
@@ -50,7 +50,7 @@ export function viewExam(deck){
       <div class="row" style="justify-content:center;margin-top:12px"><button class="btn primary" id="ag">Пройти ещё раз</button><button class="btn" id="stp">Настройки</button><a class="btn ghost" href="${deck.back}">${backLabel(deck)}</a></div></div>
       <h2>По тренажёрам</h2><div class="panel" style="padding:4px 8px"><table>${Object.entries(by).map(([t,[a,b]])=>`<tr><td>${QT[t].name}</td><td>${a} из ${b}</td></tr>`).join("")}
       ${m?`<tr><td>Подбор</td><td>${m.pairs} пар, ошибок ${m.miss} · ${(m.time/1000).toFixed(1).replace(".",",")} с → ${mp} из ${m.pairs}</td></tr>`:""}</table></div>
-      ${res.wrong.length?`<h2>Ошибки</h2><div class="panel" style="padding:4px 8px"><table>${res.wrong.map(w=>`<tr><td>${w.ask}</td><td><span style="color:var(--ok)">${w.ans}</span><br><span class="muted small">ваш ответ: ${w.given}</span></td></tr>`).join("")}</table></div>`:`<p class="muted">Ошибок в вопросах нет.</p>`}`;
+      ${wrongTable(res.wrong,`<p class="muted">Ошибок в вопросах нет.</p>`)}`;
     $("#ag").onclick=start; $("#stp").onclick=setup;
   };
   setup();

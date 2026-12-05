@@ -7,7 +7,7 @@ import { sfx } from "./sfx.js";
 import { fsRating } from "./srs.js";
 import { cleanup, setCleanup } from "./state.js";
 import { recordAnswer } from "./stats.js";
-import { autoSay, canSpeak, langFor, speak, spkBtn } from "./tts.js";
+import { SPK_SVG, autoSay, canSpeak, langFor, speak, spkBtn } from "./tts.js";
 import { SB, backLabel, bindSeg, gearBtn, groupSettings, modeHead, nOpts, nSeg, openSheet, sheetOpen, soundSeg, starHtml, wireStar } from "./ui.js";
 import { $, $$, LS, app, esc, shuffle, toast } from "./util.js";
 
@@ -129,7 +129,7 @@ export function runQuiz(deck,cfg){
       <div id="fb"></div><div id="nxw" class="row" style="margin-top:12px"></div>`;
     try{ document.activeElement&&document.activeElement.blur(); }catch{}
     if(!cfg.exam) wireStar($(".study-top .starb"),deck,q.card);
-    const st=$("#stop"); if(st) st.onclick=finish;
+    const stopBtn=$("#stop"); if(stopBtn) stopBtn.onclick=finish;
     const gr=$("#gear"); if(gr) gr.onclick=()=>openSheet(cfg.settings,()=>{ const inp=$("#ans"); if(inp&&!answered) try{ inp.focus({preventScroll:true}); }catch{} });
     if(q.kind==="choice") $$(".opt").forEach(b=>b.onclick=()=>choose(+b.dataset.k));
     else if(q.kind==="recall") $("#rshow").onclick=showRecall;
@@ -224,6 +224,8 @@ export function runList(deck,makers,act,o={}){
   runQuiz(deck,{total:makers.length,exam:o.exam,tonesReq:o.tonesReq,showType:o.showType,settings:o.settings,rich:o.rich,next:i=>i<makers.length?makers[i]():null,
     onFinish:o.onFinish||(res=>renderResult(deck,res,{...act,redo:res.wrong.length?()=>runList(deck,res.wrong.map(w=>()=>makeQ(w.type,w.card,deck)),act,o):null}))});
 }
+// таблица ошибок в итоге тренажёра (тест, экзамен, ежедневный тест); w.ask/w.ans/w.given - готовый HTML
+export const wrongTable=(wrong,empty="")=>wrong.length?`<h2>Ошибки</h2><div class="panel" style="padding:4px 8px"><table>${wrong.map(w=>`<tr><td>${w.ask}</td><td><span style="color:var(--ok-text)">${w.ans}</span><br><span class="muted small">ваш ответ: ${w.given}</span></td></tr>`).join("")}</table></div>`:empty;
 export function renderResult(deck,res,act){
   const {right,total,wrong}=res, pct=total?Math.round(right/total*100):0;
   app.innerHTML=`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p>
@@ -233,7 +235,7 @@ export function renderResult(deck,res,act){
     <div class="row" style="justify-content:center;margin-top:12px"><button class="btn primary" id="ag">Повторить</button>
     ${act.redo?`<button class="btn" id="rw">Только ошибки (${wrong.length})</button>`:""}
     ${act.setup?`<button class="btn" id="stp">Настройки</button>`:""}<a class="btn ghost" href="${deck.back}">${backLabel(deck)}</a></div></div>
-    ${wrong.length?`<h2>Ошибки</h2><div class="panel" style="padding:4px 8px"><table>${wrong.map(w=>`<tr><td>${w.ask}</td><td><span style="color:var(--ok)">${w.ans}</span><br><span class="muted small">ваш ответ: ${w.given}</span></td></tr>`).join("")}</table></div>`:""}`;
+    ${wrongTable(wrong)}`;
   $("#ag").onclick=act.again;
   const rw=$("#rw"); if(rw) rw.onclick=act.redo;
   const stp=$("#stp"); if(stp) stp.onclick=act.setup;
@@ -261,5 +263,5 @@ export function trainer(deck,{title,key,defaults,form,types,intro,tonesReq}){
   setup();
 }
 
-export const PLAY_SVG=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a4.5 4.5 0 010 7M18.5 6a8 8 0 010 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`;
+export const PLAY_SVG=SPK_SVG.replace(' width="20" height="20"',"");   // тот же значок, размер задаёт CSS
 export const sayLang = c => langFor(c.t, c.lang==="off"?"auto":c.lang);

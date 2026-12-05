@@ -7,13 +7,13 @@ import { settings } from "../settings.js";
 import { isAdmin, store, user } from "../state.js";
 import { getSetC, localProg, mySetsC, sharedSetsC } from "../store.js";
 import { ALL_MODES, STAR_MODES, demoNote, loading } from "../ui.js";
-import { $, $$, app, esc, plural, toast, today } from "../util.js";
+import { $, $$, SEARCH_MAX, app, errText, esc, plural, toast, today } from "../util.js";
 
 /* ---------- Главная ---------- */
 export let homeSel=null, homeGm=null, homeGs=false;   // homeSel: null - обычный режим, Set - выбор наборов; homeGm - режим, homeGs - «только ★»
 export const saveHomeState=()=>setHs({selMode:!!homeSel,sel:homeSel?[...homeSel]:[],gm:homeGm,gs:homeGs});
 export async function viewHome(fromRoute){
-  if(fromRoute){ const st=hs(); homeSel=st.selMode?new Set(st.sel||[]):null; homeGm=st.gm||null; homeGs=!!st.gs; }   // при «назад» - как было
+  if(fromRoute){ const hst=hs(); homeSel=hst.selMode?new Set(hst.sel||[]):null; homeGm=hst.gm||null; homeGs=!!hst.gs; }   // при «назад» - как было
   const keepY=fromRoute?0:scrollY;   // перерисовка при выборе наборов не прыгает наверх
   const localSt=localProg.list();
   if(!user){
@@ -25,21 +25,21 @@ export async function viewHome(fromRoute){
     bindRemove(); return;
   }
   loading(); const lv=alive();
-  const [mine,st,sh]=await Promise.all([mySetsC(),store.studying(),user&&!store.demo?sharedSetsC():[]]);
+  const [mine,studying,sh]=await Promise.all([mySetsC(),store.studying(),user&&!store.demo?sharedSetsC():[]]);
   const ids=new Set(mine.map(s=>s.id));
   const shared=sh.filter(s=>!ids.has(s.id)).sort((a,b)=>(a.folder||"").localeCompare(b.folder||"","ru")||a.title.localeCompare(b.title,"ru"));
   const shIds=new Set(shared.map(s=>s.id));
-  const other=st.filter(s=>!ids.has(s.id)&&!shIds.has(s.id)&&s.title).sort((a,b)=>(b.opened||0)-(a.opened||0));
+  const other=studying.filter(s=>!ids.has(s.id)&&!shIds.has(s.id)&&s.title).sort((a,b)=>(b.opened||0)-(a.opened||0));
   // наборы, открытые по ссылке: загружаем, чтобы не считать удалённые наборы и карточки; недоступные помечаем
-  const otherSets=(await Promise.all(other.map(s=>getSetC(s.id)))); other.forEach((s,k)=>{ s.gone=!otherSets[k]; });
+  const otherSets=(await Promise.all(other.map(s=>getSetC(s.id,true)))); other.forEach((s,k)=>{ s.gone=otherSets[k]===null; });
   if(!lv()) return;
   const avail=otherSets.filter(Boolean);
   if(isAdmin()) mine.filter(s=>s.shared!==true).forEach(s=>store.saveSet(s).catch(()=>{}));   // старые наборы администратора делаем общими
   // к повторению сегодня: по прогрессу всех наборов
-  const t=today(), stMap=Object.fromEntries(st.map(x=>[x.id,x]));
+  const t=today(), stMap=Object.fromEntries(studying.map(x=>[x.id,x]));
   let due=0;
   [...mine,...shared,...avail].forEach(s=>{ const pr=stMap[s.id]||{}; s.cards.forEach(c=>{ if(progDue(pr,c.id,t)) due++; }); });
-  const anySrs=st.some(x=>(x.srs&&Object.keys(x.srs).length)||(settings.beta&&x.fsrs&&Object.keys(x.fsrs).length));
+  const anySrs=studying.some(x=>(x.srs&&Object.keys(x.srs).length)||(settings.beta&&x.fsrs&&Object.keys(x.fsrs).length));
   let stars=0;
   [...mine,...shared,...avail].forEach(s=>{ const sr=new Set(stMap[s.id]?.starred||[]); s.cards.forEach(c=>{ if(sr.has(c.id)) stars++; }); });
   const sel=homeSel;
@@ -86,8 +86,8 @@ export async function viewHome(fromRoute){
   }
   if(keepY) window.scrollTo(0,keepY);
   const q=$("#q"); if(q){ let tm; q.oninput=()=>{ clearTimeout(tm); tm=setTimeout(()=>search(q.value,[...mine,...shared],other),150); }; }
-  const bk=$("#bk"); if(bk) bk.onclick=()=>backupAll().catch(e=>toast("Ошибка: "+e.message));
-  const rsb=$("#rsb"); if(rsb){ rsb.onclick=()=>$("#rsf").click(); $("#rsf").onchange=e=>{ const f=e.target.files[0]; if(f) restoreBackup(f).catch(x=>toast("Ошибка: "+x.message)); }; }
+  const bk=$("#bk"); if(bk) bk.onclick=()=>backupAll().catch(e=>toast(`Не удалось сделать копию: ${errText(e)}`));
+  const rsb=$("#rsb"); if(rsb){ rsb.onclick=()=>$("#rsf").click(); $("#rsf").onchange=e=>{ const f=e.target.files[0]; if(f) restoreBackup(f).catch(x=>toast(`Не удалось восстановить: ${errText(x)}`)); }; }
 }
 export const numbersTile=()=>`<a class="panel row numtile" href="#/numbers"><span class="numglyph">一二三</span><span style="flex:1"><b>Числа по-китайски</b><br><span class="muted small">0-100: карточки, сборка, на слух, выбор</span></span><span class="btn">Открыть</span></a>`;
 export const studyCard=s=>`<a class="panel setcard ${homeSel&&homeSel.has(s.id)?"sel":""}" href="#/set/${s.id}" data-id="${s.id}">${homeSel?`<span class="chk"></span>`:`<button class="x" data-rm="${s.id}" title="Убрать из списка">×</button>`}
@@ -100,11 +100,11 @@ export async function search(qs, mine, other){
   const q=qs.trim().toLowerCase();
   if(!q){ box.innerHTML=""; sets.style.display=""; return; }
   sets.style.display="none";
-  const all=[...mine, ...(await Promise.all(other.map(s=>getSetC(s.id)))).filter(Boolean)];
+  const all=[...mine, ...(await Promise.all(other.map(s=>getSetC(s.id,true)))).filter(Boolean)];
   const qp=pinyinKey(q,false).replace(/\|/g,""), res=[];
   for(const s of all) for(const c of s.cards){
     const hit=c.t.toLowerCase().includes(q)||c.d.toLowerCase().includes(q)||(c.p&&(c.p.toLowerCase().includes(q)||(qp.length>=2&&pinyinKey(c.p,false).replace(/\|/g,"").includes(qp))));
-    if(hit){ res.push({s,c}); if(res.length>=60) break; }
+    if(hit){ res.push({s,c}); if(res.length>=SEARCH_MAX) break; }
   }
   if($("#q")?.value.trim().toLowerCase()!==q) return;
   box.innerHTML=res.length?`<div class="panel" style="padding:4px">${res.map(({s,c})=>`<a class="sres" href="#/set/${s.id}"><b>${esc(c.t)}</b>${c.p?` <span class="pron" style="font-size:14px">${toneHtml(c.p)}</span>`:""} - ${esc(c.d)}<br><span class="muted small">${esc(s.title)}</span></a>`).join("")}</div>`

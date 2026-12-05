@@ -6,7 +6,7 @@ import { isAdmin, store, user } from "../state.js";
 import { getSetC, mySetsC, setCache } from "../store.js";
 import { LANGS } from "../tts.js";
 import { loading, noteHtml } from "../ui.js";
-import { $, $$, app, esc, plural, toast } from "../util.js";
+import { $, $$, MAX_CARDS, PREVIEW_ROWS, app, esc, plural, toast } from "../util.js";
 
 /* ---------- Редактор набора ---------- */
 export async function viewEditor(id){
@@ -57,7 +57,7 @@ export async function viewEditor(id){
     const {cards,bad}=parseCards($("#tx").value,$("#sp").value,cols);
     $("#ph").textContent="Предпросмотр: "+plural(cards.length,"карточка","карточки","карточек");
     $("#pv").innerHTML=(bad.length?`<div class="err">Не распознаны строки: ${bad.slice(0,15).join(", ")}${bad.length>15?"…":""}. Проверьте разделитель между иероглифом и переводом.</div>`:"")+
-      (cards.length?`<div class="panel" style="padding:4px 8px"><table>${cards.slice(0,300).map((c,i)=>`<tr><td class="n">${i+1}</td><td>${esc(c.t)}</td>${cols===3?`<td class="muted">${toneHtml(c.p||"")}</td>`:""}<td>${esc(c.d)}${noteHtml(c)}</td></tr>`).join("")}</table>${cards.length>300?`<p class="muted small center">…и ещё ${cards.length-300}</p>`:""}</div>`:"");
+      (cards.length?`<div class="panel" style="padding:4px 8px"><table>${cards.slice(0,PREVIEW_ROWS).map((c,i)=>`<tr><td class="n">${i+1}</td><td>${esc(c.t)}</td>${cols===3?`<td class="muted">${toneHtml(c.p||"")}</td>`:""}<td>${esc(c.d)}${noteHtml(c)}</td></tr>`).join("")}</table>${cards.length>300?`<p class="muted small center">…и ещё ${cards.length-300}</p>`:""}</div>`:"");
     return {cards,bad};
   };
   $("#tx").oninput=upd; $("#sp").onchange=upd; upd();
@@ -87,7 +87,7 @@ export async function viewEditor(id){
     cards.forEach((c,k)=>{ let pid=byTD.get(c.t+"\u0001"+c.d); if(!pid||used.has(pid)) pid=(byT.get(c.t)||[]).find(x=>!used.has(x)); if(pid&&!used.has(pid)) c.id=pid; if(used.has(c.id)) c.id=c.id+"_"+k; used.add(c.id); });
     if(!title) return e.innerHTML=`<div class="err">Введите название</div>`;
     if(!cards.length) return e.innerHTML=`<div class="err">Добавьте хотя бы одну карточку</div>`;
-    if(cards.length>2000) return e.innerHTML=`<div class="err">Максимум 2000 карточек в наборе - разделите на несколько</div>`;
+    if(cards.length>MAX_CARDS) return e.innerHTML=`<div class="err">Максимум ${MAX_CARDS} карточек в наборе - разделите на несколько</div>`;
     $("#sv").disabled=true;
     try{ setLeaveGuard(null); const nid=await store.saveSet({...s,id,title,description:$("#de").value.trim(),folder:$("#fo").value.trim(),lang:$("#lg").value,cards,public:$("#pb").checked});
       setCache.delete(nid); toast(navigator.onLine?"Сохранено":"Сохранено на устройстве - отправится, когда появится интернет"); location.hash="#/set/"+nid; }

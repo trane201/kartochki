@@ -3,18 +3,18 @@ import { settings } from "./settings.js";
 import { FSL, FSRS_LEECH, fsDay, fsFromCard, fsFromSm2, fsToCard, fsrsApi } from "./srs.js";
 import { store, user } from "./state.js";
 import { getSetC, mySetsC } from "./store.js";
-import { app, plural, today } from "./util.js";
+import { PROGRESS_SAVE_MS, app, plural, today } from "./util.js";
 
 /* ---------- Колода: один или несколько наборов + прогресс ---------- */
 export async function resolveIds(idsStr){
   if(idsStr!=="all") return [...new Set(idsStr.split(",").filter(Boolean))];
-  const [m,st]=await Promise.all([mySetsC(),store.studying()]);
-  return [...new Set([...m.map(s=>s.id),...st.map(s=>s.id)])];
+  const [m,studying]=await Promise.all([mySetsC(),store.studying()]);
+  return [...new Set([...m.map(s=>s.id),...studying.map(s=>s.id)])];
 }
 export async function loadDeck(idsStr, starOnly){
   const lv=alive();
   const ids=await resolveIds(idsStr);
-  const sets=(await Promise.all(ids.map(getSetC))).filter(Boolean);
+  const sets=(await Promise.all(ids.map(id=>getSetC(id,ids.length>1)))).filter(Boolean);   // из нескольких наборов недоступные пропускаем
   if(!sets.length){ if(lv()) notFound(); return null; }
   const progs={}, own={}, timers={}, dirty={};
   await Promise.all(sets.map(async s=>{ const p=await store.getProgress(s.id);
@@ -43,9 +43,9 @@ export async function loadDeck(idsStr, starOnly){
     isKnown:c=>progs[c.sid].known.has(c.id),
     setKnown(c,v){ v?progs[c.sid].known.add(c.id):progs[c.sid].known.delete(c.id); mark(c.sid,"known",c.id); this.save(c.sid); },
     srs:c=>progs[c.sid].srs[c.id],
-    setSrs(c,st){ progs[c.sid].srs[c.id]=st; mark(c.sid,"srs",c.id); this.save(c.sid); },
+    setSrs(c,sched){ progs[c.sid].srs[c.id]=sched; mark(c.sid,"srs",c.id); this.save(c.sid); },
     isStar:c=>progs[c.sid].starred.has(c.id),
-    toggleStar(c){ const st=progs[c.sid].starred, on=!st.has(c.id); on?st.add(c.id):st.delete(c.id); mark(c.sid,"starred",c.id); this.save(c.sid); return on; },
+    toggleStar(c){ const starred=progs[c.sid].starred, on=!starred.has(c.id); on?starred.add(c.id):starred.delete(c.id); mark(c.sid,"starred",c.id); this.save(c.sid); return on; },
     miss(c){ const m=progs[c.sid].miss; m[c.id]=(m[c.id]||0)+1; progs[c.sid].missAt[c.id]=today(); mark(c.sid,"miss",c.id); this.save(c.sid); },
     missN:c=>progs[c.sid].miss[c.id]||0,
     // FSRS: сохранённое состояние, иначе - перенос из SM-2 (не сохраняется, пока не будет ответа), иначе null (новая)
@@ -63,7 +63,7 @@ export async function loadDeck(idsStr, starOnly){
     },
     missAt:c=>progs[c.sid].missAt[c.id],
     unmiss(c){ const m=progs[c.sid].miss; if(m[c.id]){ m[c.id]--; mark(c.sid,"miss",c.id); this.save(c.sid); } },
-    save(sid){ clearTimeout(timers[sid]); timers[sid]=setTimeout(()=>flush(sid),700); },
+    save(sid){ clearTimeout(timers[sid]); timers[sid]=setTimeout(()=>flush(sid),PROGRESS_SAVE_MS); },
     flushAll(){ Object.keys(timers).forEach(flush); }
   };
   return deck;
@@ -82,5 +82,10 @@ export function forecast7(list){ const t=today(), out=Array(7).fill(0); list.for
 export const WK=["вс","пн","вт","ср","чт","пт","сб"];
 export const forecastHtml=f=>`<div class="fc">${f.map((n,k)=>`<span><b>${n}</b><small>${k?k===1?"завт.":WK[new Date((today()+k)*864e5).getUTCDay()]:"сег."}</small></span>`).join("")}</div>`;
 export const leech=x=>!!x&&(x.lapses||0)>=FSRS_LEECH;
-export const dueInfo=(cards,getSrs)=>{ const t=today(); let due=0,fresh=0,long=0; cards.forEach(c=>{ const s=getSrs(c); if(!s) fresh++; else { if(s.due<=t) due++; if(s.int>=21) long++; } }); return {due,fresh,long}; };
+export const LONG_DAYS=21;   // интервал (SM-2) или стабильность (FSRS) от 3 недель - «в долгой памяти»
+// к повторению / новые / в долгой памяти - по расписанию, выбранному переключателем беты
+export const dueInfo=deck=>{ let due=0,fresh=0,long=0;
+  deck.cards.forEach(c=>{ const s=settings.beta?deck.fsrsState(c):deck.srs(c); if(!s){ fresh++; return; }
+    if(isDue(deck,c)) due++; if((settings.beta?s.stab:s.int)>=LONG_DAYS) long++; });
+  return {due,fresh,long}; };
 

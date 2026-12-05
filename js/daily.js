@@ -20,7 +20,7 @@ export const dailyRuns=d=>(stats.daily&&stats.daily[d]&&stats.daily[d].runs)||[]
 export const dailyDoneToday=()=>dailyRuns(dayStr(today())).length>0;
 export function dailyStreak(){ let n=0, d=today(); if(!dailyRuns(dayStr(d)).length) d--; while(dailyRuns(dayStr(d)).length){ n++; d--; } return n; }   // день засчитывается один раз
 export const dailyTile=()=>user?`<a class="panel row dailytile" href="#/daily"><span style="flex:1"><b>Ежедневный тест</b>${settings.beta?` <span class="badge">бета</span>`:""}<br>
-  <span class="muted small">${dailyDoneToday()?`<span style="color:var(--ok)">✓ пройден сегодня</span>`:"сегодня ещё не пройден"} · серия: ${plural(dailyStreak(),"день","дня","дней")}</span></span><span class="btn primary">Начать</span></a>`:"";
+  <span class="muted small">${dailyDoneToday()?`<span style="color:var(--ok-text)">✓ пройден сегодня</span>`:"сегодня ещё не пройден"} · серия: ${plural(dailyStreak(),"день","дня","дней")}</span></span><span class="btn primary">Начать</span></a>`:"";
 // колода: все свои наборы и все общие наборы администратора; одинаковый иероглиф из разных наборов - одна карточка
 export async function loadDailyDeck(){
   const [mine,sh]=await Promise.all([mySetsC(),store.demo?[]:sharedSetsC()]);
@@ -54,17 +54,17 @@ export function dailyPlanNormal(deck){
 // научный состав (бета): 1) подошёл срок по FSRS - сначала с наименьшей вероятностью вспомнить; 2) ошибки за 7 дней;
 // 3) новые - не больше FSRS_NEW_PER_DAY; 4) случайные изученные. Остаток просроченных переходит на завтра.
 export function dailyPlanBeta(deck){
-  const cards=deck.cards, t=today(), st=c=>deck.fsrsState(c);
-  const due=cards.filter(c=>isDue(deck,c,t)).sort((a,b)=>fsRetr(st(a))-fsRetr(st(b)));
+  const cards=deck.cards, t=today(), fsOf=c=>deck.fsrsState(c);
+  const due=cards.filter(c=>isDue(deck,c,t)).sort((a,b)=>fsRetr(fsOf(a))-fsRetr(fsOf(b)));
   const recent=cards.filter(c=>dRecent(deck,c));
   const N=dailyCount({recentMiss:recent.length,overdue:due.length});
   const used=new Set(), items=[];
   const add=(list,max)=>{ let n=0; for(const c of list){ if(items.length>=N||n>=max) break; if(used.has(c)) continue; used.add(c); items.push({c}); n++; } return n; };
-  const nDue=add(due,N), nErr=add(recent,N), nNew=add(shuffle(cards.filter(c=>!st(c))),FSRS_NEW_PER_DAY);
-  add(shuffle(cards.filter(c=>st(c))),N);
+  const nDue=add(due,N), nErr=add(recent,N), nNew=add(shuffle(cards.filter(c=>!fsOf(c))),FSRS_NEW_PER_DAY);
+  add(shuffle(cards.filter(c=>fsOf(c))),N);
   const uniq=items.map(x=>x.c); for(let k=0;items.length<N&&uniq.length;k++) items.push({c:uniq[k%uniq.length],dup:true});
   // знакомые (повторение, стабильность от 3 дней): не меньше половины их вопросов - «вспомни сам»; новые и изучаемые - выбор варианта
-  let alt=0; items.forEach(x=>{ const y=st(x.c); if(y&&(y.state===2||y.state===3)&&y.stab>=FSRS_FAMILIAR_S) x.recall=alt++%2===0; });
+  let alt=0; items.forEach(x=>{ const y=fsOf(x.c); if(y&&(y.state===2||y.state===3)&&y.stab>=FSRS_FAMILIAR_S) x.recall=alt++%2===0; });
   const why=[`${DAILY_BASE} базовых`];
   if(recent.length) why.push(`+${recent.length} за карточки с ошибками за неделю`);
   if(due.length>DAILY_BASE) why.push(`+${due.length-DAILY_BASE} за просроченные сверх базы`);

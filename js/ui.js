@@ -1,4 +1,4 @@
-import { HW_MODES, hasPron } from "./hanzi.js";
+import { HW_MODES, hasHan, hasPron } from "./hanzi.js";
 import { saveSettings, settings } from "./settings.js";
 import { store } from "./state.js";
 import { canSpeak } from "./tts.js";
@@ -9,7 +9,7 @@ export const starHtml = on => `<button class="starb ${on?"on":""}" title="${on?"
 export function wireStar(b, deck, c){ if(!b) return; b.onclick=e=>{ e.preventDefault(); e.stopPropagation(); const on=deck.toggleStar(c);
   b.classList.toggle("on",on); b.textContent=on?"★":"☆"; b.title=on?"Снять отметку":"Отметить как трудную"; toast(on?"Отмечено ★":"Отметка снята"); }; }
 export const noteHtml = c => c.n ? `<div class="note-txt">${esc(c.n)}</div>` : "";
-export const hasCJK = cards => cards.some(c=>/[㐀-鿿]/.test(c.t));
+export const hasCJK = cards => cards.some(c=>hasHan(c.t));
 export const ALL_MODES=[["review","Повторение"],["cards","Карточки"],["test","Тест"],["write","Ввод"],["listen","Аудирование"],["tones","Тоны"],["match","Подбор"],["exam","Экзамен"],["endless","Бесконечный"]];
 export const STAR_MODES=[["cards","Карточки"],["test","Тест"],["write","Ввод"],["listen","Аудирование"],["endless","Бесконечный"]];
 

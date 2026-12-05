@@ -2,7 +2,7 @@ import { DAILY_RETURNS_MAX, DAILY_RETURN_MAX, DAILY_RETURN_MIN, DAILY_TYPES, dLa
 import { leech } from "../deck.js";
 import { HANZI, decompHtml, hz, loadHanzi } from "../hanzi.js";
 import { toneHtml } from "../pinyin.js";
-import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz } from "../quiz.js";
+import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz, wrongTable } from "../quiz.js";
 import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { FSRS_LEECH, fsDay, nextSrs } from "../srs.js";
@@ -88,7 +88,7 @@ export function dailyResult(deck,res,{N,acc,right,beta,leeches=[],tomorrow}){
     <p class="muted small">Серия: ${plural(dailyStreak(),"день","дня","дней")} подряд</p>
     ${tomorrow!=null?`<p>Завтра ждёт: <b>${plural(tomorrow,"карточка","карточки","карточек")}</b></p>`:""}
     <div class="row" style="justify-content:center;margin-top:12px">${wrongCards.length?`<button class="btn primary" id="rw">Повторить ошибки (${wrongCards.length})</button>`:""}${beta&&leeches.length?`<button class="btn" id="lch">Разобрать трудные (${leeches.length})</button>`:""}<a class="btn ghost" href="#/">На главную</a></div></div>
-    ${wrongCards.length?`<h2>Ошибки</h2><div class="panel" style="padding:4px 8px"><table>${wrongCards.map(w=>`<tr><td>${w.ask}</td><td><span style="color:var(--ok)">${w.ans}</span><br><span class="muted small">ваш ответ: ${w.given}</span></td></tr>`).join("")}</table></div>`:""}`;
+    ${wrongTable(wrongCards)}`;
   const rw=$("#rw"); if(rw) rw.onclick=()=>{ const cs=wrongCards.map(w=>w.card), again=()=>runList(deck,cs.map(c=>()=>{ const a=DAILY_TYPES.filter(t=>QT[t].need(c)&&enoughOpts(deck,t)); return makeQ(a[Math.floor(Math.random()*a.length)],c,deck); }),{again,title:"Ежедневный тест - ошибки"},{rich:beta}); again(); };
   const lc=$("#lch"); if(lc) lc.onclick=()=>viewLeeches(deck,leeches);
 }
