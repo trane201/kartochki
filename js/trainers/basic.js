@@ -1,9 +1,9 @@
 import { isZhCard } from "../hanzi.js";
 import { labels } from "../kinds.js";
 import { toneable } from "../pinyin.js";
-import { hasP, trainer } from "../quiz.js";
+import { QT, hasP, trainer } from "../quiz.js";
 import { canHear, canSpeak } from "../tts.js";
-import { SB, hasCJK, modeHead, needTwo, optsSeg, seg } from "../ui.js";
+import { HZ_OFF_NOTE, SB, hasCJK, modeHead, needTwo, optsSeg, seg } from "../ui.js";
 import { app } from "../util.js";
 
 /* ---------- Режим «Тест» ---------- */
@@ -18,11 +18,14 @@ export function viewTest(deck){
 /* ---------- Режим «Ввод ответа» ---------- */
 export function viewWrite(deck){
   const withP=deck.cards.some(hasP), L=labels(deck.kind);
+  // «ввод иероглифа» недоступен, если ни одной карточке он не подходит (китайские при выключенном вводе иероглифов)
+  const wdtOff=()=>!deck.cards.some(QT.wdt.need), dir=o=>{ const d=o.dir==="wtp"&&!withP?"wdt":o.dir; return d==="wdt"&&wdtOff()?(withP?"wtp":"wtd"):d; };
   trainer(deck,{title:"Ввод ответа",key:"kartochki_write_opts2",defaults:{dir:withP?"wtp":"wdt",tonesReq:true},tonesReq:o=>o.tonesReq,
-    types:o=>[o.dir==="wtp"&&!withP?"wdt":o.dir],
-    form:o=>`<label>Что спрашивать</label>${seg(o,"dir",[...(withP?[["wtp",`${L.T} → ${L.p}`]]:[]),["wdt",`${L.D} → ${L.t}`],["wtd",`${L.T} → ${L.d}`]])}
-      ${o.dir==="wtp"?SB.tonesReq(o,deck):""}
-      ${o.dir==="wtd"?SB.showPron(deck):""}`});
+    types:o=>[dir(o)],
+    form:o=>`<label>Что спрашивать</label>${seg({dir:dir(o)},"dir",[...(withP?[["wtp",`${L.T} → ${L.p}`]]:[]),["wdt",`${L.D} → ${L.t}`,wdtOff()],["wtd",`${L.T} → ${L.d}`]])}
+      ${wdtOff()?HZ_OFF_NOTE:""}
+      ${dir(o)==="wtp"?SB.tonesReq(o,deck):""}
+      ${dir(o)==="wtd"?SB.showPron(deck):""}${SB.hzInput(deck)}`});
 }
 /* ---------- Режим «Аудирование» ---------- */
 export function viewListen(deck){

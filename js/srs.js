@@ -1,13 +1,15 @@
 import { today, tzMs } from "./util.js";
 
 /* ---------- Научное повторение: FSRS (ts-fsrs, параллельно с SM-2) ----------
-   Оба расписания живут рядом: srs{} - SM-2 (как раньше), fsrs{} - FSRS. FSRS обновляется при каждом ответе в любом тренажёре
-   (в расчёт идёт первый ответ дня по карточке), SM-2 - там же, где раньше. Переключатель settings.beta выбирает,
+   Оба расписания живут рядом: srs{} - SM-2 (как раньше), fsrs{} - FSRS. FSRS обновляется при каждом ответе в любом тренажёре,
+   в том числе повторном в тот же день и на возврате ошибки внутри занятия (короткие шаги FSRS_STEPS: ошибка - повтор через 10 мин,
+   верный ответ после неё - на будущие дни); SM-2 - там же, где раньше. Переключатель settings.beta выбирает,
    по какому расписанию отбирать карточки («к повторению», «Повторение», ежедневный тест). */
 export const FSRS_RETENTION=0.9;        // request_retention
 export const FSRS_NEW_PER_DAY=10;       // новых карточек в ежедневном тесте (бета)
 export const FSRS_LEECH=6;              // «пиявка» - столько и больше провалов (lapses)
 export const FSRS_FAMILIAR_S=3;         // знакомая карточка - стабильность от 3 дней
+export const FSRS_STEPS=["10m"];        // шаги изучения и переучивания: один шаг - один верный ответ после ошибки переносит карточку на завтра и дальше
 export let FSL=null, FSX=null;          // библиотека и планировщик (ts-fsrs грузится отдельным скриптом, loadFSRS)
 export const FSRS_JS="ts-fsrs.umd.js";
 let fsrsP=null;
@@ -16,7 +18,7 @@ let fsrsP=null;
 export function loadFSRS(){ if(window.FSRS) return Promise.resolve();
   return fsrsP||=new Promise(r=>{ const s=document.createElement("script"); s.src=FSRS_JS; s.async=true;
     s.onload=()=>r(); s.onerror=()=>{ fsrsP=null; s.remove(); r(); }; document.head.appendChild(s); }); }
-export function fsrsApi(){ if(!FSX&&window.FSRS){ FSL=window.FSRS; FSX=FSL.fsrs(FSL.generatorParameters({request_retention:FSRS_RETENTION,enable_fuzz:true})); } return FSX; }
+export function fsrsApi(){ if(!FSX&&window.FSRS){ FSL=window.FSRS; FSX=FSL.fsrs(FSL.generatorParameters({request_retention:FSRS_RETENTION,enable_fuzz:true,enable_short_term:true,learning_steps:FSRS_STEPS,relearning_steps:FSRS_STEPS})); } return FSX; }
 export const dayMs=d=>d*864e5+tzMs();                      // начало локального дня (номер дня → мс)
 export const fsDay=ms=>Math.floor((ms-tzMs())/864e5);      // мс → номер локального дня
 export const r4=x=>Math.round(x*1e4)/1e4;

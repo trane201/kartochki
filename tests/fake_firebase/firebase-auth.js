@@ -1,7 +1,8 @@
 /* Поддельный firebase-auth для автотестов: пользователь сохранён на устройстве (localStorage __fake_user),
    как в настоящем Firebase после входа - onAuthStateChanged срабатывает без сети. */
 const subs = new Set();
-const cur = () => { try { return JSON.parse(localStorage.getItem("__fake_user")); } catch { return null; } };
+// metadata.creationTime - дата регистрации, как у настоящего пользователя Firebase
+const cur = () => { try { const u = JSON.parse(localStorage.getItem("__fake_user")); return u && { metadata: { creationTime: new Date(u.created || 1735700000000).toUTCString() }, ...u }; } catch { return null; } };
 const fire = () => { const u = cur(); subs.forEach(cb => cb(u)); };
 export const getAuth = () => ({ languageCode: "ru" });
 export function onAuthStateChanged(auth, cb) { subs.add(cb); setTimeout(() => cb(cur()), 20); return () => subs.delete(cb); }

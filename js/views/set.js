@@ -7,7 +7,7 @@ import { saveSettings, settings } from "../settings.js";
 import { store, user } from "../state.js";
 import { emptyProgress, setCache } from "../store.js";
 import { LANG_RU, canSpeak, spkBtn, voiceOk, voicesReady } from "../tts.js";
-import { STAR_MODES, bindSeg, hasCJK, loading, modeOk, modesFor, noteHtml, seg, starHtml, tipBtn, wireStar } from "../ui.js";
+import { STAR_MODES, betaToggle, bindSeg, hasCJK, loading, modeOk, modesFor, noteHtml, seg, starHtml, tipBtn, wireStar } from "../ui.js";
 import { $, $$, SET_ROWS_FIRST, SET_ROWS_PAUSE_MS, SET_ROWS_STEP, app, errText, esc, hash, plural, toast } from "../util.js";
 
 /* ---------- Страница набора ---------- */
@@ -23,7 +23,7 @@ export async function viewSet(id){
   const first=loading.quiet?Infinity:SET_ROWS_FIRST;
   app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a>${s.folder?` <span class="muted">· ${esc(s.folder)}</span>`:""}</p>
     <h1>${esc(s.title)}</h1><p class="row" style="gap:6px;margin:-6px 0 10px"><span class="badge">${kindName(deck.kind)}</span>${deck.kind!=="none"&&!c0.voice?`<span class="badge">без озвучки</span>`:""}</p>
-    <div id="novoice"></div>${s.description?`<p class="muted">${esc(s.description)}</p>`:""}
+    <div id="novoice"></div>${s.description?`<p class="muted">${esc(s.description)}</p>`:""}${betaToggle()}
     <div class="panel"><div class="row" style="justify-content:space-between"><span>${plural(N,"карточка","карточки","карточек")}</span><span class="muted small">знаю ${known} из ${N} · в долгой памяти ${di.long}</span></div>
     <div class="progress"><i style="width:${N?di.long/N*100:0}%"></i><i class="b" style="width:${N?Math.max(0,known-di.long)/N*100:0}%"></i></div>
     ${settings.beta?`<p class="small" style="margin:10px 0 4px"><b>Сегодня к повторению: ${di.due}</b> <span class="badge">бета</span></p>${forecastHtml(forecast7(deck.cards.map(deck.fsrsState)))}`:""}</div>

@@ -1,16 +1,14 @@
+import { LEECH_BADGE, isLeech, viewLeeches } from "../beta.js";
 import { DAILY_RETURNS_MAX, DAILY_RETURN_MAX, DAILY_RETURN_MIN, DAILY_TYPES, dLastSeen, dailyDoneToday, dailyOrder, dailyPlanBeta, dailyPlanNormal, dailyStreak, loadDailyDeck } from "../daily.js";
-import { leech } from "../deck.js";
-import { HANZI, decompHtml, hz, loadHanzi } from "../hanzi.js";
-import { pHtml } from "../pinyin.js";
+import { HANZI, loadHanzi } from "../hanzi.js";
 import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz, wrongTable } from "../quiz.js";
 import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
-import { FSRS_LEECH, fsDay, nextSrs } from "../srs.js";
+import { fsDay, nextSrs } from "../srs.js";
 import { cleanup, setCleanup, store } from "../state.js";
 import { flushStats, stats, statsReady } from "../stats.js";
-import { spkBtn } from "../tts.js";
-import { SB, bindSeg, groupSettings, loading, noteHtml } from "../ui.js";
-import { $, app, dayStr, esc, plural, shuffle, today } from "../util.js";
+import { SB, bindSeg, groupSettings, loading } from "../ui.js";
+import { $, app, dayStr, esc, plural, today } from "../util.js";
 
 export function viewDaily(){
   loading(); const lv=alive();
@@ -46,7 +44,7 @@ export function runDaily(deck,plan){
     const pool=ok.length?ok:ok2.length?ok2:a; return pool[Math.floor(Math.random()*pool.length)]; };
   const ask=(c,meta)=>{ const t=pickType(c,meta.not,!!meta.recall); prevT=t; lastC=c; (usedT.get(c)||usedT.set(c,new Set()).get(c)).add(t);
     const q=makeQ(t,c,deck); q.dm=meta;
-    if(beta&&leech(deck.fsrsState(c))){ leeches.add(c); q.badge=`<span class="badge warn leech" title="Карточку часто забывают">⚠ трудная карточка</span>`; }
+    if(beta&&isLeech(deck,c)){ leeches.add(c); q.badge=LEECH_BADGE; }
     return q; };
   runQuiz(deck,{rich:beta,
     counter:()=>`${Math.min(bi,N)}/${N}${rets?` +${plural(rets,"повтор","повтора","повторов")}`:""}`,
@@ -91,12 +89,3 @@ export function dailyResult(deck,res,{N,acc,right,beta,leeches=[],tomorrow}){
   const rw=$("#rw"); if(rw) rw.onclick=()=>{ const cs=wrongCards.map(w=>w.card), again=()=>runList(deck,cs.map(c=>()=>{ const a=DAILY_TYPES.filter(t=>QT[t].need(c)&&enoughOpts(deck,t)); return makeQ(a[Math.floor(Math.random()*a.length)],c,deck); }),{again,title:"Ежедневный тест - ошибки"},{rich:beta}); again(); };
   const lc=$("#lch"); if(lc) lc.onclick=()=>viewLeeches(deck,leeches);
 }
-// «Разобрать трудные» (бета): разбор иероглифа, тоны, озвучка, затем «вспомни сам»
-export function viewLeeches(deck,list){
-  app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Трудные карточки <span class="badge">бета</span></h1>
-    <p class="muted small">Эти карточки вы забывали ${FSRS_LEECH} раз и больше. ${list.some(c=>c.kind==="zh")?"Рассмотрите состав иероглифа, тоны и послушайте слово":"Посмотрите на них ещё раз"+(list.some(c=>c.lang!=="off")?" и послушайте":"")}, затем проверьте себя.</p>
-    ${list.map(c=>`<div class="panel" style="margin-bottom:10px;position:relative">${spkBtn(c)}<div class="big">${hz(c.t,c.kind)}</div>${c.p?`<div class="pron" style="font-size:20px">${pHtml(c)}</div>`:""}<div style="margin-top:6px">${esc(c.d)}</div>${noteHtml(c)}${decompHtml(c,deck,true)}</div>`).join("")}
-    <div class="row"><button class="btn primary" id="rc">Вспомнить сам</button><a class="btn ghost" href="#/">На главную</a></div>`;
-  $("#rc").onclick=()=>{ const again=()=>runList(deck,shuffle(list).map(c=>()=>makeQ("rct",c,deck)),{again,title:"Трудные карточки"},{rich:true}); again(); };
-}
-

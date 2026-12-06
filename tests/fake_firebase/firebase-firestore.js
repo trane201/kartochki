@@ -39,18 +39,22 @@ export function doc(a, ...segs) {
   const path = join(segs); return { type: "doc", path, id: segs[segs.length - 1] };
 }
 export const where = (f, op, v) => ({ f, op, v });
-export const query = (coll, ...w) => ({ type: "query", path: coll.path, wheres: w });
+export const orderBy = (f, dir) => ({ order: f, dir });   // порядок не поддерживается - сайт сортирует сам
+export const collectionGroup = (db, id) => ({ type: "coll", path: "**/" + id, cg: id });
+export const query = (coll, ...w) => ({ type: "query", path: coll.path, cg: coll.cg, wheres: w.filter(x => !x.order) });
 const tkey = t => t.type === "doc" ? "d:" + t.path : "q:" + t.path + "?" + JSON.stringify(t.wheres || []);
 
 // ---------- значения-операции ----------
 export const arrayUnion = (...v) => ({ __op: "union", v });
 export const arrayRemove = (...v) => ({ __op: "remove", v });
 export const increment = n => ({ __op: "inc", n });
+export const serverTimestamp = () => ({ __op: "ts" });   // в поддельной базе - число мс
 const plain = v => v && typeof v === "object" && !Array.isArray(v) && !v.__op;
 function resolve(base, v) {
   if (v && v.__op === "union") { const a = Array.isArray(base) ? base.slice() : []; v.v.forEach(x => { if (!a.includes(x)) a.push(x); }); return a; }
   if (v && v.__op === "remove") return (Array.isArray(base) ? base : []).filter(x => !v.v.includes(x));
   if (v && v.__op === "inc") return (typeof base === "number" ? base : 0) + v.n;
+  if (v && v.__op === "ts") return Date.now();
   if (plain(v)) { const o = plain(base) ? { ...base } : {}; for (const [k, x] of Object.entries(v)) { if (x === undefined) continue; o[k] = resolve(o[k], x); } return o; }
   return clone(v);
 }
@@ -58,8 +62,10 @@ const applyTo = (base, data, merge) => merge ? resolve(base, data) : resolve(und
 
 // ---------- снимки ----------
 function docSnap(ref, data, meta) { return { id: ref.id || ref.path.split("/").pop(), ref, exists: () => data != null, data: () => clone(data) ?? undefined, metadata: meta }; }
-const childrenOf = (store, t) => Object.keys(store).filter(p => { const pre = t.path + "/"; return p.startsWith(pre) && !p.slice(pre.length).includes("/") && store[p] != null; })
-  .filter(p => (t.wheres || []).every(w => w.op === "==" && store[p][w.f] === w.v)).sort();
+const inColl = (t, p) => { if (t.cg) { const a = p.split("/"); return a.length >= 2 && a.length % 2 === 0 && a[a.length - 2] === t.cg; }
+  const pre = t.path + "/"; return p.startsWith(pre) && !p.slice(pre.length).includes("/"); };
+const childrenOf = (store, t) => Object.keys(store).filter(p => inColl(t, p) && store[p] != null)
+  .filter(p => (t.wheres || []).every(w => w.op === "==" ? store[p][w.f] === w.v : w.op === "in" ? w.v.includes(store[p][w.f]) : true)).sort();
 function querySnap(t, store, meta) {
   const docs = childrenOf(store, t).map(p => docSnap({ path: p, id: p.split("/").pop() }, store[p], meta));
   return { docs, size: docs.length, empty: !docs.length, metadata: meta, forEach: f => docs.forEach(f) };
@@ -93,6 +99,7 @@ export async function getDocsFromServer(q) {
   });
 }
 export const getDocs = getDocsFromServer;
+export async function getCountFromServer(q) { const s = await getDocsFromServer(q); return { data: () => ({ count: s.size }) }; }
 
 // ---------- слушатели ----------
 const listeners = new Set();
@@ -102,7 +109,7 @@ function notifyLocal(paths) {
 export function onSnapshot(t, a, b, c) {
   const opts = plain(a) ? a : {}, cb = plain(a) ? b : a, err = plain(a) ? c : b;
   const l = { dead: false, last: null,
-    covers: p => t.type === "doc" ? p === t.path : p.startsWith(t.path + "/") && !p.slice(t.path.length + 1).includes("/"),
+    covers: p => t.type === "doc" ? p === t.path : inColl(t, p),
     emit(fromCache) { if (l.dead) return;
       const snap = t.type === "doc" ? docSnap(t, cache[t.path], metaFor(fromCache, [t.path])) : querySnap(t, cache, metaFor(fromCache, childrenOf(cache, t)));
       const sig = JSON.stringify(t.type === "doc" ? snap.data() ?? null : snap.docs.map(d => [d.id, d.data()]));
@@ -136,6 +143,8 @@ function write(ops) {
 }
 export const setDoc = (ref, data, o = {}) => write([{ ref, data, merge: !!o.merge }]);
 export const deleteDoc = ref => write([{ ref, del: true }]);
+export const updateDoc = (ref, data) => write([{ ref, data, merge: true }]);
+export async function addDoc(coll, data) { const ref = doc(coll); await write([{ ref, data, merge: false }]); return ref; }
 export function writeBatch() { const ops = []; return { set(ref, data, o = {}) { ops.push({ ref, data, merge: !!o.merge }); return this; }, delete(ref) { ops.push({ ref, del: true }); return this; }, commit: () => write(ops) }; }
 export const waitForPendingWrites = () => queue;
 export const terminate = async () => {};

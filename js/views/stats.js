@@ -1,11 +1,11 @@
 import { forecast7, forecastHtml, progDue, progFs } from "../deck.js";
 import { pronHtml } from "../hanzi.js";
 import { alive, needAuth } from "../router.js";
-import { saveSettings, settings } from "../settings.js";
+import { settings } from "../settings.js";
 import { store, user } from "../state.js";
 import { flushStats, stats, statsReady, streak } from "../stats.js";
 import { getSetC, mySetsC } from "../store.js";
-import { SB, bindSeg, closeSheet, loading } from "../ui.js";
+import { closeSheet, loading } from "../ui.js";
 import { bindFootLinks, footLinks } from "./home.js";
 import { $, app, dayStr, esc, fmtDay, plural, today } from "../util.js";
 
@@ -52,7 +52,6 @@ export async function viewStats(root){
     </div>
     ${settings.beta?`<h2>Прогноз повторений на 7 дней <span class="badge">бета</span></h2><div class="panel">${forecastHtml(forecast7(fsAll))}</div>`:""}
     ${compareHtml()}
-    <h2>Режим обучения</h2><div class="panel" id="betabox">${SB.beta()}</div>
     <h2>Активность за 2 недели</h2>
     <div class="panel"><div class="bars">${vals.map((v,k)=>`<div class="${v?"":"z"}" style="height:${v?Math.max(4,v/mx*100):2}%" title="${fmtDay(days[k])}: ${v}"></div>`).join("")}</div>
       <div class="bars-l">${days.map(d=>`<span>${wk[new Date(d*864e5).getUTCDay()]}</span>`).join("")}</div></div>
@@ -61,6 +60,5 @@ export async function viewStats(root){
       :`<div class="panel muted">Пока нет ошибок - или вы ещё не занимались.</div>`}
     <p class="muted small">Учтены ${plural(inSrs,"карточка","карточки","карточек")} в интервальном повторении.</p>${footLinks()}`;
   bindFootLinks(); const fl=$(".footlinks",box); if(fl&&root) fl.querySelectorAll("a").forEach(a=>a.addEventListener("click",()=>closeSheet()));
-  const bb=$("#betabox",box); if(bb) bindSeg(settings,()=>{ saveSettings(); viewStats(root); },bb);
 }
 

@@ -1,6 +1,7 @@
 import { store, user } from "./state.js";
 import { ADMIN_EMAIL, FB_VERSION, LS, errText, hash, rid, sleep, toast } from "./util.js";
 
+const PROFILE_EVERY_MS = 60 * 60 * 1000;   // профиль (последний вход) пишется не чаще раза в час с устройства
 const SAVE_WAIT_MS = 5000;      // сколько ждать подтверждения записи набора при интернете (дальше - в фоне)
 const SIGNOUT_WAIT_MS = 5000;
 const PREFS_KEY = "kartochki_demo_prefs", FB_KEY = "kartochki_demo_feedback";
@@ -101,6 +102,8 @@ export async function firebaseStore(cfg){
     toast(e.code==="permission-denied"?"Нет прав на сохранение":`Изменения не сохранились: ${errText(e)}`,4000); }); };
   const get=async ref=>{ try{ return await F.getDoc(ref); }catch(e){ if(e.code==="permission-denied") throw e; return await F.getDocFromCache(ref); } };
   const toSet=d=>normalizeSet({id:d.id,...d.data()});
+  const ms=v=>v&&v.toMillis?v.toMillis():typeof v==="number"?v:null;
+  const writeMany=async ops=>{ for(let k=0;k<ops.length;k+=400){ const w=F.writeBatch(db); ops.slice(k,k+400).forEach(f=>f(w)); await w.commit(); } };
   /* Живые данные пользователя: подписки onSnapshot держат копию в памяти. Первый снимок - из кэша на устройстве
      (мгновенно, без сети), затем Firestore сам присылает изменения с сервера. Повторные переходы не ходят в сеть.
      ready - первый снимок получен; после него изменения не своего устройства (не hasPendingWrites) вызывают onChange. */
@@ -113,11 +116,33 @@ export async function firebaseStore(cfg){
       e=>{ console.error(e); x.err=e; done(); });
     return x;
   }
+  /* Общие наборы обычного пользователя: запись доступа access/{uid} {sets, revoked} и подписка на каждый выданный набор по id
+     (запрос «все общие наборы» правила базы ему не разрешают). ids - выданные, revoked - забранные (прогресс по ним остаётся, набор скрыт). */
+  function liveGranted(uid){
+    const x={data:[],ok:false,ids:new Set(),revoked:new Set()}, subsets=new Map(), got=new Map(); let done, accOk=false; x.ready=new Promise(r=>done=r);
+    const sig=()=>JSON.stringify(x.data.map(s=>[s.id,s.updatedAt]));
+    const update=()=>{ if(!accOk||[...subsets.keys()].some(id=>!got.has(id))) return;
+      const before=x.ok?sig():null;
+      x.data=[...x.ids].map(id=>got.get(id)).filter(s=>s&&s.shared); const first=!x.ok; x.ok=true; done();
+      if(!first&&sig()!==before) emit("sets"); };
+    const acc=F.onSnapshot(F.doc(db,"access",uid),snap=>{
+      const a=snap.exists()?snap.data():{}, ids=new Set(a.sets||[]), was=x.ids, wasRev=[...x.revoked].join();
+      x.ids=ids; x.revoked=new Set((a.revoked||[]).filter(id=>!ids.has(id))); accOk=true;
+      for(const [id,stop] of subsets) if(!ids.has(id)){ stop(); subsets.delete(id); got.delete(id); setCache.delete(id); }
+      for(const id of ids) if(!subsets.has(id)) subsets.set(id,F.onSnapshot(F.doc(db,"sets",id),d=>{ got.set(id,d.exists()?toSet(d):null); update(); },
+        e=>{ console.error(e); got.set(id,null); update(); }));
+      if(x.ok&&([...was].join()!==[...ids].join()||wasRev!==[...x.revoked].join())) emit("sets");
+      update(); },
+      e=>{ console.error(e); x.err=e; accOk=true; update(); done(); });
+    x.stop=()=>{ acc(); subsets.forEach(f=>f()); };
+    return x;
+  }
+  const isAdm=()=>!!me&&(me.email||"").toLowerCase()===ADMIN_EMAIL;
   function startLive(){
     stopLive(); const uid=me.uid;
     L={uid,
       mine:live(F.query(F.collection(db,"sets"),F.where("ownerId","==",uid)),"sets",q=>q.docs.map(toSet).sort((a,b)=>b.updatedAt-a.updatedAt),[]),
-      shared:live(F.query(F.collection(db,"sets"),F.where("shared","==",true),F.where("public","==",true)),"sets",q=>q.docs.map(toSet),[]),
+      shared:isAdm()?live(F.query(F.collection(db,"sets"),F.where("shared","==",true),F.where("public","==",true)),"sets",q=>q.docs.map(toSet),[]):liveGranted(uid),
       prog:live(F.collection(db,"users",uid,"progress"),"progress",q=>new Map(q.docs.map(d=>[d.id,d.data()])),new Map()),
       stats:live(F.doc(db,"users",uid,"meta","stats"),"stats",d=>d.exists()?d.data():{},{}),
       prefs:live(F.doc(db,"users",uid,"meta","prefs"),"prefs",d=>d.exists()?d.data():{},{})};
@@ -127,9 +152,19 @@ export async function firebaseStore(cfg){
   const val=async(k,strict)=>{ const x=L&&L[k]; if(!x) return undefined; await x.ready; if(strict&&x.err&&!x.ok) throw x.err; return x.data; };
   const findLive=id=>L&&(L.mine.data.find(s=>s.id===id)||L.shared.data.find(s=>s.id===id));
   const fresh=new Set();   // наборы по ссылке, уже обновлённые с сервера за этот сеанс
+  /* Профиль users/{uid}: e-mail, дата регистрации (из аккаунта), последний вход - только эти поля (firestore.rules).
+     Пишется при входе и открытии сайта, не чаще раза в PROFILE_EVERY_MS с одного устройства. */
+  function touchProfile(u){
+    const k="kartochki_profile_"+u.uid, last=+(localStorage.getItem(k)||0); if(Date.now()-last<PROFILE_EVERY_MS) return;
+    try{ localStorage.setItem(k,String(Date.now())); }catch{}
+    const created=Date.parse(u.metadata&&u.metadata.creationTime)||Date.now();
+    F.setDoc(F.doc(db,"users",u.uid),{email:u.email||"",created,lastLogin:F.serverTimestamp()}).catch(e=>console.warn("профиль",e));
+  }
+  // выданный ли общий набор (обычный пользователь); у администратора и для своих наборов - всегда да
+  const allowed=async s=>{ if(!s||!s.shared||isAdm()||s.ownerId===me?.uid) return true; if(!L) return false; await L.shared.ready; return L.shared.ids.has(s.id); };
   return {
     demo:false,
-    onAuth(cb){ A.onAuthStateChanged(auth,u=>{ me=u; fresh.clear(); if(u) startLive(); else stopLive(); cb(u); }); },
+    onAuth(cb){ A.onAuthStateChanged(auth,u=>{ me=u; fresh.clear(); if(u){ startLive(); touchProfile(u); } else stopLive(); cb(u); }); },
     onChange(f){ subs.add(f); return ()=>subs.delete(f); },
     // набор уже в памяти (свои и общие наборы приходят подписками) - без ожидания
     peekSet:id=>findLive(id)||null,
@@ -149,6 +184,9 @@ export async function firebaseStore(cfg){
     /* Набор: из памяти; иначе сначала из кэша устройства (мгновенно) с тихим обновлением с сервера, иначе - с сервера */
     async getSet(id){
       const m=findLive(id); if(m) return m;
+      const s=await this.getSetRaw(id); return me&&!(await allowed(s))?null:s;   // правила базы и так не отдадут невыданный набор
+    },
+    async getSetRaw(id){
       const ref=F.doc(db,"sets",id);
       if(!fresh.has(id)){
         try{ const c=await F.getDocFromCache(ref);
@@ -195,7 +233,10 @@ export async function firebaseStore(cfg){
     async sharedSets(){ const l=await val("shared",true); return l?l.slice():[]; },
     async studying(){
       if(!me) return localProg.list();
-      const m=await val("prog",true); return m?[...m].map(([id,v])=>({id,...v})):[];
+      const m=await val("prog",true); if(!m) return [];
+      if(!isAdm()&&L) await L.shared.ready;
+      const rev=L&&L.shared.revoked||new Set();
+      return [...m].filter(([id])=>!rev.has(id)).map(([id,v])=>({id,...v}));
     },
     async removeStudying(id){ if(!me) return localProg.remove(id); bg(F.deleteDoc(progDoc(id))); },
     async getStats(){ if(!me) return localStats.get(); const s=await val("stats"); return {days:{},...structuredClone(s||{})}; },
@@ -210,9 +251,63 @@ export async function firebaseStore(cfg){
       p.catch(e=>console.error(e));
       const r=await Promise.race([p.then(()=>"sent"),sleep(FEEDBACK_WAIT_MS).then(()=>"later")]); return r; },
     async listFeedback(){ const q=await F.getDocs(F.query(F.collection(db,"feedback"),F.orderBy("createdAt","desc")));
-      return q.docs.map(x=>{ const v=x.data(); return {...v,id:x.id,createdAt:v.createdAt&&v.createdAt.toMillis?v.createdAt.toMillis():Date.now()}; }); },
+      return q.docs.map(x=>{ const v=x.data(); return {...v,id:x.id,createdAt:ms(v.createdAt)||Date.now()}; }); },
     async setFeedbackStatus(id,st){ await F.updateDoc(F.doc(db,"feedback",id),{status:st}); },
     async deleteFeedback(id){ await F.deleteDoc(F.doc(db,"feedback",id)); },
+    /* ---------- Панель администратора (только чтение по запросу; права проверяют правила базы) ---------- */
+    // все пользователи: профили users/*, записи доступа access/* и uid из meta (статистика); свои наборы и отзывы - подсчётом
+    async adminUsers(){
+      const [pr,ac,meta]=await Promise.all([F.getDocs(F.collection(db,"users")),F.getDocs(F.collection(db,"access")),F.getDocs(F.collectionGroup(db,"meta"))]);
+      const by=new Map(), u=uid=>by.get(uid)||by.set(uid,{uid,profile:false}).get(uid);
+      pr.docs.forEach(d=>{ const v=d.data(); Object.assign(u(d.id),{profile:true,email:v.email||"",created:ms(v.created),lastLogin:ms(v.lastLogin)}); });
+      ac.docs.forEach(d=>{ u(d.id).access=d.data().sets||[]; });
+      meta.docs.forEach(d=>{ const a=d.ref.path.split("/"); if(a[0]!=="users") return; const x=u(a[1]); if(d.id==="stats") x.stats=d.data(); });
+      by.delete(me.uid); const list=[...by.values()];   // себя в списке не показываем
+      await Promise.all(list.map(async x=>{
+        const [o,f]=await Promise.all([F.getCountFromServer(F.query(F.collection(db,"sets"),F.where("ownerId","==",x.uid))).catch(()=>null),
+          F.getCountFromServer(F.query(F.collection(db,"feedback"),F.where("uid","==",x.uid))).catch(()=>null)]);
+        x.ownSets=o?o.data().count:null; x.feedback=f?f.data().count:null; }));
+      return list;
+    },
+    // карточка пользователя: прогресс (название, когда открывал, выучено), свои наборы (название и число карточек), доступ
+    async adminUser(uid){
+      const [pr,own,ac]=await Promise.all([F.getDocs(F.collection(db,"users",uid,"progress")),F.getDocs(F.query(F.collection(db,"sets"),F.where("ownerId","==",uid))),F.getDoc(F.doc(db,"access",uid))]);
+      return {progress:pr.docs.map(d=>{ const v=d.data(); return {id:d.id,title:v.title||"",opened:v.opened||0,known:(v.known||[]).length}; }),
+        own:own.docs.map(d=>{ const v=d.data(); return {id:d.id,title:v.title||"",n:(v.cards||[]).length}; }),
+        access:ac.exists()?ac.data():{}};
+    },
+    async adminSets(){ const q=await F.getDocs(F.query(F.collection(db,"sets"),F.where("ownerId","==",me.uid)));
+      return q.docs.map(toSet).filter(s=>s.shared).sort((a,b)=>a.title.localeCompare(b.title,"ru")); },
+    // кому выдан каждый набор и у кого есть прогресс по нему
+    async adminUsage(){
+      const [ac,pr,us]=await Promise.all([F.getDocs(F.collection(db,"access")),F.getDocs(F.collectionGroup(db,"progress")),F.getDocs(F.collection(db,"users"))]);
+      const granted={}, using={}, all=new Set(us.docs.map(d=>d.id));
+      ac.docs.forEach(d=>{ all.add(d.id); (d.data().sets||[]).forEach(id=>granted[id]=(granted[id]||0)+1); });
+      pr.docs.forEach(d=>{ const a=d.ref.path.split("/"); if(a[0]==="users"&&a[1]!==me.uid) using[d.id]=(using[d.id]||0)+1; });
+      all.delete(me.uid); return {granted,using,users:all.size};
+    },
+    // выдать (add) и забрать (del) наборы: sets - выданные, revoked - забранные; arrayUnion/arrayRemove не затирают чужие изменения
+    async setAccess(uid,add,del){
+      const ref=F.doc(db,"access",uid);
+      if(add.length) await F.setDoc(ref,{sets:F.arrayUnion(...add),revoked:F.arrayRemove(...add)},{merge:true});
+      if(del.length) await F.setDoc(ref,{sets:F.arrayRemove(...del),revoked:F.arrayUnion(...del)},{merge:true});
+    },
+    // выдать набор всем известным пользователям (профили и записи доступа)
+    async grantAll(setId){
+      const [us,ac]=await Promise.all([F.getDocs(F.collection(db,"users")),F.getDocs(F.collection(db,"access"))]);
+      const uids=new Set([...us.docs,...ac.docs].map(d=>d.id)); uids.delete(me.uid);
+      await writeMany([...uids].map(uid=>w=>w.set(F.doc(db,"access",uid),{sets:F.arrayUnion(setId),revoked:F.arrayRemove(setId)},{merge:true})));
+      return uids.size;
+    },
+    /* Перенос (один раз): всем, у кого есть прогресс или статистика (запросы по группам progress и meta, uid - из пути документа),
+       выдаются текущие общие наборы. arrayUnion - уже выданное не перезаписывается, повторный запуск безопасен. */
+    async migrateAccess(setIds){
+      const [pr,meta]=await Promise.all([F.getDocs(F.collectionGroup(db,"progress")),F.getDocs(F.collectionGroup(db,"meta"))]);
+      const uids=new Set(); [...pr.docs,...meta.docs].forEach(d=>{ const a=d.ref.path.split("/"); if(a[0]==="users"&&a[1]) uids.add(a[1]); });
+      uids.delete(me.uid);
+      await writeMany([...uids].map(uid=>w=>w.set(F.doc(db,"access",uid),{sets:F.arrayUnion(...setIds)},{merge:true})));
+      return {users:uids.size,sets:setIds.length};
+    },
     saveDaily(d,run){ if(!me) return localStats.addDaily(d,run);   // попытки дня копятся списком
       bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),{daily:{[d]:{runs:F.arrayUnion(run)}}},{merge:true})); },
     saveStats(pend){ if(!me) return localStats.add(pend);

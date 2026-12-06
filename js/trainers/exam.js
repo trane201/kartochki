@@ -1,23 +1,29 @@
+import { beta, fsOrder } from "../beta.js";
 import { QT, enoughOpts, makeQ, qName, runList, wrongTable } from "../quiz.js";
 import { matchGame, uniqPairs } from "../trainers/match.js";
-import { SB, backLabel, bindSeg, groupSettings, modeHead, needTwo, optsSeg, seg } from "../ui.js";
+import { isZhCard } from "../hanzi.js";
+import { HZ_OFF_NOTE, SB, backLabel, bindSeg, groupSettings, modeHead, needTwo, noTypes, optsSeg, seg } from "../ui.js";
 import { $, LS, app, shuffle } from "../util.js";
 
 /* ---------- Экзамен ---------- */
 export function viewExam(deck){
   if(deck.cards.length<2) return needTwo(deck);
   const opt={n:"20",match:true,...LS.get("kartochki_exam_opts",{})};
-  const types=Object.keys(QT).filter(t=>QT[t].kind!=="recall"&&!QT[t].num&&deck.cards.some(QT[t].need)&&enoughOpts(deck,t));
+  // виды вопросов пересчитываются при каждом показе: «ввод иероглифа» зависит от настройки ввода иероглифов
+  let types=[], maxN=0;
+  const calc=()=>{ types=Object.keys(QT).filter(t=>QT[t].kind!=="recall"&&!QT[t].num&&deck.cards.some(QT[t].need)&&enoughOpts(deck,t));
+    maxN=types.reduce((a,t)=>a+deck.cards.filter(QT[t].need).length,0); };
   const uniq=uniqPairs(deck.cards);
-  const maxN=types.reduce((a,t)=>a+deck.cards.filter(QT[t].need).length,0);
   const setup=()=>{
+    calc(); if(!types.length) return noTypes(deck,"Экзамен");
     if(opt.n!=="all"&&+opt.n>=maxN) opt.n="all";
     app.innerHTML=modeHead(deck,"Экзамен")+`<div class="panel">
       <p class="muted small" style="margin-top:0">Вопросы всех тренажёров вперемешку. Подсказок и проверки по ходу нет - оценка и разбор ошибок в конце.</p>
       <div class="row" style="gap:6px">${types.map(t=>`<span class="badge">${qName(t,deck.kind)}</span>`).join("")}</div>
+      ${deck.cards.some(isZhCard)&&!deck.cards.some(QT.wdt.need)?HZ_OFF_NOTE:""}
       <label>Количество вопросов</label>${seg(opt,"n",[...["10","20","30","50"].filter(v=>+v<maxN).map(v=>[v,v]),["all","Все ("+maxN+")"]])}
       ${optsSeg()}
-      ${SB.hand(deck)}${SB.enVoice(deck)}
+      ${SB.hand(deck)}${SB.enVoice(deck)}${SB.hzInput(deck)}
       ${uniq.length>=2?`<label>Раунд «Подбор» в конце</label>${seg(opt,"match",[[true,"Включить"],[false,"Без него"]])}`:""}
       <div style="margin-top:20px"><button class="btn primary" id="go">Начать экзамен</button></div></div>`;
     groupSettings($(".panel",app));
@@ -25,16 +31,20 @@ export function viewExam(deck){
     $("#go").onclick=start;
   };
   const start=()=>{
-    const n=opt.n==="all"?maxN:+opt.n, used=new Map(), plan=[];
+    calc(); const n=opt.n==="all"?maxN:+opt.n, used=new Map(), plan=[];
+    // научный режим: из подходящих карточек берётся самая приоритетная по FSRS (возвратов и подсказок в экзамене нет)
+    const rank=beta()?new Map(fsOrder(deck,deck.cards,true).map((c,k)=>[c,k])):null;
     let tq=shuffle(types);
     for(let k=0;k<n;k++){
       if(!tq.length) tq=shuffle(types);
       const t=tq.shift(), cand=deck.cards.filter(c=>QT[t].need(c)&&!used.has(c.sid+c.id+t));
       if(!cand.length){ if(plan.length+tq.length>=maxN) break; k--; continue; }
-      const minUse=Math.min(...cand.map(c=>used.get(c.sid+c.id)||0)), pick=shuffle(cand.filter(c=>(used.get(c.sid+c.id)||0)===minUse))[0];
+      const minUse=Math.min(...cand.map(c=>used.get(c.sid+c.id)||0)), least=cand.filter(c=>(used.get(c.sid+c.id)||0)===minUse),
+        pick=rank?least.reduce((a,b)=>rank.get(b)<rank.get(a)?b:a):shuffle(least)[0];
       used.set(pick.sid+pick.id+t,1); used.set(pick.sid+pick.id,(used.get(pick.sid+pick.id)||0)+1); plan.push([t,pick]);
       if(plan.length>=maxN) break;
     }
+    if(rank) plan.splice(0,plan.length,...shuffle(plan));   // по приоритету выбраны карточки, порядок вопросов - вперемешку
     runList(deck,plan.map(([t,c])=>()=>makeQ(t,c,deck,{exam:true})),{},{exam:true,tonesReq:true,showType:true,
       onFinish:res=>{ if(opt.match&&uniq.length>=2){
         app.innerHTML=modeHead(deck,"Экзамен")+`<div class="panel center" style="padding:26px 20px"><p>Вопросы закончились. Последний раунд - <b>«Подбор»</b>: соедините пары. Каждая ошибка снижает оценку.</p><button class="btn primary" id="mg">Начать подбор</button></div>`;

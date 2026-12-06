@@ -9,7 +9,7 @@ import { isAdmin, store, user } from "../state.js";
 import { openFeedback } from "../router.js";
 import { statsReady } from "../stats.js";
 import { getSetC, localProg, mySetsC, sharedSetsC } from "../store.js";
-import { ALL_MODES, STAR_MODES, demoNote, loading, tipBtn } from "../ui.js";
+import { ALL_MODES, STAR_MODES, betaToggle, demoNote, loading, tipBtn } from "../ui.js";
 import { $, $$, SEARCH_MAX, app, errText, esc, plural, toast, today } from "../util.js";
 
 /* ---------- Главная ---------- */
@@ -64,6 +64,7 @@ export async function viewHome(fromRoute){
   app.innerHTML=`${demoNote()}
     <div class="row" style="justify-content:space-between"><h1>${shared.length?"Наборы":"Мои наборы"}</h1>
       <div class="row">${mine.length+other.length+shared.length>1?`<button class="btn" id="selmode">${sel?"Отменить выбор":"Выбрать несколько"}</button>`:""}<a class="btn primary" href="#/new">+ Новый набор</a></div></div>
+    ${betaToggle()}
     ${due?`<a class="panel row" href="#/study/all/review" style="justify-content:space-between;margin-bottom:14px;color:var(--text)"><span><b>Повторение на сегодня</b><br><span class="muted small">${plural(due,"карточка ждёт","карточки ждут","карточек ждут")} повторения во всех наборах</span></span><span class="btn primary">Начать</span></a>`
       :anySrs?`<div class="note">На сегодня всё повторено. Новые карточки можно добавить в повторение на странице набора.</div>`:""}
     ${dailyTile()}${hasZh?numbersTile():""}
@@ -99,7 +100,7 @@ export async function viewHome(fromRoute){
   const rsb=$("#rsb"); if(rsb){ rsb.onclick=()=>$("#rsf").click(); $("#rsf").onchange=e=>{ const f=e.target.files[0]; if(f) restoreBackup(f).catch(x=>toast(`Не удалось восстановить: ${errText(x)}`)); }; }
 }
 // ссылки внизу главной и статистики: помощь, обратная связь, у администратора - сообщения
-export const footLinks=()=>`<div class="row footlinks" style="margin-top:30px"><a class="btn small ghost" href="#/help">Как пользоваться</a><button class="btn small ghost" type="button" id="fbopen">Сообщить об ошибке / предложить идею</button>${isAdmin()?`<a class="btn small ghost" href="#/feedback" id="fbadmin">Обратная связь</a>`:""}</div>`;
+export const footLinks=()=>`<div class="row footlinks" style="margin-top:30px"><a class="btn small ghost" href="#/help">Как пользоваться</a><button class="btn small ghost" type="button" id="fbopen">Сообщить об ошибке / предложить идею</button>${isAdmin()?`<a class="btn small ghost" href="#/admin" id="fbadmin">Администрирование</a>`:""}</div>`;
 export const bindFootLinks=()=>{ const b=$("#fbopen"); if(b) b.onclick=openFeedback; };
 export const numbersTile=()=>`<a class="panel row numtile" href="#/numbers"><span class="numglyph">一二三</span><span style="flex:1"><b>Числа по-китайски</b>${tipBtn("numbers")}<br><span class="muted small">0-100: карточки, сборка, на слух, выбор</span></span><span class="btn">Открыть</span></a>`;
 export const studyCard=s=>`<a class="panel setcard ${homeSel&&homeSel.has(s.id)?"sel":""}" href="#/set/${s.id}" data-id="${s.id}">${homeSel?`<span class="chk"></span>`:`<button class="x" data-rm="${s.id}" title="Убрать из списка">×</button>`}

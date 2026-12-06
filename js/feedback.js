@@ -75,24 +75,24 @@ export function openFeedback(){
 }
 
 /* ---------- Страница администратора #/feedback: список, фильтр по статусу, скриншот, статус, удаление ---------- */
-export async function viewFeedbackAdmin(){
+export async function viewFeedbackAdmin(head = ""){
   if(!isAdmin() && !store.demo){ app.innerHTML = `<div class="panel">Эта страница - только для администратора.</div><p><a href="#/">На главную</a></p>`; return; }
   loading();
   let list;
   try{ list = await store.listFeedback(); }
-  catch(e){ app.innerHTML = `<div class="err">Не удалось загрузить: ${esc(errText(e))}</div>`; return; }
+  catch(e){ app.innerHTML = head + `<div class="err">Не удалось загрузить отзывы: ${esc(errText(e))}. Проверьте интернет и обновите страницу.</div>`; return; }
   const flt = { s: "new" };
   const typeName = t => (FB_TYPES.find(x => x[0] === t) || ["", t])[1];
   const fmt = ms => new Date(ms).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const draw = () => {
     const cnt = s => list.filter(x => (x.status || "new") === s).length;
     const shown = list.filter(x => flt.s === "all" || (x.status || "new") === flt.s);
-    app.innerHTML = `<p class="small"><a href="#/">← Все наборы</a></p><h1>Обратная связь</h1>
+    app.innerHTML = (head || `<p class="small"><a href="#/">← Все наборы</a></p><h1>Обратная связь</h1>`) + `
       ${store.demo ? `<div class="note">Демо-режим: здесь сообщения, сохранённые в этом браузере.</div>` : ""}
       ${seg(flt, "s", [...FB_STATUS.map(([v, l]) => [v, `${l} (${cnt(v)})`]), ["all", `Все (${list.length})`]])}
       <div id="fbl" style="margin-top:14px">${shown.length ? shown.map(x => `<div class="panel fbitem" data-id="${esc(x.id)}">
         <div class="row" style="justify-content:space-between;gap:6px"><span><span class="badge ${x.type === "bug" ? "warn" : ""}">${esc(typeName(x.type))}</span> <span class="muted small">${fmt(x.createdAt)}</span></span>
-          <span class="muted small">${esc(x.email || x.uid || "")}</span></div>
+          ${x.uid && !store.demo ? `<a class="small" href="#/admin/users/${encodeURIComponent(x.uid)}">${esc(x.email || x.uid)}</a>` : `<span class="muted small">${esc(x.email || x.uid || "")}</span>`}</div>
         <div class="fbtext">${esc(x.text)}</div>
         ${x.screenshot ? `<button class="fbthumb" type="button" data-shot aria-label="Открыть скриншот"><img src="${esc(x.screenshot)}" alt="Скриншот"></button>` : ""}
         <div class="muted small fbmeta">Версия ${esc(x.version || "-")} · ${esc(x.page || "")}<br>${esc(x.device || "")}<br>${esc(x.ua || "")}</div>

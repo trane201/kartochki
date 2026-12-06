@@ -1,5 +1,6 @@
 import { loadDeck } from "./deck.js";
 import { cleanup, setAfterLogin, setCleanup, store, user } from "./state.js";
+import { settings } from "./settings.js";
 import { loadFSRS } from "./srs.js";
 import { flushStats } from "./stats.js";
 import { setCache } from "./store.js";
@@ -13,7 +14,7 @@ const lazy=(path,name)=>(...a)=>{ const live=alive(); return import(path).then(m
 const viewLogin=lazy("./views/login.js","viewLogin"), viewEditor=lazy("./views/editor.js","viewEditor"),
   viewSet=lazy("./views/set.js","viewSet"), viewStats=lazy("./views/stats.js","viewStats"),
   viewDaily=lazy("./trainers/daily.js","viewDaily"), viewNumbers=lazy("./trainers/numbers.js","viewNumbers"),
-  viewHelp=lazy("./views/help.js","viewHelp"), viewFeedbackAdmin=lazy("./feedback.js","viewFeedbackAdmin");
+  viewHelp=lazy("./views/help.js","viewHelp"), viewAdmin=lazy("./admin.js","viewAdmin");
 export const openFeedback=()=>import("./feedback.js").then(m=>m.openFeedback());
 // режим занятия -> [модуль, функция]
 const TRAINERS={cards:["cards","viewCards"],test:["basic","viewTest"],write:["basic","viewWrite"],listen:["basic","viewListen"],tones:["basic","viewTones"],
@@ -80,7 +81,8 @@ export async function route(){
   try{
     if(p[0]==="login") return await viewLogin();
     if(p[0]==="help") return await viewHelp(p[1]);   // без входа
-    if(p[0]==="feedback") return needAuth()&&await viewFeedbackAdmin();
+    if(p[0]==="feedback") return location.replace("#/admin/feedback");   // старый адрес - вкладка «Отзывы» панели
+    if(p[0]==="admin") return needAuth()&&await viewAdmin(p[1]||"users",p[2]&&decodeURIComponent(p[2]));
     if(p[0]==="new") return needAuth()&&await viewEditor(null);
     if(p[0]==="edit") return needAuth()&&await viewEditor(p[1]);
     if(p[0]==="stats"){ await viewStats(); return restoreScroll(); }
@@ -122,6 +124,7 @@ export function needAuth(){ if(user) return true; setAfterLogin(location.hash); 
 export async function viewStudy(ids, mode, star){
   loading(); const lv=alive();
   const [deck,run]=await Promise.all([loadDeck(ids, star),loadTrainer(mode),loadFSRS()]); if(!lv()||!deck) return;
+  if(settings.beta){ await (await import("./beta.js")).betaDeck(deck); if(!lv()) return; }   // научный режим: похожие варианты ответов
   if(!deck.cards.length){ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">В наборе нет карточек - сначала добавьте их.</div>`; return; }
   const prev=cleanup;
   run(deck);

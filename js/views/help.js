@@ -12,7 +12,7 @@ export async function viewHelp(section){
     <input type="search" id="hq" placeholder="Поиск по странице помощи" aria-label="Поиск по странице помощи" style="margin-bottom:6px"><div class="muted small" id="hqn"></div>
     <nav class="panel toc" aria-label="Оглавление"><b>Содержание</b><ol>${HELP.map(s => `<li><a href="#/help/${s.id}">${esc(s.title)}</a>${s.sub ? `<ul>${s.sub.map(x => `<li><a href="#/help/${x.id}">${esc(x.title)}</a></li>`).join("")}</ul>` : ""}</li>`).join("")}</ol></nav>
     <div id="helpbody">${HELP.map(s => `<div class="panel">${secHtml(s, "h2")}</div>`).join("")}</div>
-    <div class="row" style="margin-top:20px"><button class="btn" id="hfb">Сообщить об ошибке / предложить идею</button>${isAdmin() ? `<a class="btn ghost" href="#/feedback">Обратная связь</a>` : ""}</div>
+    <div class="row" style="margin-top:20px"><button class="btn" id="hfb">Сообщить об ошибке / предложить идею</button>${isAdmin() ? `<a class="btn ghost" href="#/admin">Администрирование</a>` : ""}</div>
     <p class="muted small">Версия сайта ${esc(APP_VERSION)}</p>`;
   $("#hfb").onclick = () => import("../feedback.js").then(m => m.openFeedback());
   const rw = $("#rewelcome");

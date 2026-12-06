@@ -1,3 +1,4 @@
+import { beta, fsOrder, leechBtn, runBetaQuiz, wireLeech } from "./beta.js";
 import { kindCards } from "./deck.js";
 import { HANZI, compsOf, decompHtml, hwBtn, hz, isZhCard, pronHtml, termCls, zhHan } from "./hanzi.js";
 import { labels } from "./kinds.js";
@@ -10,7 +11,7 @@ import { fsRating } from "./srs.js";
 import { cleanup, setCleanup } from "./state.js";
 import { recordAnswer } from "./stats.js";
 import { SPK_SVG, autoSay, canHear, canSpeak, langFor, speak, spkBtn } from "./tts.js";
-import { SB, backLabel, bindSeg, gearBtn, groupSettings, modeHead, nOpts, nSeg, openSheet, sheetOpen, soundSeg, starHtml, wireStar } from "./ui.js";
+import { SB, backLabel, bindSeg, gearBtn, groupSettings, modeHead, nOpts, nSeg, noTypes, openSheet, sheetOpen, soundSeg, starHtml, wireStar } from "./ui.js";
 import { $, $$, LS, app, esc, shuffle, toast } from "./util.js";
 
 /* ---------- Типы вопросов ---------- */
@@ -23,7 +24,7 @@ export const QT={
   ld:{name:"Аудирование: перевод на слух",need:c=>canHear(c),kind:"choice"},
   tone:{name:"Тоны: выбор тонов",need:c=>isZhCard(c)&&toneable(c),kind:"choice"},
   wtp:{name:"Ввод: пиньинь",need:c=>hasP(c)},
-  wdt:{name:"Ввод: иероглиф",need:()=>true},
+  wdt:{name:"Ввод: иероглиф",need:c=>!isZhCard(c)||!!settings.hzInput},   // китайский - только если включён ввод иероглифов
   wtd:{name:"Ввод: перевод",need:()=>true},
   // раздел «Числа» (карточки чисел генерируются, см. NUM_CARDS)
   nb:{num:true,name:"Числа: сборка из иероглифов",need:c=>c.num!=null,kind:"build"},
@@ -145,7 +146,7 @@ export function runQuiz(deck,cfg){
       ${cfg.progress?`<div class="progress"><i class="b" style="width:${cfg.progress(i)*100}%"></i></div>`:cfg.total?`<div class="progress"><i class="b" style="width:${i/cfg.total*100}%"></i></div>`:""}
       ${q.badge||""}
       ${(typeof cfg.showType==="function"?cfg.showType():cfg.showType)?`<div class="muted small" style="margin:4px 0 6px">${qName(q.type,q.card.kind)}</div>`:""}
-      <div class="panel question${zhHan(q.card)?" has-hwb":""}" id="qp">${q.say==="ask"?spkBtn({...q.card,lang:sayLang(q.card)}):""}<div class="muted small" style="margin-bottom:8px">${q.head}</div>
+      <div class="panel question${zhHan(q.card)?" has-hwb":""}" id="qp" data-qt="${q.type}" data-c="${esc(q.card.id)}">${q.say==="ask"?spkBtn({...q.card,lang:sayLang(q.card)}):""}<div class="muted small" style="margin-bottom:8px">${q.head}</div>
         ${listen?`<button class="bigplay spk" data-say="${esc(q.card.t)}" data-lang="${esc(sayLang(q.card))}" aria-label="Прослушать">${PLAY_SVG}</button><div class="muted small">нажмите, чтобы прослушать ещё раз${hoverless?"":" (пробел)"}</div>`:q.askHtml}${zhHan(q.card)?hwBtn():""}</div>
       <p class="muted small" style="margin:14px 0 0">${q.prompt}${q.kind==="choice"&&!hoverless?` · клавиши 1-${Math.min(9,q.options.length)}`:""}</p>
       ${q.kind==="recall"?`<div class="row" style="margin-top:14px"><button class="btn primary" id="rshow" style="width:100%">Показать</button></div>`:q.kind==="build"?buildHtml(q,cfg):q.kind==="choice"?`<div class="opts${q.options.length>4&&q.options.every(o=>[...String(o)].length<=14)?" two":""}">${q.options.map((o,k)=>`<button class="opt" data-k="${k}"><span class="k">${k+1}</span><span class="ot">${q.optHtml(o)}</span></button>`).join("")}</div>`
@@ -153,6 +154,7 @@ export function runQuiz(deck,cfg){
           <div class="row" style="margin-top:12px"><button class="btn primary" type="submit" id="chk">${cfg.exam?"Далее":"Ответить"}</button>${cfg.exam?"":`<button class="btn ghost" type="button" id="idk">Не знаю</button>`}</div></form>`}
       <div id="fb"></div><div id="nxw" class="row" style="margin-top:12px"></div>`;
     try{ document.activeElement&&document.activeElement.blur(); }catch{}
+    $("#qp").__q=q;   // для автотестов: текущий вопрос (правильный ответ - q.ans)
     if(!cfg.exam) wireStar($(".study-top .starb"),deck,q.card);
     const stopBtn=$("#stop"); if(stopBtn) stopBtn.onclick=finish;
     const gr=$("#gear"); if(gr) gr.onclick=()=>openSheet(cfg.settings,()=>{ const inp=$("#ans"); if(inp&&!answered) try{ inp.focus({preventScroll:true}); }catch{} });
@@ -259,8 +261,9 @@ export function renderResult(deck,res,act){
     <p>Правильно ${right} из ${total}</p>
     <div class="row" style="justify-content:center;margin-top:12px"><button class="btn primary" id="ag">Повторить</button>
     ${act.redo?`<button class="btn" id="rw">Только ошибки (${wrong.length})</button>`:""}
-    ${act.setup?`<button class="btn" id="stp">Настройки</button>`:""}<a class="btn ghost" href="${deck.back}">${backLabel(deck)}</a></div></div>
+    ${act.setup?`<button class="btn" id="stp">Настройки</button>`:""}${leechBtn(act.leeches)}<a class="btn ghost" href="${deck.back}">${backLabel(deck)}</a></div></div>
     ${wrongTable(wrong)}`;
+  wireLeech(deck,act.leeches);
   $("#ag").onclick=act.again;
   const rw=$("#rw"); if(rw) rw.onclick=act.redo;
   const stp=$("#stp"); if(stp) stp.onclick=act.setup;
@@ -269,7 +272,8 @@ export function renderResult(deck,res,act){
 export function trainer(deck,{title,key,defaults,form,types,intro,tonesReq}){
   const opt={n:"10",...defaults,...LS.get(key,{})};
   const setup=()=>{
-    const N=pool().length; if(opt.n!=="all"&&+opt.n>=N) opt.n="all";
+    const N=pool().length; if(!N) return noTypes(deck,title);
+    if(opt.n!=="all"&&+opt.n>=N) opt.n="all";
     app.innerHTML=modeHead(deck,title)+`<div class="panel">${intro?`<p class="muted small" style="margin-top:0">${intro}</p>`:""}${form(opt)}
       <label>Количество вопросов</label>${nSeg(opt,N)}${SB.hand(deck)}${SB.enVoice(deck)}${soundSeg()}
       <div style="margin-top:20px"><button class="btn primary" id="go">Начать</button></div></div>`;
@@ -281,7 +285,11 @@ export function trainer(deck,{title,key,defaults,form,types,intro,tonesReq}){
   const pickType=c=>{ const ts=types(opt), ok=ts.filter(t=>QT[t].need(c)); return (ok.length?ok:ts)[Math.floor(Math.random()*(ok.length||ts.length))]; };
   const settingsPanel=(root,redraw)=>{ root.innerHTML=form(opt)+SB.hand(deck)+SB.enVoice(deck)+soundSeg(); bindSeg(opt,()=>{ LS.set(key,opt); redraw(); },root); };
   const start=()=>{
-    const src=pool(), cards=shuffle(src).slice(0,opt.n==="all"?src.length:+opt.n);
+    const src=pool(), n=opt.n==="all"?src.length:+opt.n;
+    // научный режим: карточки по приоритету FSRS, ошибки возвращаются до верного ответа
+    if(beta()) return runBetaQuiz(deck,fsOrder(deck,src,true).slice(0,n),c=>makeQ(pickType(c),c,deck),
+      {tonesReq:()=>typeof tonesReq==="function"?tonesReq(opt):tonesReq,settings:settingsPanel,act:{again:start,setup,title}});
+    const cards=shuffle(src).slice(0,n);
     runList(deck,cards.map(c=>()=>makeQ(pickType(c),c,deck)),
       {again:start,setup,title},{tonesReq:()=>typeof tonesReq==="function"?tonesReq(opt):tonesReq,settings:settingsPanel});
   };

@@ -30,8 +30,9 @@ export const loading=()=>{ if(loading.quiet) return; clearTimeout(loading.t);
   app.classList.add("busy"); loading.t=setTimeout(()=>{ if(app.classList.contains("busy")){ app.innerHTML=SKELETON; app.classList.remove("busy"); } },LOADING_SHOW_MS); };
 // новая страница нарисована - снимаем «загрузку»
 new MutationObserver(()=>{ const f=app.firstElementChild; if(f&&!f.classList.contains("skel")){ clearTimeout(loading.t); app.classList.remove("busy"); } }).observe(app,{childList:true});
-export const seg=(obj,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button data-o="${key}" data-v="${v}" class="${String(obj[key])===String(v)?"on":""}">${l}</button>`).join("")}</span>`;
-export const GLOBAL_KEYS=new Set(["hwMode","beta","hand","front","pron","shuffle","onlyNew","revFront","nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp","enVoice"]);   // общие настройки хранятся в settings
+// vals: [значение, подпись, неактивна?] - неактивную кнопку нельзя выбрать (например, «ввод иероглифа» при выключенной настройке)
+export const seg=(obj,key,vals)=>`<span class="seg">${vals.map(([v,l,off])=>`<button data-o="${key}" data-v="${v}" class="${String(obj[key])===String(v)&&!off?"on":""}"${off?" disabled":""}>${l}</button>`).join("")}</span>`;
+export const GLOBAL_KEYS=new Set(["hwMode","beta","hzInput","hand","front","pron","shuffle","onlyNew","revFront","nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp","enVoice"]);   // общие настройки хранятся в settings
 export const bindSeg=(obj,onChange,root=document)=>$$("[data-o]",root).forEach(b=>b.onclick=()=>{ const k=b.dataset.o, v=b.dataset.v, val=v==="true"?true:v==="false"?false:v;
   const target=GLOBAL_KEYS.has(k)?settings:obj; target[k]=val; if(target===settings) saveSettings(); onChange(k); });
 
@@ -48,9 +49,21 @@ export const SB={
   toneColors:deck=>noZh(deck)?"":`<label>Цвета тонов</label>${seg(settings,"tones",[[true,"Цветом"],[false,"Без цвета"]])}`,
   beta:()=>`<label>Научное повторение (бета)</label>${seg(settings,"beta",[[false,"Выкл"],[true,"Вкл"]])}
     <p class="muted small" style="margin:6px 0 0">Интервальное повторение FSRS, режим «вспомни сам», похожие варианты ответов. Тестовый режим.</p>`,
+  // ввод иероглифов: только если в колоде есть китайские карточки; id="hzin" - сюда ведёт подсказка у неактивного вида вопроса
+  hzInput:(deck,group=true)=>deck&&deck.cards&&!deck.cards.some(isZhCard)?"":`<div id="hzin"${group?" data-sgroup":""}><label>Ввод иероглифов с клавиатуры</label>${seg(settings,"hzInput",[[false,"Выкл"],[true,"Вкл"]])}
+    <p class="muted small" style="margin:6px 0 0">Нужна китайская раскладка (пиньинь) на телефоне или компьютере. Выключено - вопросов с вводом иероглифа нет.</p></div>`,
   enVoice:deck=>canSpeak&&deck&&deck.byKind&&deck.byKind.has("en")?`<label>Английское произношение</label>${seg(settings,"enVoice",[["en-US","Американское"],["en-GB","Британское"]])}`:"",
   hand:deck=>noZh(deck)?"":`<label>Иероглифы: печатный и пропись</label>${seg(settings,"hwMode",HW_MODES.map(([v,l,t])=>[v,`${l} <span class="small">${t.toLowerCase()}</span>`]))}`
 };
+/* Переключатель «Научный режим» (бета) наверху главной и страницы набора: один общий параметр settings.beta (сохраняется в профиле).
+   Нажатие сразу перерисовывает открытую страницу (softRefresh), остальные страницы читают settings.beta при показе. */
+export const betaToggle=()=>`<div class="betatog"><button type="button" class="sw${settings.beta?" on":""}" role="switch" aria-checked="${!!settings.beta}" data-betasw aria-label="Научный режим (бета)"><i></i></button>
+  <span class="betal" data-betasw>Научный режим</span><span class="badge">бета</span>${tipBtn("beta","Что такое научный режим")}</div>`;
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-betasw]"); if(!b) return; e.preventDefault();
+  settings.beta=!settings.beta; saveSettings();
+  $$(".betatog .sw").forEach(x=>{ x.classList.toggle("on",settings.beta); x.setAttribute("aria-checked",String(settings.beta)); });
+  toast(settings.beta?"Научный режим включён":"Научный режим выключен");
+  import("./router.js").then(m=>m.softRefresh()); });
 export const GEAR_SVG=`<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5L19.4 13zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" transform="translate(-1 0)"/></svg>`;
 export const gearBtn=()=>`<button class="iconb gearb" id="gear" title="Настройки" aria-label="Настройки">${GEAR_SVG}</button>`;
 // render(root, redraw) рисует настройки и навешивает обработчики; изменения действуют со следующего вопроса
@@ -111,6 +124,13 @@ export const soundSeg=()=>`<label>Звуки ответа</label>${seg(settings,
 export const nSeg=(opt,N,vals=["10","20"])=>seg(opt,"n",[...vals.filter(v=>+v<N).map(v=>[v,v]),["all","Все ("+N+")"]]);
 export const backLabel=deck=>deck.backLabel||(deck.back==="#/"?"На главную":"К набору");
 export const modeHead=(deck,t)=>`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p><h1>${t}</h1>`;
+// подсказка у неактивного вида вопроса «ввод иероглифа»: ссылка прокручивает к настройке #hzin в той же панели
+export const HZ_OFF_NOTE=`<p class="muted small hzoff" style="margin:6px 0 0">Ввод иероглифа выключен - <a href="#" data-hzgo>включите ввод иероглифов в настройках</a>.</p>`;
+document.addEventListener("click",e=>{ const a=e.target.closest&&e.target.closest("[data-hzgo]"); if(!a) return; e.preventDefault();
+  const box=a.closest("#sheet,.panel,main")||document, t=$("#hzin",box)||$("#hzin"); if(!t) return;
+  t.scrollIntoView({block:"center",behavior:"smooth"}); t.classList.add("flash"); setTimeout(()=>t.classList.remove("flash"),1600); });
+// нет ни одного вида вопроса для этих карточек и настроек
+export const noTypes=(deck,t,extra="")=>{ app.innerHTML=modeHead(deck,t)+`<div class="panel">Для этих карточек с текущими настройками не получается составить ни одного вопроса.${extra}</div>`; };
 export const needTwo=deck=>{ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">Для этого режима нужно хотя бы 2 карточки.</div>`; };
 
 
