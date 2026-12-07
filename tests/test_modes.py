@@ -384,6 +384,41 @@ async def numbers_build_tests(browser, url):
     check(await pg.query_selector("#fb .spk") is not None, "бесконечный «Чисел»: кнопка озвучки после сборки")
     check(not pg.errs, f"сборка: нет ошибок {pg.errs[:2]}")
     await ctx.close()
+    # шестерёнка во время занятия: включить перемешивание - со следующего задания порядок меняется; выключить - снова исходный
+    plain = "".join(["一", "二", "三", "四", "五", "六", "七", "八", "九", "零", "十", "百"])
+    for mode, opts in (("build", {}), ("endless", {"modes": ["build", "read", "choice"]})):
+        ctx, pg = await num_page(browser, {**base, "n": "30", **opts})
+        await go(pg, url, f"#/numbers/{mode}", "#go"); await pg.click("#go")
+        async def gear(v):
+            await pg.click("#gear"); await pg.wait_for_selector("[data-o='shuffleKeys']")
+            await pg.click(f"[data-o='shuffleKeys'][data-v='{v}']"); await pg.wait_for_timeout(150)
+            await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
+        async def builds(k):
+            """Порядок кнопок в следующих k заданиях сборки (остальные виды заданий бесконечного пропускаются)."""
+            got = []
+            for _ in range(60):
+                if len(got) >= k: break
+                await pg.click("#idk, .opt >> nth=0"); await pg.wait_for_timeout(60); await pg.click("#nx"); await pg.wait_for_timeout(80)
+                if await pg.query_selector("[data-nk]"):
+                    got.append(await pg.evaluate("[...document.querySelectorAll('[data-nk]')].map(b=>b.dataset.nk).join('')"))
+            return got
+        await pg.wait_for_selector("#qp")
+        await gear("true")
+        on = await builds(4)
+        check(len(on) == 4 and len(set(on)) >= 3 and plain not in on[1:], f"{mode}: включили «Перемешивать кнопки» в шестерёнке - со следующего задания порядок меняется {on}")
+        await gear("false")
+        off = await builds(3)
+        check(len(off) == 3 and set(off) == {plain}, f"{mode}: выключили в шестерёнке - порядок снова исходный {off}")
+        if mode == "endless":   # все ответы неверные: возвраты не больше 3 раз, новые задания продолжают приходить
+            rets = []
+            for _ in range(30):
+                rets.append(await pg.evaluate("document.querySelector('#qp').__q.retN||0"))
+                await pg.click("#idk, .opt >> nth=0"); await pg.wait_for_timeout(60); await pg.click("#nx"); await pg.wait_for_timeout(80)
+            check(max(rets) <= 3 and rets[-10:].count(0) >= 2, f"бесконечный «Чисел»: ошибка возвращается не больше 3 раз, новые задания приходят {rets}")
+        await pg.reload(); await pg.wait_for_selector("#go")
+        check(await pg.get_attribute("#nform [data-o='shuffleKeys'][data-v='false']", "class") == "on", f"{mode}: после перезагрузки настройка сохранена")
+        check(not pg.errs, f"{mode}: шестерёнка - нет ошибок {pg.errs[:2]}")
+        await ctx.close()
 
 
 async def main():
