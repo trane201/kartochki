@@ -325,7 +325,7 @@ async def run(browser, name, viewport, mobile):
     check("101 число" in await pg.inner_text("main"), f"[{name}] числа: все уровни - 101 число")
 
     # сборка: правильная и неправильная
-    await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/build"); await pg.wait_for_timeout(400)
+    await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/build"); await pg.wait_for_timeout(400); await pg.click("#go"); await pg.wait_for_timeout(150)
     if mobile:
         kp = await pg.evaluate("(()=>{ const k=document.querySelector('.keypad'), b=k.querySelector('.btn').getBoundingClientRect(); return [getComputedStyle(k).gridTemplateColumns.split(' ').length, b.height, b.width]; })()")
         check(kp[0] in (4, 5) and kp[1] >= 56 and kp[2] >= 56, f"[{name}] числа: кнопки сборки крупные, {kp[0]} столбцов ({kp})")
@@ -348,8 +348,8 @@ async def run(browser, name, viewport, mobile):
     # обратный: иероглифы → цифры, цифровая клавиатура и фокус сразу
     await pg.goto(URL + "#/numbers"); await pg.wait_for_timeout(300)
     f = await pg.evaluate("(()=>{ document.querySelector('a[href=\"#/numbers/read\"]').click(); return 1; })()")
-    await pg.wait_for_timeout(300)
-    inp = await pg.evaluate("(()=>{ const a=document.activeElement; return [a&&a.id, a&&a.inputMode]; })()")
+    await pg.wait_for_selector("#go"); await pg.wait_for_timeout(200)
+    inp = await pg.evaluate("(()=>{ document.querySelector('#go').click(); const a=document.activeElement; return [a&&a.id, a&&a.inputMode]; })()")
     check(inp == ["ans", "numeric"], f"[{name}] числа: обратный - поле в фокусе, цифровая клавиатура ({inp})")
     for k in range(3):
         zh = await pg.eval_on_selector("#qp .big", PRINTED)
@@ -362,13 +362,13 @@ async def run(browser, name, viewport, mobile):
 
     # пиньинь → цифры
     await pg.evaluate(opts % json.dumps({"lv": ["4"], "py": True, "show": ["p"], "dir": "zc", "n": "10", "modes": ["read"]}))
-    await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/read"); await pg.wait_for_timeout(300)
+    await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/read"); await pg.wait_for_timeout(300); await pg.click("#go"); await pg.wait_for_timeout(150)
     pyq = await pg.inner_text("#qp .numpy")
     await pg.fill("#ans", str(PY2N[pyq])); await pg.click("#chk"); await pg.wait_for_timeout(150)
     check("right" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] числа: пиньинь → цифры ({pyq})")
 
     # выбор: китайский → число, 4 варианта, правильный засчитывается; «Повторить» - тот же тренажёр
-    await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/choice"); await pg.wait_for_timeout(300)
+    await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/choice"); await pg.wait_for_timeout(300); await pg.click("#go"); await pg.wait_for_timeout(150)
     check(await pg.evaluate("document.querySelectorAll('.opt').length") == 4, f"[{name}] числа: выбор из 4 вариантов")
     for k in range(10):
         zh = await pg.eval_on_selector("#qp .big", PRINTED); want = str(ZH2N[zh])
@@ -382,7 +382,7 @@ async def run(browser, name, viewport, mobile):
     await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/cards"); await pg.wait_for_timeout(400)
     check((await pg.inner_text(".study-top")).strip().endswith("1 / 11"), f"[{name}] числа: карточки 0-10")
     await pg.evaluate(opts % json.dumps({"lv": ["1","2"], "py": False, "show": ["h"], "dir": "mix", "n": "10", "modes": ["build","choice"]}))
-    await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/endless"); await pg.wait_for_timeout(300)
+    await pg.goto(URL + "#/"); await pg.goto(URL + "#/numbers/endless"); await pg.wait_for_timeout(300); await pg.click("#go"); await pg.wait_for_timeout(150)
     for k in range(4):
         if await pg.query_selector("[data-nk]"):
             check(await pg.query_selector("[data-nk] small") is None, f"[{name}] числа: пиньинь на кнопках отключается")
