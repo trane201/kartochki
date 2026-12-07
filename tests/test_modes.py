@@ -237,14 +237,49 @@ async def beta_trainer_tests(browser, url):
     # бесконечный: приоритет и возврат
     await reset_prog(pg)
     await go(pg, url, "#/study/zh/endless", "#go"); await pg.click("#go"); await pg.wait_for_selector("#qp")
+    first = await pg.get_attribute("#qp", "data-c")
     seen.clear()
     log = []
-    for _ in range(12): log.append(await answer_q(pg, wrong_once))
+    for _ in range(12): log.append(await answer_q(pg, lambda c: not (c == first and seen.setdefault(c, 0) == 0)))
     ids = [c for c, _ in log]
-    back = [k for k, c in enumerate(ids) if c == "z0"]
-    check(ids[0] == "z0" and len(back) >= 2 and 4 <= back[1] <= 6, f"бесконечный в научном режиме: сначала просроченная, ошибка вернулась через 3-5 вопросов {ids}")
+    back = [k for k, c in enumerate(ids) if c == first]
+    check(first in ("z0", "z1", "z3", "z4", "z5", "z6", "z7") and len(back) >= 2 and 4 <= back[1] <= 6, f"бесконечный в научном режиме: ошибка вернулась через 3-5 вопросов {ids}")
     await pg.click("#stop"); await pg.wait_for_timeout(200)
     check(not pg.errs, f"научный режим в тренажёрах: нет ошибок {pg.errs[:2]}")
+    await ctx.close()
+
+
+BIG = [{"id": f"b{i}", "t": f"word{i}", "d": f"слово {i}"} for i in range(60)]
+
+
+async def endless_variety(browser, url, on):
+    """60 карточек, 60 вопросов бесконечного режима: не меньше 40 разных; одна карточка - не чаще раза в 8 вопросов (кроме возвратов)."""
+    tag = "научный" if on else "обычный"
+    fs = {}
+    for i in range(60):   # 15 просроченных, 10 «трудных», остальные новые
+        if i < 15: fs[f"b{i}"] = {"due": NOW - 2 * DAY, "stab": 3, "diff": 5, "reps": 3, "lapses": 1, "state": 2, "last": NOW - 5 * DAY, "step": 0}
+        elif i < 25: fs[f"b{i}"] = {"due": NOW + 3 * DAY, "stab": 4, "diff": 9, "reps": 9, "lapses": 7, "state": 2, "last": NOW - DAY, "step": 0}
+    prog = {"big": {"known": [], "srs": {}, "miss": {}, "missAt": {}, "starred": [], "fsrs": fs}}
+    extra = put_set("big", BIG, "Большой", lang="en") + ";" + f"localStorage.setItem('kartochki_progress_v1',{json.dumps(json.dumps(prog))});" \
+        + f"localStorage.setItem('kartochki_endless_opts',JSON.stringify({{ts:['td','dt']}}));localStorage.setItem('kartochki_demo_prefs',JSON.stringify({{beta:{'true' if on else 'false'},welcomeSeen:true,seenVersion:'999'}}));"
+    ctx, pg = await page(browser, settings={"beta": on}, extra=extra)
+    await go(pg, url, "#/study/big/endless", "#go"); await pg.click("#go"); await pg.wait_for_selector("#qp")
+    rows = []
+    for k in range(60):
+        ret = await pg.evaluate("document.querySelector('#qp').__q.retN||0")
+        r = await answer_q(pg, lambda c: k % 7 != 3)   # каждая седьмая - ошибка
+        rows.append((r[0], ret))
+    ids = [c for c, _ in rows]
+    bad = []
+    for k, (c, ret) in enumerate(rows):
+        prev = [j for j in range(k) if ids[j] == c]
+        if prev and not ret and k - prev[-1] < 8: bad.append((c, prev[-1], k))
+    check(len(set(ids)) >= 40, f"бесконечный ({tag} режим): за 60 вопросов {len(set(ids))} разных карточек из 60")
+    check(not bad, f"бесконечный ({tag} режим): карточка не чаще раза в 8 вопросов, кроме возвратов {bad[:3]}")
+    if on:
+        weak = sum(1 for c in ids[:20] if int(c[1:]) < 15)
+        check(weak >= 5, f"бесконечный (научный режим): в начале много карточек к повторению ({weak} из 20)")
+    check(not pg.errs, f"бесконечный ({tag}): нет ошибок {pg.errs[:2]}")
     await ctx.close()
 
 
@@ -255,6 +290,7 @@ async def main():
             await hz_input_tests(browser, url)
             await beta_toggle_tests(browser, url)
             await beta_trainer_tests(browser, url)
+            for on in (True, False): await endless_variety(browser, url, on)
         await browser.close()
     sys.exit(check.finish("ИТОГ (тренажёры и настройки)"))
 

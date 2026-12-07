@@ -2,7 +2,7 @@ export const firebaseConfig = window.FIREBASE_CONFIG || {};
 
 /* Версия сайта - поднимать при каждом выпуске (и добавлять запись в changelog.json). Из неё же - имя кэша service worker
    (sw.js регистрируется как sw.js?v=APP_VERSION: новая версия - новый service worker и новый кэш), «Что нового» и данные обратной связи. */
-export const APP_VERSION = "1.9";
+export const APP_VERSION = "2.0";
 // сравнение версий "1.10" > "1.9": >0 - a новее
 export const verCmp = (a, b) => { const x=String(a||"0").split(".").map(Number), y=String(b||"0").split(".").map(Number);
   for(let i=0;i<Math.max(x.length,y.length);i++){ const d=(x[i]||0)-(y[i]||0); if(d) return d; } return 0; };

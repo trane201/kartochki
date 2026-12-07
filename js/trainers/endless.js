@@ -1,11 +1,17 @@
 import { BETA_RETURNS, BETA_RET_MAX, BETA_RET_MIN, LEECH_BADGE, beta, familiar, fsOrder, isLeech } from "../beta.js";
+import { isDue } from "../deck.js";
 import { isZhCard } from "../hanzi.js";
 import { labels } from "../kinds.js";
 import { QT, RECALL_TYPES, enoughOpts, makeQ, qName, renderResult, runQuiz } from "../quiz.js";
 import { HZ_OFF_NOTE, SB, bindSeg, groupSettings, modeHead, needTwo, optsSeg, soundSeg } from "../ui.js";
-import { $, $$, LS, app, toast } from "../util.js";
+import { $, $$, LS, app, shuffle, toast } from "../util.js";
 
 /* ---------- Бесконечный режим ---------- */
+// Выбор следующей карточки. Одна и та же карточка - не чаще раза за ENDLESS_GAP вопросов (в маленьком наборе - сколько позволяет
+// число карточек); исключение - возврат ошибки через 3-5 вопросов. Научный режим: «слабые + свежие» - ENDLESS_WEAK_SHARE вопросов
+// по карточкам к повторению и с ошибками (случайно среди ENDLESS_TOP первых по приоритету FSRS), остальные - карточки, которых
+// ещё не было в занятии (сначала новые и давно не виденные). Обычный режим - перемешанный круг: каждая по разу, потом новый круг.
+export const ENDLESS_GAP=8, ENDLESS_WEAK_SHARE=.6, ENDLESS_TOP=5;
 export function viewEndless(deck){
   if(deck.cards.length<2) return needTwo(deck);
   const groups=[["test","Тест",["td","dt","tp","pt"]],["write","Ввод",["wtp","wdt","wtd"]],["listen","Аудирование",["lt","ld"]],["tones","Тоны",["tone"]]]
@@ -45,20 +51,35 @@ export function viewEndless(deck){
     $("#go").onclick=start;
   };
   const start=()=>{
-    let pending=[], recent=[], seen=0; const B=beta(), leeches=new Set();
+    let pending=[], seen=0, round=[], lastC=null; const B=beta(), leeches=new Set(), lastAt=new Map(), missed=new Set();
+    const pickTop=list=>list[Math.floor(Math.random()*Math.min(ENDLESS_TOP,list.length))];
     runQuiz(deck,{endless:true,rich:B,tonesReq:()=>opt.tonesReq!==false,showType:()=>active().length>1,
       settings:(root,redraw)=>{ root.innerHTML=formHtml(); bindForm(root,redraw); },
       next:(i,log)=>{
         const types=active(), cards=deck.cards.filter(c=>types.some(t=>QT[t].need(c)));
         // научный режим: ошибка возвращается через 3-5 вопросов, не больше 3 раз подряд; иначе - через 2-4, пока не ответите верно
         if(log.length>seen){ const last=log[log.length-1]; seen=log.length; const rn=(last.q.retN||0)+1;
+          if(last.ok) missed.delete(last.q.card); else missed.add(last.q.card);
           if(!last.ok&&(!B||rn<=BETA_RETURNS)) pending.push({c:last.q.card,retN:rn,at:B?i+BETA_RET_MIN+Math.floor(Math.random()*(BETA_RET_MAX-BETA_RET_MIN+1)):i+2+Math.floor(Math.random()*3)}); }
-        let c=null, retN=0; const d=pending.findIndex(p=>p.at<=i&&p.c!==recent[recent.length-1]);
+        let c=null, retN=0; const d=pending.findIndex(p=>p.at<=i&&p.c!==lastC);
         if(d>=0){ const p=pending.splice(d,1)[0]; c=p.c; retN=p.retN; }
-        else { const pool=cards.filter(x=>!recent.includes(x)&&!pending.some(p=>p.c===x)), from=pool.length?pool:cards;
-          // научный режим: следующая карточка - самая приоритетная по FSRS (срок подошёл, трудные, скоро срок, новые)
-          c=B?fsOrder(deck,from,true)[0]:from[Math.floor(Math.random()*from.length)]; }
-        recent.push(c); if(recent.length>Math.min(4,cards.length-1)) recent.shift();
+        else {
+          const gap=Math.min(ENDLESS_GAP,cards.length-1), free=x=>!pending.some(p=>p.c===x)&&x!==lastC&&(!lastAt.has(x)||i-lastAt.get(x)>=gap);
+          let ok=cards.filter(free);
+          if(!ok.length) ok=cards.filter(x=>x!==lastC).sort((a,b)=>(lastAt.get(a)??-1)-(lastAt.get(b)??-1)).slice(0,1);   // все заняты возвратами - самая давняя
+          if(!ok.length) ok=cards;
+          if(B){
+            // состояние FSRS в колоде обновляется сразу при ответе - верно отвеченная карточка уже опустилась в приоритете
+            const weak=fsOrder(deck,ok.filter(x=>missed.has(x)||isDue(deck,x)),true);
+            const fresh=shuffle(ok.filter(x=>!lastAt.has(x))).sort((a,b)=>{ const x=deck.fsrsState(a), y=deck.fsrsState(b); return (x?x.last||1:0)-(y?y.last||1:0); });
+            c=weak.length&&(Math.random()<ENDLESS_WEAK_SHARE||!fresh.length)?pickTop(weak):fresh.length?pickTop(fresh):pickTop(fsOrder(deck,ok,true));
+          } else {
+            if(!round.some(free)) round=[...round,...shuffle(cards.filter(x=>!round.includes(x)))];   // круг кончился - новый перемешанный
+            c=round.find(free)||ok[Math.floor(Math.random()*ok.length)];
+          }
+          round=round.filter(x=>x!==c);
+        }
+        lastAt.set(c,i); lastC=c;
         const ts=types.filter(t=>QT[t].need(c)), rec=B&&!retN&&familiar(deck,c)&&Math.random()<.5?RECALL_TYPES.filter(t=>QT[t].need(c)):[];
         const q=rec.length?makeQ(rec[Math.floor(Math.random()*rec.length)],c,deck):makeQ(ts[Math.floor(Math.random()*ts.length)],c,deck);
         q.retN=retN; if(B&&isLeech(deck,c)){ leeches.add(c); q.badge=LEECH_BADGE; }
