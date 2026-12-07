@@ -18,6 +18,7 @@ export function numTypes(o,modes){
   if(modes.includes("choice")) t.push(...(o.dir==="cz"?["ncz"]:o.dir==="zc"?["nzc"]:["ncz","nzc"]));
   return t;
 }
+const NUM_RETURNS=3;   // бесконечный: сколько раз возвращается одно ошибочное задание
 // настройки режимов: показываются на экране «Начать» и в шестерёнке во время занятия; значения общие (kartochki_numbers_opts)
 const NUM_N=[["10","10"],["20","20"],["30","30"]];
 const mseg=(o,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button type="button" data-nm="${key}" data-v="${v}" class="${o[key].includes(v)?"on":""}">${l}</button>`).join("")}</span>`;
@@ -66,8 +67,11 @@ export function viewNumbers(mode){
         let recent=[], pending=[], seen=0;
         return runQuiz(deck,{endless:true,showType:()=>numTypes(numOpt(),numOpt().modes).length>1,settings,
           next:(i,log)=>{
-            if(log.length>seen){ const last=log[log.length-1]; seen=log.length; if(!last.ok) pending.push({c:last.q.card,t:last.q.type,at:i+2+Math.floor(Math.random()*3)}); }
-            const d=pending.findIndex(x=>x.at<=i); if(d>=0){ const x=pending.splice(d,1)[0]; return makeNumQ(x.t,x.c); }
+            // ошибка возвращается через 2-4 задания, не больше NUM_RETURNS раз; вид задания выключили в шестерёнке - возврат другим видом
+            if(log.length>seen){ const last=log[log.length-1], r=last.q.retN||0; seen=log.length;
+              if(!last.ok&&r<NUM_RETURNS) pending.push({c:last.q.card,t:last.q.type,retN:r+1,at:i+2+Math.floor(Math.random()*3)}); }
+            const d=pending.findIndex(x=>x.at<=i);
+            if(d>=0){ const x=pending.splice(d,1)[0], q=makeNumQ(numTypes(numOpt(),numOpt().modes).includes(x.t)?x.t:pickType(),x.c); q.retN=x.retN; return q; }
             const fresh=pool.filter(c=>!recent.includes(c)), c=(fresh.length?fresh:pool)[Math.floor(Math.random()*(fresh.length||pool.length))];
             recent.push(c); if(recent.length>Math.min(5,pool.length-1)) recent.shift();
             return makeNumQ(pickType(),c); },

@@ -30,13 +30,24 @@ const APP = ["./", "./index.html", "./css/app.css", "./config.js", "./icon-180.p
 const PRECACHE = [...APP, FB + "firebase-app.js", FB + "firebase-auth.js", FB + "firebase-firestore.js",
   KAITI + "kaiti.css", KAITI + "kaiti-00.woff2", KAITI + "kaiti-01.woff2", KAITI + "kaiti-02.woff2", KAITI + "kaiti-03.woff2"];
 const APP_URLS = new Set(APP.map(u => new URL(u, location).href));
-// мимо HTTP-кэша браузера (GitHub Pages разрешает хранить файлы 10 минут): условный запрос, без изменений - короткий ответ 304
+// мимо HTTP-кэша браузера (GitHub Pages разрешает хранить файлы 10 минут): условный запрос, без изменений - короткий ответ 304.
+// Годится только для вопроса «изменилось ли что-то»: сеть доставки GitHub Pages (CDN) после публикации ещё до 10 минут может
+// отдавать часть файлов в старом виде, и комплект смешался бы (новая страница настроек со старым модулем).
 const fresh = u => new Request(u, { cache: "no-cache" });
+// Для сохранения в кэш - всегда с сервера: уникальный адрес (?_=метка) мимо CDN и мимо HTTP-кэша браузера.
+// В кэш файл кладётся под обычным адресом.
+async function origin(u, stamp) {
+  const url = new URL(u, location); url.searchParams.set("_", stamp);
+  const r = await fetch(new Request(url, { cache: "no-store" }));
+  if (!r.ok) throw new Error(u);
+  return r;
+}
 
 self.addEventListener("install", e => {
   self.skipWaiting();
   // по одному файлу: если какой-то не скачался, остальные всё равно сохранятся
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(PRECACHE.map(u => c.add(u.startsWith("http") ? u : fresh(u)).catch(() => {})))));
+  const stamp = Date.now();
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(PRECACHE.map(u => (u.startsWith("http") ? c.add(u) : origin(u, stamp).then(r => c.put(u, r))).catch(() => {})))));
 });
 
 self.addEventListener("activate", e => {
@@ -55,7 +66,8 @@ async function applyNext() {
   return true;
 }
 
-// проверка новой версии: все файлы сайта - условными запросами; изменилось хоть что-то - полный комплект в NEXT
+// проверка новой версии: все файлы сайта - условными запросами; изменилось хоть что-то (или какого-то файла нет в кэше) -
+// полный комплект заново с сервера (origin, мимо CDN) в NEXT. Ни один файл не попадает в текущий кэш по отдельности.
 let checking = null;
 function check() {
   return checking ||= (async () => {
@@ -64,13 +76,18 @@ function check() {
     let changed = false;
     for (const [u, r] of got) {
       const old = await live.match(u);
-      if (!old) { await live.put(u, r.clone()); continue; }   // файла не было в кэше (не скачался при установке) - просто сохраняем
-      if (await old.text() !== await r.clone().text()) changed = true;
+      if (!old || await old.text() !== await r.text()) { changed = true; break; }
     }
     if (!changed) return;
+    const stamp = Date.now();
+    const set = await Promise.all(APP.map(async u => [u, await origin(u, stamp)]));
+    // CDN мог отдать старую копию, а в кэше уже новая - тогда обновлять нечего
+    let same = true;
+    for (const [u, r] of set) { const old = await live.match(u); if (!old || await old.text() !== await r.clone().text()) { same = false; break; } }
+    if (same) return;
     await caches.delete(NEXT);
     const next = await caches.open(NEXT);
-    await Promise.all(got.map(([u, r]) => next.put(u, r)));
+    await Promise.all(set.map(([u, r]) => next.put(u, r)));
     for (const c of await self.clients.matchAll({ type: "window" })) c.postMessage("update-ready");
   })().catch(() => {}).finally(() => { checking = null; });
 }

@@ -1,5 +1,7 @@
 """Статический сервер для автотестов: как python -m http.server, но сжимает текстовые файлы gzip
-и проверяет If-Modified-Since (как GitHub Pages). Запуск: python gzip_server.py ПОРТ ПАПКА"""
+и проверяет If-Modified-Since (как GitHub Pages). Запуск: python gzip_server.py ПОРТ ПАПКА
+Устаревший CDN: если рядом с файлом лежит ФАЙЛ.stale, запрос без «?» получает его (старая копия в сети доставки),
+а запрос с «?» (уникальный адрес мимо CDN) - настоящий файл."""
 import gzip, http.server, os, sys
 from email.utils import formatdate, parsedate_to_datetime
 
@@ -10,7 +12,9 @@ class H(http.server.SimpleHTTPRequestHandler):
     def send_head(self):
         path = self.translate_path(self.path)
         if os.path.isdir(path): path = os.path.join(path, "index.html")
-        if not path.endswith(TEXT) or "gzip" not in self.headers.get("Accept-Encoding", "") or not os.path.isfile(path):
+        real = path
+        if "?" not in self.path and os.path.isfile(path + ".stale"): path += ".stale"
+        if not real.endswith(TEXT) or "gzip" not in self.headers.get("Accept-Encoding", "") or not os.path.isfile(path):
             return super().send_head()
         st = os.stat(path); lm = formatdate(st.st_mtime, usegmt=True)
         ims = self.headers.get("If-Modified-Since")
@@ -21,7 +25,7 @@ class H(http.server.SimpleHTTPRequestHandler):
             except Exception: pass
         data = gzip.compress(open(path, "rb").read(), 6)
         self.send_response(200)
-        self.send_header("Content-Type", self.guess_type(path)); self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Type", self.guess_type(real)); self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(data))); self.send_header("Last-Modified", lm)
         self.send_header("Cache-Control", "max-age=600")   # как GitHub Pages
         self.end_headers()
