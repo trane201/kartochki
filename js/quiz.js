@@ -216,12 +216,13 @@ export function runQuiz(deck,cfg){
     else { const inp=$("#ans"); inp.readOnly=true; inp.blur(); inp.classList.add(ok?"right":"wrong"); $("#chk").style.display="none"; const idk=$("#idk"); if(idk) idk.style.display="none"; }
     const c=q.card;
     $("#fb").innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":given?"Неверно":"Правильный ответ"}</b>${note?` <span class="small">${note}</span>`:""}${!ok&&given&&(q.kind==="build"||q.numeric)?`<div class="small" style="margin-top:4px">ваш ответ: <span class="ans">${givenHtml}</span>, правильно:</div>`:""}
-      <div class="reveal-card"><span class="rv-t">${hz(c.t,c.kind)}</span>${c.p?` <span class="rv-p">${pHtml(c)}</span>`:""} - ${esc(c.d)}${cfg.rich&&!ok?spkBtn(c,"inline"):""}</div>${cfg.rich&&!ok?decompHtml(c,deck,true):""}</div>`;
+      <div class="reveal-card"><span class="rv-t">${hz(c.t,c.kind)}</span>${c.p?` <span class="rv-p">${pHtml(c)}</span>`:""} - ${esc(c.d)}${cfg.rich&&!ok||q.kind==="build"?spkBtn(c,"inline"):""}</div>${cfg.rich&&!ok?decompHtml(c,deck,true):""}</div>`;
     if(cfg.rich&&!ok&&q.say!=="listen") speak(c.t,langFor(c.t,c.lang));
     $("#nxw").innerHTML=`<button class="btn primary" id="nx">Далее</button>${!ok&&given&&q.kind==="write"&&!q.numeric?`<button class="btn ghost" id="ovr">Я ответил верно - засчитать</button>`:""}`;
     $("#nx").onclick=next; try{ $("#nx").focus({preventScroll:true}); }catch{}
     const ov=$("#ovr"); if(ov) ov.onclick=()=>{ wrong.pop(); right++; entry.ok=true; deck.unmiss(c); recordAnswer(true,true); if(deck.fsrsReview) deck.fsrsReview(c,2,true); sfx(true); next(); };
     if(q.say!=="listen"&&q.say!=="none") autoSay(c);
+    if(q.sayAns&&!settings.autoSpeak) speak(c.t,langFor(c.t,c.lang));   // сборка числа: «Озвучивать ответ автоматически»
   }
   function next(){ if(!answered) return; i++; show(); }
   function finish(){ if(done) return; done=true; if(quizKey){ document.removeEventListener("keydown",quizKey); quizKey=null; } cfg.onFinish({right,total:log.length,wrong,log}); }

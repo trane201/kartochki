@@ -21,7 +21,8 @@ export const NUM_CARDS=[...Array(101)].map((_,n)=>({id:"n"+n,num:n,t:numHanzi(n)
 window.kartochkiNumbers={hanzi:numHanzi,pinyin:numPinyin};   // для автотеста
 export const NUM_LEVELS=[["1","0-10",n=>n<=10],["2","11-19",n=>n>=11&&n<=19],["3","Десятки 20-90",n=>n>=20&&n<=90&&n%10===0],["4","Любые 0-99",n=>n<=99],["5","100",n=>n===100]];
 export const NUM_OPTS_KEY="kartochki_numbers_opts";
-export const numOpt=()=>({lv:["1","2"],py:true,show:["h","p","a"],dir:"mix",n:"10",modes:["build","read","choice"],...LS.get(NUM_OPTS_KEY,{})});
+// shuffleKeys - перемешивать кнопки сборки в каждом вопросе, buildSay - озвучивать ответ сборки сразу после проверки
+export const numOpt=()=>({lv:["1","2"],py:true,show:["h","p","a"],dir:"mix",n:"10",modes:["build","read","choice"],shuffleKeys:false,buildSay:false,...LS.get(NUM_OPTS_KEY,{})});
 export const numPool=o=>NUM_CARDS.filter(c=>NUM_LEVELS.some(([k,,f])=>o.lv.includes(k)&&f(c.num)));
 // неправильные варианты - похожие: переставленные десятки и единицы, 十三/三十, соседние числа
 export function numDistractors(n){
@@ -41,7 +42,7 @@ export const numZh=(c,py)=>`<div class="big">${hz(c.t,c.kind)}</div>${py?`<div c
 export function makeNumQ(type,c){
   const o=numOpt(), py=o.py!==false;
   const base={type,card:c,say:"after",ansHtml:`${hz(c.t,c.kind)} ${pHtml(c)} - ${esc(c.d)}`};
-  if(type==="nb") return {...base,kind:"build",py,head:"Число",prompt:"Соберите число по-китайски и нажмите «Проверить»",askHtml:numBig(c),ans:c.t};
+  if(type==="nb") return {...base,kind:"build",py,shuffleKeys:!!o.shuffleKeys,sayAns:!!o.buildSay,head:"Число",prompt:"Соберите число по-китайски и нажмите «Проверить»",askHtml:numBig(c),ans:c.t};
   if(type==="ncz") return {...base,kind:"choice",head:"Число",prompt:"Как это по-китайски?",askHtml:numBig(c),ans:c.t,
     options:shuffle([c.t,...numDistractors(c.num).map(numHanzi)]),optHtml:v=>`<span class="big-opt">${hz(v)}</span>${py?` <span class="muted small">${toneHtml(joinPy([...v].map(ch=>NUM_PY[ch])))}</span>`:""}`};
   if(type==="nzc") return {...base,kind:"choice",head:"По-китайски",prompt:"Какое это число?",askHtml:numZh(c,py),ans:c.d,
@@ -51,8 +52,10 @@ export function makeNumQ(type,c){
   if(type==="nrp") return {...w,head:"Пиньинь",askHtml:`<div class="numpy">${pHtml(c)}</div>`};
   return {...w,head:"Иероглифы",askHtml:`<div class="big">${hz(c.t,c.kind)}</div>`};
 }
+export const NUM_BUILD_KEYS=["一","二","三","四","五","六","七","八","九","零","十","百"];
 export function buildHtml(q,cfg){
-  const keys=["一","二","三","四","五","六","七","八","九","零","十","百"];
+  // перемешанные кнопки - новый порядок в каждом вопросе; клавиатура компьютера работает по смыслу кнопки (data-nk), а не по месту
+  const keys=q.shuffleKeys?shuffle(NUM_BUILD_KEYS):NUM_BUILD_KEYS;
   return `<form id="af" autocomplete="off"><div class="nbuild" id="nbd"><div class="h" id="nbh"></div><div class="p" id="nbp"></div></div>
     <div class="keypad">${keys.map(k=>`<button type="button" class="btn" data-nk="${k}"><b>${k}</b>${q.py?`<small>${toneHtml(NUM_PY[k])}</small>`:""}</button>`).join("")}
       <button type="button" class="btn" id="nbs" title="Стереть последний" aria-label="Стереть последний"><b>⌫</b><small>стереть</small></button><button type="button" class="btn wide" id="nbc">Очистить</button></div>

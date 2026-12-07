@@ -297,7 +297,7 @@ async def numbers_settings_tests(browser, url):
     t = await pg.inner_text("main")
     check("Уровни" in t and "Количество заданий" not in t and "какие режимы" not in t.lower() and "Направление" not in t, "«Числа»: на странице только описание, уровни и плитки режимов")
     check(not await pg.evaluate(OVERFLOW), "390 px: страница «Числа» не вылезает за край")
-    want = {"build": (["Количество заданий", "Пиньинь на кнопках", "Пропись", "Звуки"], ["Направление", "Как подавать"]),
+    want = {"build": (["Количество заданий", "Перемешивать кнопки", "Озвучивать ответ", "Пиньинь на кнопках", "Пропись", "Звуки"], ["Направление", "Как подавать"]),
             "read": (["Количество заданий", "Как подавать число", "Пропись", "Звуки"], ["Направление", "Перемешивать", "Пиньинь"]),
             "choice": (["Количество заданий", "Направление", "Пиньинь в вариантах", "Пропись", "Звуки"], ["Как подавать", "Перемешивать"]),
             "endless": (["Режимы", "Сборка", "Обратный", "Выбор из вариантов", "Как подавать число", "Направление", "Общие"], ["Количество заданий"])}
@@ -395,6 +395,7 @@ async def main():
             await beta_trainer_tests(browser, url)
             for on in (True, False): await endless_variety(browser, url, on)
             await numbers_settings_tests(browser, url)
+            await numbers_build_tests(browser, url)
         await browser.close()
     sys.exit(check.finish("ИТОГ (тренажёры и настройки)"))
 

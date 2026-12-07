@@ -22,7 +22,9 @@ export function numTypes(o,modes){
 const NUM_N=[["10","10"],["20","20"],["30","30"]];
 const mseg=(o,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button type="button" data-nm="${key}" data-v="${v}" class="${o[key].includes(v)?"on":""}">${l}</button>`).join("")}</span>`;
 const NUM_FIELDS={
-  build:(o,py=true)=>`${py?`<label>${py===true?"Пиньинь на кнопках":py}</label>${seg(o,"py",[[true,"Показывать"],[false,"Скрыть"]])}`:""}`,
+  build:(o,py=true)=>`<label>Перемешивать кнопки-иероглифы</label>${seg(o,"shuffleKeys",[[false,"Нет"],[true,"Да"]])}
+    ${canSpeak?`<label>Озвучивать ответ автоматически</label>${seg(o,"buildSay",[[false,"Нет"],[true,"Да"]])}`:""}
+    ${py?`<label>${py===true?"Пиньинь на кнопках":py}</label>${seg(o,"py",[[true,"Показывать"],[false,"Скрыть"]])}`:""}`,
   read:o=>`<label>Как подавать число</label>${mseg(o,"show",[["h","Иероглифами"],["p","Пиньинем"],...(canSpeak?[["a","На слух"]]:[])])}`,
   choice:(o,py=true)=>`<label>Направление</label>${seg(o,"dir",[["cz","Число → китайский"],["zc","Китайский → число"],["mix","Вперемешку"]])}
     ${py?`<label>Пиньинь в вариантах</label>${seg(o,"py",[[true,"Показывать"],[false,"Скрыть"]])}`:""}`};
