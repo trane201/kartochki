@@ -237,14 +237,152 @@ async def beta_trainer_tests(browser, url):
     # бесконечный: приоритет и возврат
     await reset_prog(pg)
     await go(pg, url, "#/study/zh/endless", "#go"); await pg.click("#go"); await pg.wait_for_selector("#qp")
+    first = await pg.get_attribute("#qp", "data-c")
     seen.clear()
     log = []
-    for _ in range(12): log.append(await answer_q(pg, wrong_once))
+    for _ in range(12): log.append(await answer_q(pg, lambda c: not (c == first and seen.setdefault(c, 0) == 0)))
     ids = [c for c, _ in log]
-    back = [k for k, c in enumerate(ids) if c == "z0"]
-    check(ids[0] == "z0" and len(back) >= 2 and 4 <= back[1] <= 6, f"бесконечный в научном режиме: сначала просроченная, ошибка вернулась через 3-5 вопросов {ids}")
+    back = [k for k, c in enumerate(ids) if c == first]
+    check(first in ("z0", "z1", "z3", "z4", "z5", "z6", "z7") and len(back) >= 2 and 4 <= back[1] <= 6, f"бесконечный в научном режиме: ошибка вернулась через 3-5 вопросов {ids}")
     await pg.click("#stop"); await pg.wait_for_timeout(200)
     check(not pg.errs, f"научный режим в тренажёрах: нет ошибок {pg.errs[:2]}")
+    await ctx.close()
+
+
+BIG = [{"id": f"b{i}", "t": f"word{i}", "d": f"слово {i}"} for i in range(60)]
+
+
+async def endless_variety(browser, url, on):
+    """60 карточек, 60 вопросов бесконечного режима: не меньше 40 разных; одна карточка - не чаще раза в 8 вопросов (кроме возвратов)."""
+    tag = "научный" if on else "обычный"
+    fs = {}
+    for i in range(60):   # 15 просроченных, 10 «трудных», остальные новые
+        if i < 15: fs[f"b{i}"] = {"due": NOW - 2 * DAY, "stab": 3, "diff": 5, "reps": 3, "lapses": 1, "state": 2, "last": NOW - 5 * DAY, "step": 0}
+        elif i < 25: fs[f"b{i}"] = {"due": NOW + 3 * DAY, "stab": 4, "diff": 9, "reps": 9, "lapses": 7, "state": 2, "last": NOW - DAY, "step": 0}
+    prog = {"big": {"known": [], "srs": {}, "miss": {}, "missAt": {}, "starred": [], "fsrs": fs}}
+    extra = put_set("big", BIG, "Большой", lang="en") + ";" + f"localStorage.setItem('kartochki_progress_v1',{json.dumps(json.dumps(prog))});" \
+        + f"localStorage.setItem('kartochki_endless_opts',JSON.stringify({{ts:['td','dt']}}));localStorage.setItem('kartochki_demo_prefs',JSON.stringify({{beta:{'true' if on else 'false'},welcomeSeen:true,seenVersion:'999'}}));"
+    ctx, pg = await page(browser, settings={"beta": on}, extra=extra)
+    await go(pg, url, "#/study/big/endless", "#go"); await pg.click("#go"); await pg.wait_for_selector("#qp")
+    rows = []
+    for k in range(60):
+        ret = await pg.evaluate("document.querySelector('#qp').__q.retN||0")
+        r = await answer_q(pg, lambda c: k % 7 != 3)   # каждая седьмая - ошибка
+        rows.append((r[0], ret))
+    ids = [c for c, _ in rows]
+    bad = []
+    for k, (c, ret) in enumerate(rows):
+        prev = [j for j in range(k) if ids[j] == c]
+        if prev and not ret and k - prev[-1] < 8: bad.append((c, prev[-1], k))
+    check(len(set(ids)) >= 40, f"бесконечный ({tag} режим): за 60 вопросов {len(set(ids))} разных карточек из 60")
+    check(not bad, f"бесконечный ({tag} режим): карточка не чаще раза в 8 вопросов, кроме возвратов {bad[:3]}")
+    if on:
+        weak = sum(1 for c in ids[:20] if int(c[1:]) < 15)
+        check(weak >= 5, f"бесконечный (научный режим): в начале много карточек к повторению ({weak} из 20)")
+    check(not pg.errs, f"бесконечный ({tag}): нет ошибок {pg.errs[:2]}")
+    await ctx.close()
+
+
+NUMKEY = {"零": "0", "一": "1", "二": "2", "三": "3", "四": "4", "五": "5", "六": "6", "七": "7", "八": "8", "九": "9", "十": "t", "百": "b"}
+
+
+async def num_page(browser, opts=None):
+    extra = f"localStorage.setItem('kartochki_numbers_opts',{json.dumps(json.dumps(opts))});" if opts else ""
+    return await page(browser, extra=extra)
+
+
+async def numbers_settings_tests(browser, url):
+    ctx, pg = await num_page(browser, {"lv": ["1", "2", "3", "4"]})
+    await go(pg, url, "#/numbers", "#nummodes")
+    t = await pg.inner_text("main")
+    check("Уровни" in t and "Количество заданий" not in t and "какие режимы" not in t.lower() and "Направление" not in t, "«Числа»: на странице только описание, уровни и плитки режимов")
+    check(not await pg.evaluate(OVERFLOW), "390 px: страница «Числа» не вылезает за край")
+    want = {"build": (["Количество заданий", "Перемешивать кнопки", "Озвучивать ответ", "Пиньинь на кнопках", "Пропись", "Звуки"], ["Направление", "Как подавать"]),
+            "read": (["Количество заданий", "Как подавать число", "Пропись", "Звуки"], ["Направление", "Перемешивать", "Пиньинь"]),
+            "choice": (["Количество заданий", "Направление", "Пиньинь в вариантах", "Пропись", "Звуки"], ["Как подавать", "Перемешивать"]),
+            "endless": (["Режимы", "Сборка", "Обратный", "Выбор из вариантов", "Как подавать число", "Направление", "Общие"], ["Количество заданий"])}
+    for m, (yes, no) in want.items():
+        await go(pg, url, f"#/numbers/{m}", "#go")
+        t = await pg.inner_text("main")
+        miss = [x for x in yes if x.lower() not in t.lower()] + [x for x in no if x.lower() in t.lower()]
+        check(not miss, f"«Числа» {m}: свой экран настроек с «Начать» - только нужные настройки {miss}")
+        check(await pg.evaluate("document.querySelectorAll('#nform .sgroup').length") >= 3 and await pg.query_selector("#nform .tipb") is not None, f"«Числа» {m}: группы с разделителями и «?»")
+        check(not await pg.evaluate(OVERFLOW), f"390 px: настройки «Числа» {m} не вылезают за край")
+    # общие значения: направление в «Выборе» - то же в «Бесконечном»
+    await go(pg, url, "#/numbers/choice", "#go")
+    await pg.click("[data-o='dir'][data-v='zc']"); await pg.wait_for_timeout(150)
+    await go(pg, url, "#/numbers/endless", "#go")
+    check(await pg.get_attribute("#nform [data-o='dir'][data-v='zc']", "class") == "on", "«Числа»: настройка из «Выбора» видна в «Бесконечном» (значения общие)")
+    # шестерёнка во время занятия: те же настройки без количества, действуют со следующего задания
+    await go(pg, url, "#/numbers/choice", "#go"); await pg.click("#go"); await pg.wait_for_selector("#qp")
+    check(await pg.query_selector("#qp .numbig") is None, "«Выбор»: китайский → число")
+    await pg.click("#gear"); await pg.wait_for_selector("#sheet [data-o='dir']")
+    t = await pg.inner_text("#sheet")
+    check("Направление" in t and "Количество заданий" not in t, "шестерёнка в «Числах»: настройки режима без количества заданий")
+    await pg.click("#sheet [data-o='dir'][data-v='cz']"); await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
+    await pg.click(".opt >> nth=0"); await pg.click("#nx"); await pg.wait_for_timeout(200)
+    check(await pg.query_selector("#qp .numbig") is not None, "шестерёнка: изменение действует со следующего задания")
+    await go(pg, url, "#/numbers/endless", "#go"); await pg.click("#go"); await pg.wait_for_selector("#qp")
+    await pg.click("#gear"); await pg.wait_for_selector("#sheet [data-nm='modes']")
+    check("Количество заданий" not in await pg.inner_text("#sheet") and not await pg.evaluate(OVERFLOW), "шестерёнка бесконечного: какие режимы, без количества; 390 px")
+    check(not pg.errs, f"«Числа»: нет ошибок {pg.errs[:2]}")
+    await ctx.close()
+
+
+async def build_run(pg, n_q, keyboard=False, pause=0):
+    """Отвечает верно на n_q заданий сборки; возвращает порядок кнопок в каждом задании."""
+    orders = []
+    for _ in range(n_q):
+        await pg.wait_for_selector("[data-nk]")
+        orders.append(await pg.evaluate("[...document.querySelectorAll('[data-nk]')].map(b=>b.dataset.nk).join('')"))
+        n = int(await pg.inner_text(".numbig"))
+        zh = await pg.evaluate(f"kartochkiNumbers.hanzi({n})")
+        for ch in zh:
+            if keyboard: await pg.keyboard.press(NUMKEY[ch])
+            else: await pg.click(f"[data-nk='{ch}']")
+        await pg.click("#chk"); await pg.wait_for_timeout(120 + pause)
+        if "right" not in await pg.get_attribute("#qp", "class"): orders.append("WRONG " + zh)
+        await pg.click("#nx"); await pg.wait_for_timeout(80)
+    return orders
+
+
+async def numbers_build_tests(browser, url):
+    base = {"lv": ["4"], "n": "10"}
+    # по умолчанию: порядок кнопок постоянный, озвучка ответа - по кнопке
+    ctx, pg = await num_page(browser, base)
+    await go(pg, url, "#/numbers/build", "#go"); await pg.click("#go")
+    orders = await build_run(pg, 3)
+    check(len(set(orders)) == 1 and not any(o.startswith("WRONG") for o in orders), f"сборка: по умолчанию кнопки не перемешиваются {set(orders)}")
+    await pg.wait_for_selector("[data-nk]"); await pg.click("[data-nk='百']"); await pg.click("#chk"); await pg.wait_for_timeout(200)
+    said = await pg.evaluate("window.__said.length")
+    check(await pg.query_selector("#fb .spk") is not None, "сборка: после ответа - кнопка озвучки правильного числа")
+    check(said == 0, f"сборка: без автоозвучки ответ сам не озвучивается ({said})")
+    await pg.click("#fb .spk"); await pg.wait_for_timeout(1200)   # озвучка начинается после звука ответа
+    s = await pg.evaluate("window.__said.map(x=>x.text)")
+    check(len(s) == 1 and s[0] != "百", f"кнопка озвучки читает правильное число {s}")
+    await ctx.close()
+    # перемешивание и автоозвучка
+    ctx, pg = await num_page(browser, {**base, "shuffleKeys": True, "buildSay": True})
+    await go(pg, url, "#/numbers/build", "#go")
+    check(await pg.get_attribute("#nform [data-o='shuffleKeys'][data-v='true']", "class") == "on", "сборка: настройка «Перемешивать кнопки» на экране «Начать»")
+    await pg.click("#go")
+    orders = await build_run(pg, 4, keyboard=True, pause=900)   # озвучка начинается после звука ответа
+    check(len(set(o for o in orders if not o.startswith("WRONG"))) >= 3, f"сборка: при перемешивании порядок кнопок меняется между заданиями ({len(set(orders))})")
+    check(not any(o.startswith("WRONG") for o in orders), f"сборка: ввод с клавиатуры собирает правильное число при перемешанных кнопках {[o for o in orders if o.startswith('WRONG')]}")
+    n_said = await pg.evaluate("window.__said.length")
+    check(n_said >= 4, f"сборка: «Озвучивать ответ автоматически» - ответ озвучивается после проверки ({n_said})")
+    check(not await pg.evaluate(OVERFLOW), "390 px: сборка с перемешанными кнопками")
+    await ctx.close()
+    # бесконечный: сборка там тоже с перемешиванием и кнопкой озвучки
+    ctx, pg = await num_page(browser, {**base, "shuffleKeys": True, "modes": ["build"]})
+    await go(pg, url, "#/numbers/endless", "#go")
+    check(await pg.query_selector("#nform [data-o='shuffleKeys']") is not None, "бесконечный «Чисел»: настройки сборки в группе «Сборка»")
+    await pg.click("#go")
+    orders = await build_run(pg, 4)
+    check(len(set(orders)) >= 3 and await pg.query_selector("[data-nk]") is not None, "бесконечный «Чисел»: сборка с перемешанными кнопками")
+    await pg.click("[data-nk='百']"); await pg.click("#chk"); await pg.wait_for_timeout(150)
+    check(await pg.query_selector("#fb .spk") is not None, "бесконечный «Чисел»: кнопка озвучки после сборки")
+    check(not pg.errs, f"сборка: нет ошибок {pg.errs[:2]}")
     await ctx.close()
 
 
@@ -255,6 +393,9 @@ async def main():
             await hz_input_tests(browser, url)
             await beta_toggle_tests(browser, url)
             await beta_trainer_tests(browser, url)
+            for on in (True, False): await endless_variety(browser, url, on)
+            await numbers_settings_tests(browser, url)
+            await numbers_build_tests(browser, url)
         await browser.close()
     sys.exit(check.finish("ИТОГ (тренажёры и настройки)"))
 
