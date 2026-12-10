@@ -26,9 +26,10 @@ const MODULES = ["./js/daily.js","./js/beta.js","./js/admin.js", "./js/deck.js",
   "./js/views/stats.js"];
 // файлы сайта - одна версия: обновляются только все вместе
 const APP = ["./", "./index.html", "./css/app.css", "./config.js", "./icon-180.png", "./ts-fsrs.umd.js", "./changelog.json", ...MODULES];
-// Всё, без чего сайт не запустится без интернета, сохраняем сразу при установке
+// Всё, без чего сайт не запустится без интернета, сохраняем сразу при установке (банк «Предложений» - тоже: он не в APP,
+// но новая версия сайта ставит новый кэш и скачивает его заново)
 const PRECACHE = [...APP, FB + "firebase-app.js", FB + "firebase-auth.js", FB + "firebase-firestore.js",
-  KAITI + "kaiti.css", KAITI + "kaiti-00.woff2", KAITI + "kaiti-01.woff2", KAITI + "kaiti-02.woff2", KAITI + "kaiti-03.woff2"];
+  "./data/phrases.json", KAITI + "kaiti.css", KAITI + "kaiti-00.woff2", KAITI + "kaiti-01.woff2", KAITI + "kaiti-02.woff2", KAITI + "kaiti-03.woff2"];
 const APP_URLS = new Set(APP.map(u => new URL(u, location).href));
 // мимо HTTP-кэша браузера (GitHub Pages разрешает хранить файлы 10 минут): условный запрос, без изменений - короткий ответ 304.
 // Годится только для вопроса «изменилось ли что-то»: сеть доставки GitHub Pages (CDN) после публикации ещё до 10 минут может
