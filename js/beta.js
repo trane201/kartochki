@@ -50,7 +50,7 @@ export async function runBetaQuiz(deck,cards,ask,o){
   runQuiz(deck,{rich:true,tonesReq:o.tonesReq,settings:o.settings,showType:o.showType,
     counter:()=>`${Math.min(bi,N)} / ${N}${rets?` +${plural(rets,"повтор","повтора","повторов")}`:""}`,
     progress:()=>Math.min(1,bi/N),
-    onAnswer:(q,ok)=>{ if(!q.dm.ret) first.set(q.card,ok); },
+    onAnswer:(q,ok,e)=>{ if(!q.dm.ret) first.set(q.card,ok); if(o.onAnswer) o.onAnswer(q,ok,e); },
     next:(i,log)=>{
       if(log.length>seen){ const e=log[log.length-1]; seen=log.length;
         if(!e.ok&&(e.q.dm.retN||0)<BETA_RETURNS) pending.push({c:e.q.card,at:i+BETA_RET_MIN+Math.floor(Math.random()*(BETA_RET_MAX-BETA_RET_MIN+1)),retN:(e.q.dm.retN||0)+1}); }

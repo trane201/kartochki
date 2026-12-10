@@ -11,7 +11,7 @@ from helpers import IPHONE, ROOT, STUB, server
 
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_firebase")
 CONFIG = 'window.FIREBASE_CONFIG={apiKey:"AIzaFAKE-test",authDomain:"x",projectId:"kartochki-test",appId:"1"};'
-FILES = ["index.html", "sw.js", "icon-180.png", "ts-fsrs.umd.js", "hanzi.json", "xlsx.mini.min.js", "changelog.json", "css", "js", "fonts"]
+FILES = ["index.html", "sw.js", "icon-180.png", "ts-fsrs.umd.js", "hanzi.json", "xlsx.mini.min.js", "changelog.json", "css", "js", "fonts", "data"]
 ADMIN = "trane201@mail.ru"
 uid_of = lambda email: "u_" + re.sub(r"\W", "", email)
 

@@ -1,7 +1,7 @@
 import { dueInfo, forecast7, forecastHtml, leech, loadDeck } from "../deck.js";
 import { exportCsv, exportXlsx } from "../files.js";
 import { HANZI, decompHtml, hasPron, hz, loadHanzi, pronHtml } from "../hanzi.js";
-import { kindName, labels } from "../kinds.js";
+import { kindName, labels, setLabel } from "../kinds.js";
 import { alive, route } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { store, user } from "../state.js";
@@ -22,7 +22,7 @@ export async function viewSet(id){
   // длинный список рисуем частями: первые строки сразу, остальные - следом, не задерживая показ страницы (тихое обновление - целиком)
   const first=loading.quiet?Infinity:SET_ROWS_FIRST;
   app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a>${s.folder?` <span class="muted">· ${esc(s.folder)}</span>`:""}</p>
-    <h1>${esc(s.title)}</h1><p class="row" style="gap:6px;margin:-6px 0 10px"><span class="badge">${kindName(deck.kind)}</span>${deck.kind!=="none"&&!c0.voice?`<span class="badge">без озвучки</span>`:""}</p>
+    <h1>${esc(s.title)}</h1><p class="row" style="gap:6px;margin:-6px 0 10px"><span class="badge">${s.phrases?setLabel(s):kindName(deck.kind)}</span>${deck.kind!=="none"&&!c0.voice?`<span class="badge">без озвучки</span>`:""}${s.phrases?`<a class="btn small" href="#/phrases" id="tophr">Учить в «Предложениях»</a>`:""}</p>
     <div id="novoice"></div>${s.description?`<p class="muted">${esc(s.description)}</p>`:""}${betaToggle()}
     <div class="panel"><div class="row" style="justify-content:space-between"><span>${plural(N,"карточка","карточки","карточек")}</span><span class="muted small">знаю ${known} из ${N} · в долгой памяти ${di.long}</span></div>
     <div class="progress"><i style="width:${N?di.long/N*100:0}%"></i><i class="b" style="width:${N?Math.max(0,known-di.long)/N*100:0}%"></i></div>
@@ -109,7 +109,7 @@ export async function viewSet(id){
     try{ await navigator.clipboard.writeText(url); toast("Ссылка скопирована"); }catch{ prompt("Скопируйте ссылку:",url); }
   };
   const cp=$("#cp"); if(cp) cp.onclick=async()=>{ cp.disabled=true;
-    try{ const nid=await store.saveSet({title:s.title,description:s.description,folder:"",lang:s.lang,...(s.voice===false?{voice:false}:{}),cards:s.cards,public:false}); toast("Набор скопирован"); location.hash="#/set/"+nid; }
+    try{ const nid=await store.saveSet({title:s.title,description:s.description,folder:"",lang:s.lang,...(s.voice===false?{voice:false}:{}),...(s.phrases?{phrases:true}:{}),cards:s.cards,public:false}); toast("Набор скопирован"); location.hash="#/set/"+nid; }
     catch(e){ cp.disabled=false; toast(`Не удалось скопировать: ${errText(e)}`); } };
   const rp=$("#rp"); if(rp) rp.onclick=async()=>{ if(!confirm("Сбросить прогресс по этому набору (отметки «знаю», интервальное повторение и счётчик ошибок)? Звёздочки останутся.")) return;
     deck.flushAll(); await store.resetProgress(id,{...emptyProgress([...deck.progs[id].starred]),...(own?{}:{title:s.title,opened:Date.now()})}); route(); };

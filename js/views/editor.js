@@ -1,4 +1,4 @@
-import { parseCards, readTableFile } from "../files.js";
+import { parseCards, parsePhrases, readTableFile } from "../files.js";
 import { hasPron } from "../hanzi.js";
 import { KINDS, LANG_LIST, detectKind, isOther, kindName, labels, setKind, setVoice } from "../kinds.js";
 import { pHtml } from "../pinyin.js";
@@ -27,7 +27,10 @@ const EXAMPLES={
     p2:["Периметр - сумма длин всех сторон","Фотосинтез - образование органических веществ на свету","1812 - Бородинское сражение"],note:"Периметр - сумма длин всех сторон // P = 2(a + b)"},
   any:{h3:"Например: <code>apple - [ˈæpl] - яблоко</code> или <code>中国 - zhōngguó - Китай</code>. Транскрипция необязательна. Из Excel - три столбца.",
     h2:"Например: <code>apple - яблоко</code>, <code>人 - человек</code> или <code>Периметр - сумма длин сторон</code>. Подходит и список из Excel или экспорт из Quizlet (через табуляцию).",
-    p3:["apple - [ˈæpl] - яблоко","中国 - zhōngguó - Китай"],p2:["apple - яблоко","人 - человек","Периметр - сумма длин сторон"],note:"apple - яблоко // an apple a day - яблоко в день"}
+    p3:["apple - [ˈæpl] - яблоко","中国 - zhōngguó - Китай"],p2:["apple - яблоко","人 - человек","Периметр - сумма длин сторон"],note:"apple - яблоко // an apple a day - яблоко в день"},
+  // набор фраз: пиньинь необязателен, тире в переводе не мешает, пара - через «|», слова можно разделить пробелами
+  phr:{h3:"Например: <code>我叫萨沙。=Wǒ jiào Sàshā. - Меня зовут Саша.</code> Пиньинь необязателен: <code>我叫萨沙。 - Меня зовут Саша.</code> В переводе можно писать тире: <code>认识你很高兴。我也很高兴。 - - Приятно познакомиться. - Мне тоже.</code> Пара «реплика | ответ» - через <code>|</code> и во фразе, и в переводе: <code>你好！| 你好！ - Привет! | Привет!</code> Слова можно разделить пробелами: <code>我 叫 萨沙。</code>",
+    p3:["我叫萨沙。=Wǒ jiào Sàshā. - Меня зовут Саша.","认识你很高兴。 - Приятно познакомиться.","你好！| 你好！ - Привет! | Привет!"],note:"我叫萨沙。 - Меня зовут Саша. // 叫 - звать"}
 };
 ["de","fr","es"].forEach(k=>{ EXAMPLES[k]={...EXAMPLES.other,...EXAMPLES[k]}; });
 export async function viewEditor(id){
@@ -39,14 +42,14 @@ export async function viewEditor(id){
   if(!lv()) return;
   const folders=[...new Set(mine.map(x=>(x.folder||"").trim()).filter(Boolean))].sort();
   /* Тип набора: у нового - не выбран (при сохранении берётся автоподсказка), у старого - вычисленный по lang и содержимому */
-  let kind=id?setKind(s):null, voice=id?setVoice(s):true, other=isOther(kind)?kind:"de", edited=false;
+  let kind=id?(s.phrases?"phr":setKind(s)):null, voice=id?setVoice(s):true, other=isOther(kind)?kind:"de", edited=false;
   const dismissed=new Set();   // отклонённые подсказки типа
-  const code=()=>kind==="other"?other:kind;   // что пишется в lang
-  const kseg=()=>kind&&!["zh","en","none"].includes(kind)?"other":kind;
+  const code=()=>kind==="other"?other:kind==="phr"?"zh":kind;   // что пишется в lang (набор фраз - "zh" и phrases:true)
+  const kseg=()=>kind&&!["zh","en","none","phr"].includes(kind)?"other":kind;
   const cols0=hasPron(s.cards.map(c=>({...c,kind:kind||"zh"})))?3:2;
   const useTab=s.cards.some(c=>/\s[-–—]\s|[–—]/.test(c.t+" "+(c.p||"")));
   const j=useTab?"\t":" - ";
-  const text=s.cards.map(c=>(cols0===3?c.t+j+(c.p||"")+j+c.d:c.t+j+c.d)+(c.n?" // "+c.n:"")).join("\n");
+  const text=s.phrases?s.cards.map(c=>(c.p?`${c.t}=${c.p} - ${c.d}`:`${c.t} - ${c.d}`)+(c.n?" // "+c.n:"")).join("\n"):s.cards.map(c=>(cols0===3?c.t+j+(c.p||"")+j+c.d:c.t+j+c.d)+(c.n?" // "+c.n:"")).join("\n");
   app.innerHTML=`<h1>${id?"Изменить набор":"Новый набор"}</h1>
   <div class="panel">
     <label for="ti">Название</label><input type="text" id="ti" maxlength="200" value="${esc(s.title)}" placeholder="Например: Урок 1">
@@ -58,13 +61,13 @@ export async function viewEditor(id){
     <label>Тип набора</label><div id="kd"></div>
     <div id="sug"></div>
     <label for="tx">Карточки - по одной на строку</label>
-    <div class="row" style="margin:0 0 8px"><span class="small muted">Формат строки:</span>
+    <div class="row" style="margin:0 0 8px" id="colsw"><span class="small muted">Формат строки:</span>
       <span class="seg" id="cols"><button data-c="2"></button><button data-c="3"></button></span></div>
     <p class="muted small" style="margin:0 0 8px" id="fh"></p>
     <p class="muted small" style="margin:0 0 8px" id="nh"></p>
     <div class="row" style="margin:0 0 8px"><button class="btn small" type="button" id="impb">Загрузить из файла (Excel, CSV, TXT)</button><input type="file" id="impf" accept=".xlsx,.csv,.tsv,.txt" hidden><span class="muted small" id="impi"></span></div>
     <textarea id="tx">${esc(text)}</textarea>
-    <div class="row" style="margin-top:10px"><span class="small muted">Разделитель:</span>
+    <div class="row" style="margin-top:10px" id="spw"><span class="small muted">Разделитель:</span>
       <select id="sp" style="width:auto"><option value="auto">Определить автоматически</option><option value="tab">Табуляция (Excel, Quizlet)</option>
       <option value="dash">Тире  -  или  —</option><option value="eq">Знак =</option><option value="semicolon">Точка с запятой ;</option><option value="colon">Двоеточие :</option><option value="comma">Запятая ,</option></select></div>
     ${isAdmin()?`<div class="note" style="margin-top:16px">Вы администратор: набор будет общим - его увидят пользователи, которым вы его выдадите (Администрирование → «Мои наборы» или карточка пользователя). Изменять его можете только вы, прогресс у каждого свой.</div><input type="checkbox" id="pb" checked hidden>`
@@ -73,33 +76,38 @@ export async function viewEditor(id){
   <h2 id="ph">Предпросмотр</h2><div id="pv"></div>
   <div class="row" style="margin-top:18px"><button class="btn primary" id="sv">Сохранить</button><a class="btn" href="${id?"#/set/"+id:"#/"}">Отмена</a></div><div id="e"></div>`;
   if(useTab) $("#sp").value="tab";
-  let cols=cols0;
-  const setCols=c=>{ if(kind==="none") c=2; cols=c; const L=labels(kind||"mix"), k=code(), ex=EXAMPLES[k]||(kind?EXAMPLES[kind==="other"||isOther(kind)?"other":kind]:EXAMPLES.any);
+  let cols=cols0, segFn=null;   // segFn - разбивка фраз на слова (набор фраз)
+  const setCols=c=>{ if(kind==="none") c=2; cols=c; const L=labels(kind||"mix"), k=kind==="phr"?"phr":code(), ex=EXAMPLES[k]||(kind?EXAMPLES[kind==="other"||isOther(kind)?"other":kind]:EXAMPLES.any);
+    $("#colsw").hidden=$("#spw").hidden=kind==="phr";
     const [b2,b3]=$$("#cols button"); b2.textContent=`${L.t} - ${L.d}`; b3.textContent=`${L.t} - ${L.p} - ${L.d}`; b3.hidden=kind==="none";
     $$("#cols button").forEach(b=>b.classList.toggle("on",+b.dataset.c===c));
-    $("#fh").innerHTML=c===3?ex.h3:ex.h2; $("#tx").placeholder=(c===3?ex.p3:ex.p2).join("\n");
+    $("#fh").innerHTML=c===3||kind==="phr"?ex.h3:ex.h2; $("#tx").placeholder=(c===3||kind==="phr"?ex.p3:ex.p2).join("\n");
     $("#nh").innerHTML=`Заметку или пример можно добавить в конце строки через <code> // </code>: <code>${esc(ex.note)}</code>`; };
   $$("#cols button").forEach(b=>b.onclick=()=>{ setCols(+b.dataset.c); upd(); });
   setCols(cols);
   const upd=()=>{
-    const {cards,bad}=parseCards($("#tx").value,$("#sp").value,cols);
+    const {cards,bad}=kind==="phr"?parsePhrases($("#tx").value):parseCards($("#tx").value,$("#sp").value,cols);
     $("#ph").textContent="Предпросмотр: "+plural(cards.length,"карточка","карточки","карточек");
     const L=labels(kind||"mix");
-    $("#pv").innerHTML=(bad.length?`<div class="err">Не распознаны строки: ${bad.slice(0,15).join(", ")}${bad.length>15?"…":""}. Проверьте разделитель между ${L.ti} и ${kind==="none"?"определением":"переводом"}.</div>`:"")+
-      (cards.length?`<div class="panel" style="padding:4px 8px"><table>${cards.slice(0,PREVIEW_ROWS).map((c,i)=>`<tr><td class="n">${i+1}</td><td>${esc(c.t)}</td>${cols===3?`<td class="muted">${pHtml({...c,kind:kind||"mix"})}</td>`:""}<td>${esc(c.d)}${noteHtml(c)}</td></tr>`).join("")}</table>${cards.length>300?`<p class="muted small center">…и ещё ${cards.length-300}</p>`:""}</div>`:"");
+    $("#pv").innerHTML=(bad.length?`<div class="err">Не распознаны строки: ${bad.slice(0,15).join(", ")}${bad.length>15?"…":""}. ${kind==="phr"?"Строка начинается с фразы иероглифами, дальше = пиньинь (необязательно) и тире перед переводом.":`Проверьте разделитель между ${L.ti} и ${kind==="none"?"определением":"переводом"}.`}</div>`:"")+
+      (kind==="phr"&&cards.length&&segFn?`<p class="muted small" style="margin:0 0 6px">Слова разделены точками - так фразу разобьёт тренажёр «Предложения». Если неверно, разделите слова пробелами.</p>`:"")+
+      (cards.length?`<div class="panel" style="padding:4px 8px"><table>${cards.slice(0,PREVIEW_ROWS).map((c,i)=>`<tr><td class="n">${i+1}</td><td>${kind==="phr"&&segFn?segFn(c.t):esc(c.t)}</td>${cols===3||kind==="phr"?`<td class="muted">${pHtml({...c,kind:kind||"mix"})}</td>`:""}<td>${esc(c.d)}${noteHtml(c)}</td></tr>`).join("")}</table>${cards.length>300?`<p class="muted small center">…и ещё ${cards.length-300}</p>`:""}</div>`:"");
     suggest(cards);
     return {cards,bad};
   };
   /* Тип набора: Китайский / Английский / Другой язык (+ язык) / Не язык; озвучка - отдельным флажком */
   const drawKind=()=>{
-    $("#kd").innerHTML=seg({k:kseg()},"k",KINDS)+(kseg()==="other"?`<select id="ol" style="margin-top:8px" aria-label="Язык">${LANG_LIST.map(([v,l])=>`<option value="${v}" ${v===other?"selected":""}>${l}</option>`).join("")}</select>`:"")
+    $("#kd").innerHTML=seg({k:kseg()},"k",[...KINDS,["phr","Фразы (кит.)"]])+(kseg()==="other"?`<select id="ol" style="margin-top:8px" aria-label="Язык">${LANG_LIST.map(([v,l])=>`<option value="${v}" ${v===other?"selected":""}>${l}</option>`).join("")}</select>`:"")
       +(kind&&kind!=="none"?`<label class="check" style="margin-top:8px"><input type="checkbox" id="vo" ${voice?"checked":""}><span>Озвучка ${kind==="zh"?"иероглифов":"слов"}</span></label>`:"")
       +(kind?"":`<p class="muted small" style="margin:6px 0 0">Можно не выбирать - тип определится по карточкам.</p>`);
     $$("#kd [data-o]").forEach(b=>b.onclick=()=>setKindTo(b.dataset.v==="other"?other:b.dataset.v));
     const ol=$("#ol"); if(ol) ol.onchange=()=>{ other=ol.value; kind=other; setCols(cols); upd(); };
     const vo=$("#vo"); if(vo) vo.onchange=()=>{ voice=vo.checked; };
   };
-  const setKindTo=k=>{ kind=k; if(isOther(k)) other=k; drawKind(); setCols(cols); upd(); };
+  const setKindTo=k=>{ kind=k; if(isOther(k)) other=k; drawKind(); setCols(cols); upd(); if(k==="phr") loadSeg(); };
+  // разбивка фраз на слова в предпросмотре - как в тренажёре «Предложения» (банк слов грузится при выборе типа)
+  const loadSeg=()=>{ if(segFn) return; import("../phrases.js").then(async m=>{ await m.loadBank(); if(!lv()) return; const dict=m.termDict(mine);
+    segFn=t=>m.phraseLines(t).map(l=>m.segText(l,dict).filter(w=>!m.PUNCT_RE.test(w)).map(w=>`<span lang="zh-CN">${esc(w)}</span>`).join(" · ")).join(" | "); if($("#tx")) upd(); }).catch(()=>{}); };
   // автоподсказка по полю термина: у нового набора - сразу, у старого - после правки списка; отклонённую не повторяем
   function suggest(cards){
     const box=$("#sug"); if(!box) return;
@@ -111,8 +119,8 @@ export async function viewEditor(id){
     $("#sugn").onclick=()=>{ dismissed.add(want); box.innerHTML=""; };
   }
   $("#tx").oninput=()=>{ edited=true; upd(); }; $("#sp").onchange=upd;
-  drawKind(); setCols(cols); upd(); addSettingTips($(".panel",app));
-  const snap=()=>["#ti","#de","#fo","#tx","#sp"].map(x=>$(x).value).join("\u0001")+$("#pb").checked+cols+code()+voice;
+  drawKind(); setCols(cols); upd(); addSettingTips($(".panel",app)); if(kind==="phr") loadSeg();
+  const snap=()=>["#ti","#de","#fo","#tx","#sp"].map(x=>$(x).value).join("\u0001")+$("#pb").checked+cols+kind+code()+voice;
   const snap0=snap(); setLeaveGuard(()=>!!$("#tx")&&snap()!==snap0);
   $("#impb").onclick=()=>$("#impf").click();
   $("#impf").onchange=async ev=>{
@@ -139,10 +147,10 @@ export async function viewEditor(id){
     if(!title) return e.innerHTML=`<div class="err">Введите название</div>`;
     if(!cards.length) return e.innerHTML=`<div class="err">Добавьте хотя бы одну карточку</div>`;
     if(cards.length>MAX_CARDS) return e.innerHTML=`<div class="err">Максимум ${MAX_CARDS} карточек в наборе - разделите на несколько</div>`;
-    const k=code()||detectKind(cards.map(c=>c.t))||"none";   // тип не выбран - берём автоподсказку
+    const k=code()||detectKind(cards.map(c=>c.t))||"none", phr=kind==="phr";   // тип не выбран - берём автоподсказку
     if(k==="none") cards.forEach(c=>{ delete c.p; });
     $("#sv").disabled=true;
-    try{ setLeaveGuard(null); const nid=await store.saveSet({...s,id,title,description:$("#de").value.trim(),folder:$("#fo").value.trim(),lang:k,voice:k!=="none"&&!voice?false:undefined,cards,public:$("#pb").checked});
+    try{ setLeaveGuard(null); const nid=await store.saveSet({...s,id,title,description:$("#de").value.trim(),folder:$("#fo").value.trim(),lang:k,voice:k!=="none"&&!voice?false:undefined,phrases:phr||undefined,cards,public:$("#pb").checked});
       setCache.delete(nid); toast(navigator.onLine?"Сохранено":"Сохранено на устройстве - отправится, когда появится интернет"); location.hash="#/set/"+nid; }
     catch(x){ $("#sv").disabled=false; setLeaveGuard(()=>!!$("#tx")&&snap()!==snap0); e.innerHTML=`<div class="err">Не удалось сохранить: ${esc(x.message)}</div>`; }
   };

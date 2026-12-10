@@ -18,6 +18,9 @@ export const LANG_LIST=[["de","Немецкий","de-DE"],["fr","Француз�
   ["la","Латынь",null]];
 const LANG_MAP=Object.fromEntries(LANG_LIST.map(x=>[x[0],x]));
 export const KINDS=[["zh","Китайский"],["en","Английский"],["other","Другой язык"],["none","Не язык"]];
+// набор фраз (китайский): lang "zh" и phrases:true - в обычных тренажёрах это карточки «фраза → перевод», в «Предложениях» - задания
+export const isPhraseSet=s=>!!s&&s.phrases===true;
+export const setLabel=s=>isPhraseSet(s)?"Фразы (китайский)":kindName(setKind(s));
 export const isLangKind=k=>!!k&&k!=="none";
 export const isOther=k=>!!k&&k!=="zh"&&k!=="en"&&k!=="none"&&k!=="mix";
 // название типа: «Китайский», «Немецкий», «Не язык»
@@ -32,11 +35,12 @@ const LB={
   en:{t:"слово",ti:"словом",p:"транскрипция",pa:"транскрипцию",d:"перевод"},
   other:{t:"термин",ti:"термином",p:"транскрипция",pa:"транскрипцию",d:"перевод"},
   none:{t:"термин",ti:"термином",p:"",pa:"",d:"определение"},
-  mix:{t:"термин",ti:"термином",p:"транскрипция",pa:"транскрипцию",d:"перевод"}
+  mix:{t:"термин",ti:"термином",p:"транскрипция",pa:"транскрипцию",d:"перевод"},
+  phr:{t:"фраза",ti:"фразой",p:"пиньинь",pa:"пиньинь",d:"перевод"}
 };
 const cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
 const LBX={};
-export function labels(k){ const key=k==="zh"||k==="en"||k==="none"||k==="mix"?k:k?"other":"zh";
+export function labels(k){ const key=k==="zh"||k==="en"||k==="none"||k==="mix"||k==="phr"?k:k?"other":"zh";
   return LBX[key]||(LBX[key]=Object.assign({},LB[key],{T:cap(LB[key].t),P:cap(LB[key].p),D:cap(LB[key].d)})); }
 
 /* ---------- Автоопределение типа по полю термина ---------- */

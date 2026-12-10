@@ -18,17 +18,18 @@ const KAITI = "./fonts/kaiti/";
 // Модули приложения (js/) - все, включая тренажёры, которые грузятся по требованию:
 // иначе без интернета не открылся бы тренажёр, в который ещё не заходили. Новый модуль - добавить сюда.
 const MODULES = ["./js/daily.js","./js/beta.js","./js/admin.js", "./js/deck.js", "./js/feedback.js", "./js/files.js", "./js/hanzi.js", "./js/help-texts.js", "./js/kinds.js", "./js/main.js", "./js/onboard.js",
-  "./js/numbers.js", "./js/pinyin.js", "./js/quiz.js", "./js/router.js", "./js/settings.js",
+  "./js/numbers.js", "./js/phrases.js", "./js/pinyin.js", "./js/quiz.js", "./js/router.js", "./js/settings.js",
   "./js/sfx.js", "./js/srs.js", "./js/state.js", "./js/stats.js", "./js/store.js",
   "./js/trainers/basic.js", "./js/trainers/cards.js", "./js/trainers/daily.js", "./js/trainers/endless.js", "./js/trainers/exam.js",
-  "./js/trainers/match.js", "./js/trainers/numbers.js", "./js/trainers/review.js", "./js/tts.js", "./js/ui.js",
+  "./js/trainers/match.js", "./js/trainers/numbers.js", "./js/trainers/phrases.js", "./js/trainers/review.js", "./js/tts.js", "./js/ui.js",
   "./js/util.js", "./js/views/editor.js", "./js/views/help.js", "./js/views/home.js", "./js/views/login.js", "./js/views/set.js",
   "./js/views/stats.js"];
 // файлы сайта - одна версия: обновляются только все вместе
 const APP = ["./", "./index.html", "./css/app.css", "./config.js", "./icon-180.png", "./ts-fsrs.umd.js", "./changelog.json", ...MODULES];
-// Всё, без чего сайт не запустится без интернета, сохраняем сразу при установке
+// Всё, без чего сайт не запустится без интернета, сохраняем сразу при установке (банк «Предложений» - тоже: он не в APP,
+// но новая версия сайта ставит новый кэш и скачивает его заново)
 const PRECACHE = [...APP, FB + "firebase-app.js", FB + "firebase-auth.js", FB + "firebase-firestore.js",
-  KAITI + "kaiti.css", KAITI + "kaiti-00.woff2", KAITI + "kaiti-01.woff2", KAITI + "kaiti-02.woff2", KAITI + "kaiti-03.woff2"];
+  "./data/phrases.json", KAITI + "kaiti.css", KAITI + "kaiti-00.woff2", KAITI + "kaiti-01.woff2", KAITI + "kaiti-02.woff2", KAITI + "kaiti-03.woff2"];
 const APP_URLS = new Set(APP.map(u => new URL(u, location).href));
 // мимо HTTP-кэша браузера (GitHub Pages разрешает хранить файлы 10 минут): условный запрос, без изменений - короткий ответ 304.
 // Годится только для вопроса «изменилось ли что-то»: сеть доставки GitHub Pages (CDN) после публикации ещё до 10 минут может

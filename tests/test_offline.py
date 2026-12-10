@@ -10,7 +10,7 @@ from playwright.async_api import async_playwright
 from helpers import ROOT, STUB, Checks, DEMO_CONFIG, IPHONE, launch, server
 
 check = Checks()
-FILES = ["index.html", "sw.js", "icon-180.png", "ts-fsrs.umd.js", "hanzi.json", "xlsx.mini.min.js", "changelog.json", "css", "js", "fonts"]
+FILES = ["index.html", "sw.js", "icon-180.png", "ts-fsrs.umd.js", "hanzi.json", "xlsx.mini.min.js", "changelog.json", "css", "js", "fonts", "data"]
 
 
 def site_copy():

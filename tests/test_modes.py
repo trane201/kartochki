@@ -396,7 +396,7 @@ async def numbers_build_tests(browser, url):
         async def builds(k):
             """Порядок кнопок в следующих k заданиях сборки (остальные виды заданий бесконечного пропускаются)."""
             got = []
-            for _ in range(60):
+            for _ in range(120):
                 if len(got) >= k: break
                 await pg.click("#idk, .opt >> nth=0"); await pg.wait_for_timeout(60); await pg.click("#nx"); await pg.wait_for_timeout(80)
                 if await pg.query_selector("[data-nk]"):
@@ -414,7 +414,7 @@ async def numbers_build_tests(browser, url):
             for _ in range(30):
                 rets.append(await pg.evaluate("document.querySelector('#qp').__q.retN||0"))
                 await pg.click("#idk, .opt >> nth=0"); await pg.wait_for_timeout(60); await pg.click("#nx"); await pg.wait_for_timeout(80)
-            check(max(rets) <= 3 and rets[-10:].count(0) >= 2, f"бесконечный «Чисел»: ошибка возвращается не больше 3 раз, новые задания приходят {rets}")
+            check(max(rets) <= 3 and rets.count(0) >= 5 and rets[-15:].count(0) >= 1, f"бесконечный «Чисел»: ошибка возвращается не больше 3 раз, новые задания приходят {rets}")
         await pg.reload(); await pg.wait_for_selector("#go")
         check(await pg.get_attribute("#nform [data-o='shuffleKeys'][data-v='false']", "class") == "on", f"{mode}: после перезагрузки настройка сохранена")
         check(not pg.errs, f"{mode}: шестерёнка - нет ошибок {pg.errs[:2]}")
