@@ -1,5 +1,5 @@
 import { beta, runBetaQuiz } from "../beta.js";
-import { PH_MIN, PH_TYPES, canListen, hintHtml, makePhQ, phCard, phDeck, phDue, phLoad, phOpt, phOrder, phTypesFor, savePhOpt } from "../phrases.js";
+import { PH_MIN, PH_TYPES, canListen, hintHtml, makePhQ, namesHtml, phCard, phDeck, phDue, phLoad, phOpt, phOrder, phTypesFor, savePhOpt } from "../phrases.js";
 import { renderResult, runQuiz } from "../quiz.js";
 import { alive } from "../router.js";
 import { loadFSRS } from "../srs.js";
@@ -45,10 +45,10 @@ export async function viewPhrases(sub){
       <p class="muted small" style="margin-top:0">Составляйте и понимайте простые фразы на китайском: сборка из плашек, перевод, сборка на слух, ответ на реплику. Предложение открывается, когда все его слова есть в ваших наборах.</p>
       <p style="margin:0"><b id="phcount">Доступно ${plural(av.sents.length,"предложение","предложения","предложений")} из ${av.total}</b>${av.pairs.length?`<span class="muted small"> · пар реплик: ${av.pairs.length}</span>`:""}${due?` <span class="badge warn">к повторению: ${due}</span>`:""}</p>
       ${nOwn?`<p class="small" style="margin:6px 0 0" id="phown">Из ваших наборов фраз: ${plural(nOwn,"фраза","фразы","фраз")}${d.useOwn?"":` <span class="muted">(выключено в «Источнике»)</span>`}</p>`:""}
-      ${d.useBank&&av.sents.length<av.total&&n>=PH_MIN?hintHtml(av):""}
+      ${d.useBank&&av.sents.length<av.total&&n>=PH_MIN?hintHtml(av)+(av.byNames>=PH_MIN?namesHtml(av):""):""}
     </div>
     ${noZh?`<div class="panel">Нет китайских наборов. <a href="#/new">Создайте набор</a> со словами - и здесь откроются предложения из них.</div>`
-    :n<PH_MIN?`<div class="panel" id="phfew"><b>Пока доступно мало предложений (${n}).</b> Нужно хотя бы ${PH_MIN}.${hintHtml(av,"Добавьте в наборы или выучите слова:")}<p class="small" style="margin:10px 0 0"><a href="#/">Перейти к наборам</a></p>
+    :n<PH_MIN?`<div class="panel" id="phfew"><b>Пока доступно мало предложений (${n}).</b> Нужно хотя бы ${PH_MIN}.${hintHtml(av,"Добавьте в наборы или выучите слова:")}${namesHtml(av)}<p class="small" style="margin:10px 0 0"><a href="#/">Перейти к наборам</a></p>
       <div id="phform" style="margin-top:12px">${`<label>Известные слова</label>${seg(o,"known",[["sets","Слова из моих наборов"],["learned","Только изученные"]])}`}</div></div>`
     :`<div class="panel"><div id="phform">${phForm(o,true,{own:nOwn})}</div><div style="margin-top:20px"><a class="btn primary" id="go" href="#/phrases/go">Начать</a></div></div>`}`;
   const f=$("#phform"); if(f){ groupSettings(f); bindPhForm(o,f,()=>viewPhrases()); }
@@ -61,7 +61,7 @@ async function start(d){
   if(d.sents.length<PH_MIN){ location.replace("#/phrases"); return; }
   const [deck]=await Promise.all([phDeck(),loadFSRS()]); if(!lv()) return;
   const units=[...d.sents,...d.pairs];
-  const env={bank,deck,pool:d.sents,pairs:d.pairs};
+  const env={bank,deck,pool:d.sents,pairs:d.pairs,isKnown:d.ctx.isKnown};
   let lastT=null;
   // вид задания выбирается при показе (изменения в шестерёнке действуют со следующего), не повторяя предыдущий, если можно
   const pickType=c=>{ const all=phTypesFor(c.unit,phOpt().types), ts=all.length?all:phTypesFor(c.unit,PH_TYPES.map(t=>t[0]));

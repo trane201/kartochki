@@ -1,7 +1,8 @@
 """Тренажёр «Предложения» (#/phrases) в демо-режиме на ширине iPhone (390 px).
 
 Банк data/phrases.json (поля, полноширинные знаки, допустимый порядок из тех же слов, роли покрывают все слова, у выражений ролей нет);
-известные слова (обе настройки, имена известны всегда, 好 внутри 你好); подсказка «выучите … (+N)»; сборка (верно, неверно,
+пиньинь 不/一 как произносятся; у разных предложений разные переводы;
+известные слова (обе настройки, 好 внутри 你好, имена и страны - обычные слова, национальность по стране, 刘 из 刘明); подсказка «выучите … (+N)»; сборка (верно, неверно,
 другой порядок, плашка возвращается в пул); перевод (4 разных варианта); сборка на слух скрыта без китайского голоса;
 ответ на реплику; разбор по членам предложения (линии различаются, настройка, легенда - только присутствующие);
 свой набор фраз (тире в переводе, ручные пробелы, пара, без разбора); прогресс и повторение; предложения в ежедневном тесте.
@@ -86,14 +87,52 @@ def check_bank():
     check(all(x.get("roles") is None for x in items if x["type"] == "expression"), "банк: у выражений нет ролей")
     check(sum(1 for u in units.values() if u.get("roles")) > 300, "банк: у большинства предложений есть разбор")
     names = {n["t"] for n in BANK["names"]}
-    check({"萨沙", "玛莎", "李军", "刘明", "王", "中国", "俄罗斯"} <= names, "банк: имена и страны в списке")
+    check({"萨沙", "玛莎", "李军", "刘明", "王", "中国", "俄罗斯"} <= names, "банк: имена и страны в справочнике")
+    # 不 и 一 - как произносятся
+    bu, yi = [], []
+    for u in units.values():
+        for k, w in enumerate(u["zh"][:-1]):
+            nxt = u["zh"][k + 1]
+            if nxt in PUNCT: continue
+            t, p = tone1(u["py"][k + 1]), u["py"][k].lower()
+            if w == "不" and t == 4 and p != "bú": bu.append("".join(u["zh"]))
+            if w == "一" and p != ("yí" if t in (4, 0) else "yì"): yi.append("".join(u["zh"]))
+    check(not bu, f"банк: 不 перед слогом 4-го тона - всегда bú {bu[:3]}")
+    check(not yi, f"банк: 一 перед 4-м и нейтральным тоном - yí, перед 1-3 - yì {yi[:3]}")
+    check(all(w.lower().startswith("bú") for w in [BANK["lex"]["不客气"][0]]), "банк: 不客气 - bú kèqi")
+    # у разных китайских предложений - разные переводы (с учётом уточнений в скобках)
+    by_ru = {}
+    for u in units.values(): by_ru.setdefault(u["ru"].lower(), set()).add("".join(u["zh"]))
+    dup = {k: v for k, v in by_ru.items() if len(v) > 1}
+    check(not dup, f"банк: у разных предложений разные переводы {list(dup.items())[:3]}")
+    pol = [u["ru"] for u in units.values() if "您" in "".join(u["zh"]) and "(вежливо)" not in u["ru"]]
+    check(not pol, f"банк: предложения с 您 - с уточнением «(вежливо)» {pol[:3]}")
+    fix = {u["id"]: u["ru"] for u in units.values() if u["id"] in ("s089", "s121", "s232", "s279", "e001")}
+    check(fix.get("s089") == "Я из Казахстана." and fix.get("s121") == "Иван из Казахстана?" and fix.get("s232") == "То - мой журнал."
+          and fix.get("e001") == "Здравствуйте, ребята! (одноклассники, сокурсники)", f"банк: правки переводов {fix}")
 
 
-def expected(cards, names=None):
-    """Независимый расчёт: доступные предложения и подсказка (слово → сколько предложений откроет, если не хватает только его)."""
-    names = names or {n["t"] for n in BANK["names"]}
+TONE_MARKS = ["āēīōūǖ", "áéíóúǘ", "ǎěǐǒǔǚ", "àèìòùǜ"]
+def tone1(p):
+    """Тон первого слога (0 - нейтральный)."""
+    for ch in p.lower():
+        for t, cs in enumerate(TONE_MARKS, 1):
+            if ch in cs: return t
+    return 0
+
+
+def known_fn(cards):
+    """Слово известно, если входит в термин карточки; национальность (страна + 人) - и если известна страна."""
+    names = {n["t"] for n in BANK["names"]}
     terms = [c["t"] for c in cards]
-    known = lambda w: w in names or any(w in t for t in terms)
+    def known(w):
+        return any(w in t for t in terms) or (len(w) > 1 and w.endswith("人") and w in names and w[:-1] in names and known(w[:-1]))
+    return known
+
+
+def expected(cards):
+    """Независимый расчёт: доступные предложения и подсказка (слово → сколько предложений откроет, если не хватает только его)."""
+    known = known_fn(cards)
     units, pairs = bank_units()
     ok, one = [], Counter()
     for u in units.values():
@@ -150,8 +189,26 @@ async def main():
               return {hao:all.isKnown('好'),men:all.isKnown('们'),ma:all.isKnown('吗'),sasha:all.isKnown('萨沙'),eluosi:all.isKnown('俄罗斯'),
                 lHao:lr.isKnown('好'),lWomen:lr.isKnown('我们'),lShi:lr.isKnown('是'),lName:lr.isKnown('玛莎')}; })()""")
             check(r["hao"] and r["men"] and not r["ma"], f"известные слова: 好 из 你好, 们 из 我们, 吗 - нет {r}")
-            check(r["sasha"] and r["eluosi"], "известные слова: имена и страны известны всегда")
-            check(r["lHao"] and not r["lWomen"] and not r["lShi"] and r["lName"], "«Только изученные»: слова карточек с верным ответом, имена - всегда")
+            check(not r["sasha"] and not r["eluosi"], "известные слова: имена и страны без наборов не известны")
+            check(r["lHao"] and not r["lWomen"] and not r["lShi"] and not r["lName"], "«Только изученные»: слова карточек с верным ответом")
+            # имена, страны, национальности - по наборам
+            r = await pg.evaluate("""(async()=>{ const m=await import('./js/phrases.js'); const bank=await m.loadBank();
+              const base=[{id:'1',t:'我'},{id:'2',t:'他'},{id:'3',t:'是'},{id:'4',t:'叫'},{id:'5',t:'姓'}];
+              const av=cards=>{ const ctx=m.knownCtx([{id:'a',cards}],{},'sets'), a=m.phAvail(bank,ctx), t=new Set(a.sents.map(u=>u.text));
+                return {usa:t.has('他是美国人。'),sasha:t.has('我叫萨沙。'),liu:t.has('我姓刘。'),natK:ctx.isKnown('美国人'),liuK:ctx.isKnown('刘'),
+                  rel:ctx.isKnown('人'),hint:[...a.hint,...a.hintAny].map(x=>x[0]),byNames:a.byNames}; };
+              return {none:av(base),usa:av([...base,{id:'6',t:'美国'}]),sasha:av([...base,{id:'7',t:'萨沙'}]),liu:av([...base,{id:'8',t:'刘明'}]),
+                lrn:(()=>{ const c=m.knownCtx([{id:'a',cards:[...base,{id:'6',t:'美国'}]}],{a:{known:['1','2','3']}},'learned'); return c.isKnown('美国人'); })()}; })()""")
+            n0 = r["none"]
+            check(not n0["usa"] and not n0["natK"], f"без 美国 в наборах предложение с 美国人 недоступно {n0['usa']}")
+            check(r["usa"]["usa"] and r["usa"]["natK"] and not r["usa"]["rel"], "с 美国 в наборе 美国人 засчитывается по стране (人 отдельно не нужен), предложение доступно")
+            check(not n0["sasha"] and r["sasha"]["sasha"], "我叫萨沙。 недоступно без 萨沙 в наборах и доступно с ним")
+            check(not n0["liu"] and r["liu"]["liuK"] and r["liu"]["liu"], "фамилия 刘 засчитывается, если в наборе есть 刘明")
+            check(not r["lrn"], "«Только изученные»: страна без верного ответа не открывает национальность")
+            py = await pg.evaluate("""(async()=>{ const m=await import('./js/phrases.js'); const sets=[{id:'f',phrases:true,lang:'zh',title:'Ф',cards:[{id:'1',t:'我 不 是 老师 。',d:'Я не учитель.'},{id:'2',t:'我 有 一 本 书 。',d:'У меня есть книга.'},{id:'3',t:'我 有 一 个 哥哥 。',d:'У меня есть брат.'}]}];
+              const o=m.phSetUnits(sets,new Set()); return o.sents.map(u=>u.py.join(' ')); })()""")
+            check("bú shì" in py[0] and "yì běn" in py[1] and "yí gè" in py[2], f"свои фразы без пиньиня: 不/一 собираются как произносятся {py}")
+            check(n0["byNames"] > 0 and any(w in ("萨沙", "玛莎", "李军", "刘", "王", "李", "安娜", "伊万") for w in n0["hint"]), f"имена участвуют в подсказке «выучите…» {n0['hint']}")
 
             # --- раздел: «Доступно N из M» и подсказка ---
             ok_ids, one, total = expected(CARDS)
@@ -181,14 +238,29 @@ async def main():
             await goto(pg, url, "#/phrases", 1000)
             few = await pg.query_selector("#phfew")
             check(few is not None and "мало предложений" in (await few.inner_text()) and await pg.query_selector("#go") is None, "меньше 5 доступных: сообщение со словами и без «Начать»")
+            await pg.evaluate(put_set("z1", [{"id": "n1", "t": "我", "p": "", "d": "я"}, {"id": "n2", "t": "叫", "p": "", "d": "звать"}, {"id": "n3", "t": "是", "p": "", "d": "быть"}], "Слова урока", lang="zh"))
+            await goto(pg, url, "#/phrases", 1000)
+            nm = await pg.query_selector("#phfew #phnames")
+            check(nm is not None and "萨沙, 玛莎" in await nm.inner_text(), "мало предложений из-за имён: «Добавьте в набор имена из уроков (например, 萨沙, 玛莎)…»")
             await pg.evaluate(put_set("z1", CARDS, "Слова урока", lang="zh"))
 
             # --- сборка: верно, неверно, другой порядок, плашка обратно в пул ---
             await set_opts(pg, types=["build"], n="10", roles=True, py=True)
             await goto(pg, url, "#/phrases/go", 1200)
             i = await qinfo(pg)
-            check(i and i["kind"] == "tiles" and len(i["tiles"]) - len(i["words"]) in (1, 2) and Counter(i["words"]) <= Counter(i["tiles"]),
-                  f"сборка: плашки - слова предложения и 1-2 лишние {i and (i['words'], i['tiles'])}")
+            check(i and i["kind"] == "tiles" and len(i["tiles"]) - len(i["words"]) in (0, 1, 2) and Counter(i["words"]) <= Counter(i["tiles"]),
+                  f"сборка: плашки - слова предложения и до 2 лишних {i and (i['words'], i['tiles'])}")
+            # лишние плашки - только из известных слов (незнакомые имена и страны не подставляются)
+            known, extra_bad, n_extra = known_fn(CARDS), [], 0
+            for _ in range(10):
+                i2 = await qinfo(pg)
+                if not i2 or i2["kind"] != "tiles": break
+                ex = list((Counter(i2["tiles"]) - Counter(i2["words"])).elements()); n_extra += len(ex)
+                extra_bad += [w for w in ex if not known(w)]
+                await answer(pg, True)
+            check(n_extra > 0 and not extra_bad, f"сборка: лишние плашки только из известных слов (лишних {n_extra}, незнакомых {extra_bad})")
+            await goto(pg, url, "#/phrases/go", 1200)
+            i = await qinfo(pg)
             await tap_words(pg, i["words"][:1])
             await pg.click("#phb [data-bi]")
             back = await pg.evaluate("[document.querySelectorAll('#phb [data-bi]').length,document.querySelectorAll('#php .used').length]")

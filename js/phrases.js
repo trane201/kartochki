@@ -14,7 +14,7 @@ import { LS, PROGRESS_SAVE_MS, esc, shuffle, today, toast } from "./util.js";
 /* ---------- «Предложения»: банк, известные слова, прогресс, задания ----------
    Банк data/phrases.json (tools/build_phrases.py): предложения и выражения по словам с пиньинем, пары реплик, члены предложения.
    Предложение доступно, если все его слова «известны»: есть в карточках китайских наборов пользователя (или в изученных карточках),
-   слово может быть частью термина (好 из 你好). Имена и страны известны всегда. Прогресс - users/{uid}/progress/_phrases
+   слово может быть частью термина (好 из 你好); имена и страны - обычные слова, национальность (俄罗斯人) - если известна страна. Прогресс - users/{uid}/progress/_phrases
    (known, srs SM-2, fsrs, miss, missAt по id предложения или пары). */
 export const PH_MIN=5;                    // меньше доступных - занятие не начинается, показываем, что выучить
 export const PH_HINT_TOP=5;               // «Чтобы открыть больше, выучите: …» - столько слов
@@ -96,9 +96,13 @@ export function knownCtx(sets,prog,mode){
       if(mode!=="learned"||learnedCard(p,c.id)) terms.push(t); } }
   userDict=dict;
   const cache=new Map();
-  const isKnown=w=>{ if(BANK&&BANK.names.has(w)) return true; let k=cache.get(w); if(k==null){ k=terms.some(t=>t.includes(w)); cache.set(w,k); } return k; };
+  // слово известно, если равно термину карточки или содержится в нём (имена и страны - так же, как остальные слова);
+  // национальность «страна + 人» (俄罗斯人) - ещё и если известна страна
+  const isKnown=w=>{ let k=cache.get(w); if(k==null){ k=terms.some(t=>t.includes(w))||isNat(w)&&isKnown(w.slice(0,-1)); cache.set(w,k); } return k; };
   return {isKnown};
 }
+// национальность из справочника имён и стран: 俄罗斯人 = 俄罗斯 + 人
+const isNat=w=>!!BANK&&w.length>1&&w.endsWith("人")&&BANK.names.has(w)&&BANK.names.has(w.slice(0,-1));
 /* Доступные предложения и пары; hint - слова, которые откроют больше всего предложений (у них не хватает только этого слова) */
 export function phAvail(bank,ctx){
   const ok=new Set(), missing=new Map();
@@ -107,7 +111,9 @@ export function phAvail(bank,ctx){
   const one=new Map(), any=new Map();
   missing.forEach(m=>{ if(m.length===1) one.set(m[0],(one.get(m[0])||0)+1); m.forEach(w=>any.set(w,(any.get(w)||0)+1)); });
   const top=map=>[...map].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,PH_HINT_TOP);
-  return {sents:bank.sents.filter(u=>ok.has(u)),pairs,total:bank.sents.length,hint:top(one),hintAny:top(any)};
+  // byNames - предложения, которым не хватает только имён и стран
+  let byNames=0; missing.forEach(m=>{ if(m.every(w=>bank.names.has(w))) byNames++; });
+  return {sents:bank.sents.filter(u=>ok.has(u)),pairs,total:bank.sents.length,hint:top(one),hintAny:top(any),byNames};
 }
 // «Чтобы открыть больше, выучите: 的 (+23), 呢 (+12)»
 export const hintHtml=(a,lead="Чтобы открыть больше, выучите:")=>{
@@ -115,6 +121,9 @@ export const hintHtml=(a,lead="Чтобы открыть больше, выуч�
   return `<p class="small phhint" style="margin:6px 0 0">${lead} ${list.map(([w,n])=>{ const i=wordInfo(w);
     return `<b class="phk" title="${esc(i?i.d:"")}">${esc(w)}</b>${i&&i.p?` <span class="muted">${toneHtml(i.p)}</span>`:""} (+${n})`; }).join(", ")}${a.hint.length?"":` <span class="muted">- в скобках, во скольких предложениях встречается слово</span>`}</p>`;
 };
+
+// предложения закрыты из-за имён: подсказать добавить имена в набор
+export const namesHtml=a=>a.byNames?`<p class="small" id="phnames" style="margin:6px 0 0">Добавьте в набор имена из уроков (например, 萨沙, 玛莎), чтобы открыть диалоги.</p>`:"";
 
 /* ---------- Свои наборы фраз ---------- */
 /* Слова для разбивки фраз: термины китайских наборов пользователя (кроме наборов фраз), словарь банка и имена.
@@ -150,8 +159,14 @@ function pyWords(tokens,pu,p){
     if(parts.length===words.length) per=parts;
     else{ const syl=p.match(SYL_RE)||[]; if(syl.length===n){ let k=0; per=words.map(w=>{ const m=[...w].length, x=syl.slice(k,k+m); k+=m; return x.reduce((a,b)=>a+(a&&/^[aoeāáǎàōóǒòēéěè]/i.test(b)?"'":"")+b,""); }); } } }
   let wi=0;
-  return tokens.map((w,k)=>{ if(pu.has(k)) return PY_PU[w]||w; const x=per?per[wi]:((wordInfo(w)||{}).p||""); wi++; return x; });
+  const out=tokens.map((w,k)=>{ if(pu.has(k)) return PY_PU[w]||w; const x=per?per[wi]:((wordInfo(w)||{}).p||""); wi++; return x; });
+  if(!per) tokens.forEach((w,k)=>{ if((w==="不"||w==="一")&&k+1<tokens.length&&!pu.has(k+1)&&out[k+1]) out[k]=sandhi(w,out[k+1]); });
+  return out;
 }
+// 不 и 一 - как произносятся: 不 перед 4-м тоном - bú; 一 перед 4-м и нейтральным - yí, перед 1-3 - yì
+const TONE_MARKS=["āēīōūǖ","áéíóúǘ","ǎěǐǒǔǚ","àèìòùǜ"];
+const tone1=p=>{ for(const ch of p.toLowerCase()){ const t=TONE_MARKS.findIndex(m=>m.includes(ch)); if(t>=0) return t+1; } return 0; };
+export function sandhi(w,next){ const t=tone1(next); return w==="不"?(t===4?"bú":"bù"):(t===4||t===0?"yí":"yì"); }
 function ownUnit(id,text,p,ru,o){
   const zh=segText(text,o.dict), pu=new Set(zh.map((w,k)=>PUNCT_RE.test(w)||w==="…"?k:-1).filter(k=>k>=0));
   const py=pyWords(zh,pu,p);
@@ -191,7 +206,7 @@ export async function phDaily(){
   const due=cards.filter(c=>{ if(beta()){ const x=deck.fsrsState(c); return !!x&&fsDay(x.due)<=t; } const r=deck.srs(c); return !!r&&r.due<=t; });
   const fresh=shuffle(cards.filter(c=>!deck.srs(c)&&!deck.pr.fsrs[c.id]));
   const pick=[...phOrder(deck,due),...fresh].slice(0,PH_DAILY);
-  return pick.length?{cards:pick,deck,env:{bank:d.bank,deck,pool:d.sents,pairs:d.pairs}}:null;
+  return pick.length?{cards:pick,deck,env:{bank:d.bank,deck,pool:d.sents,pairs:d.pairs,isKnown:d.ctx.isKnown}}:null;
 }
 
 /* ---------- Прогресс «Предложений» ---------- */
@@ -257,10 +272,10 @@ export function phOrder(deck,cards){
 // лишние плашки: похожие слова (他/她, 吗/呢, 也/不, 这/那 …), которых нет в предложении
 const SWAP={他:"她",她:"他",吗:"呢",呢:"吗",也:"不",不:"也",这:"那",那:"这",我:"你",你:"我",是:"叫",叫:"是",很:"也",都:"也",的:"了",们:"的",
   他们:"她们",她们:"他们",我们:"你们",你们:"我们",什么:"谁",谁:"什么",哪:"那",您:"你"};
-function extraTiles(u,bank){
+function extraTiles(u,bank,isKnown=()=>true){
   const have=new Set(u.words), out=[];
-  for(const w of shuffle(u.words)){ const x=SWAP[w]; if(x&&!have.has(x)&&!out.includes(x)) out.push(x); if(out.length>=PH_EXTRA_MAX) break; }
-  if(!out.length){ const near=u.near.map(id=>bank.units.get(id)).filter(Boolean).flatMap(n=>n.words).filter(w=>!have.has(w)&&(bank.lex[w]||bank.names.has(w)));
+  for(const w of shuffle(u.words)){ const x=SWAP[w]; if(x&&!have.has(x)&&!out.includes(x)&&isKnown(x)) out.push(x); if(out.length>=PH_EXTRA_MAX) break; }
+  if(!out.length&&bank){ const near=u.near.map(id=>bank.units.get(id)).filter(Boolean).flatMap(n=>n.words).filter(w=>!have.has(w)&&(bank.lex[w]||bank.names.has(w))&&isKnown(w));
     if(near.length) out.push(near[Math.floor(Math.random()*near.length)]); }
   return out.slice(0,Math.random()<0.5?1:PH_EXTRA_MAX);
 }
@@ -287,7 +302,7 @@ export const roleName=r=>(BANK&&BANK.roles[r])||r;
 export function wordsHtml(u){
   const seen=new Set(), rows=[];
   u.zh.forEach((w,k)=>{ if(isPu(u,k)||seen.has(w)) return; seen.add(w); const i=wordInfo(w);
-    rows.push(`<tr><td class="phwz">${hz(w,"zh")}</td><td>${toneHtml((i&&i.p)||u.py[k]||"")}</td><td>${esc(i?i.d:"")}</td></tr>`); });
+    rows.push(`<tr><td class="phwz">${hz(w,"zh")}</td><td>${toneHtml(ctxPy(u,k))}</td><td>${esc(i?i.d:"")}</td></tr>`); });
   return `<table class="phwt small">${rows.join("")}</table>`;
 }
 // нажатие на слово в разобранном предложении: роль и значение
@@ -295,10 +310,13 @@ export function wireSent(root,u,roles){
   root.querySelectorAll(".phs .phw").forEach(el=>{ const show=()=>{ const k=+el.dataset.k, w=u.zh[k], i=wordInfo(w), r=roles&&u.roles&&u.roles[k];
       const tip=el.closest(".phblk").querySelector(".phtip");
       root.querySelectorAll(".phw.on").forEach(x=>x.classList.remove("on")); el.classList.add("on");
-      tip.hidden=false; tip.innerHTML=`<b>${esc(w)}</b> ${toneHtml((i&&i.p)||u.py[k]||"")}${i?` - ${esc(i.d)}`:""}${r?` · <span class="phrole">${esc(roleName(r))}</span>`:""}`; };
+      tip.hidden=false; tip.innerHTML=`<b>${esc(w)}</b> ${toneHtml(ctxPy(u,k))}${i?` - ${esc(i.d)}`:""}${r?` · <span class="phrole">${esc(roleName(r))}</span>`:""}`; };
     el.onclick=show; el.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); show(); } }; });
 }
 const wordPy=w=>{ const i=wordInfo(w); return i?i.p:""; };
+// пиньинь слова в предложении (不/一 - как произносятся); заглавная начала предложения - только у имён
+function ctxPy(u,k){ const w=u.zh[k], d=wordPy(w), p=u.py[k]||""; if(!p) return d;
+  return d&&d[0]===d[0].toLowerCase()&&p[0]!==p[0].toLowerCase()?p[0].toLowerCase()+p.slice(1):p; }
 
 // env: {bank, pool: доступные предложения (для неправильных вариантов), opt}
 export function makePhQ(type,c,env){
@@ -311,7 +329,7 @@ export function makePhQ(type,c,env){
   const sentBlock=(x,big)=>`<div class="phblk${big?" big":""}">${sentHtml(x,{roles})}<div class="phru">${esc(x.ru)}${spkBtn({t:x.text,lang:"zh-CN",kind:"zh",tts:"zh-CN"},"inline")}</div></div>`;
   const label=u.label?`<div class="muted small">${esc(u.label)}</div>`:"";
   if(type==="build"||type==="listen"){
-    const tiles=shuffleTiles([...u.words.map((w,k)=>({w,py:wordPy(w)||u.py[wordIdx(u,k)]||""})),...extraTiles(u,bank).map(w=>({w,py:wordPy(w),extra:true}))],u.words);
+    const tiles=shuffleTiles([...u.words.map((w,k)=>({w,py:ctxPy(u,wordIdx(u,k))})),...extraTiles(u,bank,env.isKnown).map(w=>({w,py:wordPy(w),extra:true}))],u.words);
     const endPu=u.pu.has(u.zh.length-1)?u.zh[u.zh.length-1]:"";
     let built=[];
     const listen=type==="listen";
@@ -339,7 +357,7 @@ export function makePhQ(type,c,env){
           x.onclick=()=>{ if(longDone){ longDone=false; return; } q.press(k); };
           // долгое нажатие на имя или страну - подсказка
           if(x.classList.contains("name")){ const t=tiles[k], i=wordInfo(t.w);
-            const start=()=>{ longDone=false; clearTimeout(longT); longT=setTimeout(()=>{ longDone=true; toast(`${t.w} ${i?i.p:""} - ${i?i.d:"имя"}`); },500); };
+            const start=()=>{ longDone=false; clearTimeout(longT); longT=setTimeout(()=>{ longDone=true; toast(`${t.w} ${i?i.p:""} - ${i?i.d+" · ":""}имя собственное`); },500); };
             const stop=()=>clearTimeout(longT);
             x.addEventListener("pointerdown",start); x.addEventListener("pointerup",stop); x.addEventListener("pointerleave",stop); x.addEventListener("pointercancel",stop);
             x.addEventListener("contextmenu",e=>e.preventDefault()); } });
