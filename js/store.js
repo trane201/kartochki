@@ -24,13 +24,16 @@ export const emptyProgress = (starred=[]) => ({known:[],srs:{},fsrs:{},miss:{},m
 // сетевая ошибка при загрузке набора - не «набор не найден», а «нет связи»
 const netErr = e => Object.assign(new Error("Нет связи с сервером - набор не загружен. Попробуйте ещё раз, когда появится интернет"),{offline:true,cause:e});
 
+// служебные записи прогресса (не наборы): "_phrases" - «Предложения»; в списках изучаемых наборов их нет
+export const isSvcProg = id => id.startsWith("_");
+export const PH_PROG = "_phrases";   // прогресс «Предложений» (js/phrases.js)
 export const localProg = {
   K: "kartochki_progress_v1",
   all(){ return LS.get(this.K, {}); },
   get(id){ return this.all()[id] || { known: [] }; },
   set(id, p){ const a=this.all(); a[id]=applyPatch(a[id]||{known:[]},p); LS.set(this.K,a); },
   reset(id, p){ const a=this.all(); a[id]=p; LS.set(this.K,a); },
-  list(){ return Object.entries(this.all()).map(([id,v])=>({id,...v})); },
+  list(){ return Object.entries(this.all()).filter(([id])=>!isSvcProg(id)).map(([id,v])=>({id,...v})); },
   remove(id){ const a=this.all(); delete a[id]; LS.set(this.K,a); }
 };
 export const localStats = { get(){ return LS.get("kartochki_stats_v1",{days:{}}); },
@@ -236,7 +239,7 @@ export async function firebaseStore(cfg){
       const m=await val("prog",true); if(!m) return [];
       if(!isAdm()&&L) await L.shared.ready;
       const rev=L&&L.shared.revoked||new Set();
-      return [...m].filter(([id])=>!rev.has(id)).map(([id,v])=>({id,...v}));
+      return [...m].filter(([id])=>!rev.has(id)&&!isSvcProg(id)).map(([id,v])=>({id,...v}));
     },
     async removeStudying(id){ if(!me) return localProg.remove(id); bg(F.deleteDoc(progDoc(id))); },
     async getStats(){ if(!me) return localStats.get(); const s=await val("stats"); return {days:{},...structuredClone(s||{})}; },
@@ -272,7 +275,7 @@ export async function firebaseStore(cfg){
     // карточка пользователя: прогресс (название, когда открывал, выучено), свои наборы (название и число карточек), доступ
     async adminUser(uid){
       const [pr,own,ac]=await Promise.all([F.getDocs(F.collection(db,"users",uid,"progress")),F.getDocs(F.query(F.collection(db,"sets"),F.where("ownerId","==",uid))),F.getDoc(F.doc(db,"access",uid))]);
-      return {progress:pr.docs.map(d=>{ const v=d.data(); return {id:d.id,title:v.title||"",opened:v.opened||0,known:(v.known||[]).length}; }),
+      return {progress:pr.docs.filter(d=>!isSvcProg(d.id)).map(d=>{ const v=d.data(); return {id:d.id,title:v.title||"",opened:v.opened||0,known:(v.known||[]).length}; }),
         own:own.docs.map(d=>{ const v=d.data(); return {id:d.id,title:v.title||"",n:(v.cards||[]).length}; }),
         access:ac.exists()?ac.data():{}};
     },
@@ -283,7 +286,7 @@ export async function firebaseStore(cfg){
       const [ac,pr,us]=await Promise.all([F.getDocs(F.collection(db,"access")),F.getDocs(F.collectionGroup(db,"progress")),F.getDocs(F.collection(db,"users"))]);
       const granted={}, using={}, all=new Set(us.docs.map(d=>d.id));
       ac.docs.forEach(d=>{ all.add(d.id); (d.data().sets||[]).forEach(id=>granted[id]=(granted[id]||0)+1); });
-      pr.docs.forEach(d=>{ const a=d.ref.path.split("/"); if(a[0]==="users"&&a[1]!==me.uid) using[d.id]=(using[d.id]||0)+1; });
+      pr.docs.forEach(d=>{ const a=d.ref.path.split("/"); if(a[0]==="users"&&a[1]!==me.uid&&!isSvcProg(d.id)) using[d.id]=(using[d.id]||0)+1; });
       all.delete(me.uid); return {granted,using,users:all.size};
     },
     // выдать (add) и забрать (del) наборы: sets - выданные, revoked - забранные; arrayUnion/arrayRemove не затирают чужие изменения

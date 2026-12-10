@@ -13,7 +13,7 @@ import { viewHome } from "./views/home.js";
 const lazy=(path,name)=>(...a)=>{ const live=alive(); return import(path).then(m=>live()?m[name](...a):undefined); };
 const viewLogin=lazy("./views/login.js","viewLogin"), viewEditor=lazy("./views/editor.js","viewEditor"),
   viewSet=lazy("./views/set.js","viewSet"), viewStats=lazy("./views/stats.js","viewStats"),
-  viewDaily=lazy("./trainers/daily.js","viewDaily"), viewNumbers=lazy("./trainers/numbers.js","viewNumbers"),
+  viewDaily=lazy("./trainers/daily.js","viewDaily"), viewNumbers=lazy("./trainers/numbers.js","viewNumbers"), viewPhrases=lazy("./trainers/phrases.js","viewPhrases"),
   viewHelp=lazy("./views/help.js","viewHelp"), viewAdmin=lazy("./admin.js","viewAdmin");
 export const openFeedback=()=>import("./feedback.js").then(m=>m.openFeedback());
 // режим занятия -> [модуль, функция]
@@ -22,7 +22,7 @@ const TRAINERS={cards:["cards","viewCards"],test:["basic","viewTest"],write:["ba
 const loadTrainer=mode=>{ const [f,fn]=TRAINERS[mode]||TRAINERS.cards; return import(`./trainers/${f}.js`).then(m=>m[fn]); };
 
 /* ---------- Шапка ---------- */
-export const inSession=()=>/^#\/(study\/|numbers\/[a-z]|daily)/.test(location.hash);
+export const inSession=()=>/^#\/(study\/|numbers\/[a-z]|phrases\/go|daily)/.test(location.hash);
 export const openStats=()=>openSheet(root=>viewStats(root),null,{title:"Статистика",note:"",x:true,wide:true});
 export function renderHeader(){
   if(!store) return;   // события online/offline могут прийти до запуска хранилища
@@ -87,6 +87,7 @@ export async function route(){
     if(p[0]==="edit") return needAuth()&&await viewEditor(p[1]);
     if(p[0]==="stats"){ await viewStats(); return restoreScroll(); }
     if(p[0]==="numbers"){ await viewNumbers(p[1]); return restoreScroll(); }
+    if(p[0]==="phrases"){ if(!user) return needAuth(); await viewPhrases(p[1]); return p[1]?undefined:restoreScroll(); }
     if(p[0]==="daily"){ if(!user) return needAuth(); return await viewDaily(); }
     if(p[0]==="set"&&p[1]){ if(p[2]) return location.replace(`#/study/${p[1]}/${p[2]}`); await viewSet(p[1]); return restoreScroll(); }
     if(p[0]==="study"&&p[1]) return await viewStudy(decodeURIComponent(p[1]), p[2]||"cards", p[3]==="star");

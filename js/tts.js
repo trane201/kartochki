@@ -65,7 +65,7 @@ export function speakFail(err){
   if(speakFail.shown) return; speakFail.shown=true;
   toast(`Браузер не смог озвучить слово${err?` (${err})`:""}. Попробуйте ещё раз или откройте сайт в Chrome или Edge.`,8000);
 }
-export function speak(text, lang, manual){
+export function speak(text, lang, manual, rate){
   if(!canSpeak||!text||lang==="off") return;
   if(/^en-(us|gb)$/i.test(lang||"")) lang=settings.enVoice==="en-GB"?"en-GB":"en-US";   // английский - выбранным вариантом произношения
   if(!manual&&sheetOpen()) return;   // занятие на паузе под панелью
@@ -74,7 +74,7 @@ export function speak(text, lang, manual){
     let busy=false; try{ busy=speechSynthesis.speaking||speechSynthesis.pending; if(busy) speechSynthesis.cancel(); }catch{}
     // Chromium теряет фразу, если speak() идёт сразу за cancel(), - даём ему паузу; на iPhone говорим сразу (в рамках нажатия)
     const wait=Math.max(sfxEnd-Date.now(), busy&&!isIOS?80:0);
-    const go=()=>{ if(speak.id===id) speakNow(text,lang,id,manual); };
+    const go=()=>{ if(speak.id===id) speakNow(text,lang,id,manual,rate); };
     if(wait<=0&&(voices.length||isIOS)) return go();
     if(isIOS&&!speak.unlocked){ const z=new SpeechSynthesisUtterance(" "); z.volume=0; speechSynthesis.speak(z); }   // iPhone: озвучка должна начаться прямо в ответ на нажатие
     const lv=alive();
@@ -82,7 +82,7 @@ export function speak(text, lang, manual){
     voicesReady.then(()=>setTimeout(()=>{ if(lv()) go(); else if(speak.id===id) setPlaying(null); },Math.max(0,sfxEnd-Date.now(),busy&&!isIOS?80:0)));
   }catch(e){ if(manual) speakFail(e&&e.message); }
 }
-export function speakNow(text, lang, id, manual){
+export function speakNow(text, lang, id, manual, rate){
   try{
     if(!manual&&sheetOpen()){ setPlaying(null); return; }   // отложенная автоозвучка дождалась открытия панели
     speak.unlocked=true;
@@ -90,7 +90,7 @@ export function speakNow(text, lang, id, manual){
     const v=pickVoice(lang);
     if(!v&&voices.length){ setPlaying(null); return noVoice(lang,manual); }   // голоса этого языка нет - не читаем чужим голосом
     try{ if(speechSynthesis.speaking||speechSynthesis.pending) speechSynthesis.cancel(); }catch{}
-    const u=new SpeechSynthesisUtterance(text); u.lang=v?v.lang:lang; if(v) u.voice=v; u.rate=lang.startsWith("zh")?0.8:0.95;
+    const u=new SpeechSynthesisUtterance(text); u.lang=v?v.lang:lang; if(v) u.voice=v; u.rate=(lang.startsWith("zh")?0.8:0.95)*(rate||1);   // rate - «медленно» в «Предложениях»
     setPlaying(text);
     let started=false;
     u.onstart=()=>{ started=true; };
@@ -105,6 +105,6 @@ export function speakNow(text, lang, id, manual){
 export const SPK_SVG=`<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a4.5 4.5 0 010 7M18.5 6a8 8 0 010 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`;
 // кнопки нет, если у набора выключена озвучка или в системе нет голоса для его языка (подсказка - на странице набора)
 export const spkBtn = (c, cls="") => canSpeak&&c.lang!=="off"&&(!c.kind||voiceOk(langFor(c.t,c.lang))) ? `<button class="spk ${cls}" data-say="${esc(c.t)}" data-lang="${esc(langFor(c.t,c.lang))}" title="Озвучить" aria-label="Озвучить">${SPK_SVG}</button>` : "";
-document.addEventListener("click",e=>{ const b=e.target.closest("[data-say]"); if(b){ e.preventDefault(); e.stopPropagation(); speak(b.dataset.say,b.dataset.lang,true); } },true);
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-say]"); if(b){ e.preventDefault(); e.stopPropagation(); speak(b.dataset.say,b.dataset.lang,true,+b.dataset.rate||1); } },true);
 export const autoSay = c => { if(settings.autoSpeak&&c&&c.lang!=="off") speak(c.t, langFor(c.t,c.lang)); };
 
