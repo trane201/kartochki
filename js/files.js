@@ -37,7 +37,7 @@ export async function readTableFile(file){
 export async function backupAll(){
   const mine=await mySetsC(), out={app:"kartochki",version:1,exported:new Date().toISOString(),sets:[]};
   for(const set of mine){ const pr=await store.getProgress(set.id);
-    out.sets.push({title:set.title,description:set.description||"",folder:set.folder||"",lang:set.lang||"auto",...(set.voice===false?{voice:false}:{}),public:!!set.public,cards:set.cards,
+    out.sets.push({title:set.title,description:set.description||"",folder:set.folder||"",lang:set.lang||"auto",...(set.voice===false?{voice:false}:{}),...(set.phrases?{phrases:true}:{}),public:!!set.public,cards:set.cards,
       progress:{known:pr.known||[],srs:pr.srs||{},fsrs:pr.fsrs||{},miss:pr.miss||{},missAt:pr.missAt||{},starred:pr.starred||[]}}); }
   download(new Blob([JSON.stringify(out)],{type:"application/json"}),`kartochki-${dayStr(today())}.json`);
   toast(`Скачано: ${plural(out.sets.length,"набор","набора","наборов")}`);
@@ -50,7 +50,7 @@ export async function restoreBackup(file){
   for(const x of list){
     const cards=normalizeSet({cards:x.cards}).cards.slice(0,MAX_CARDS).map(({id,t,d,p,n})=>({id,t,d,...(p?{p}:{}),...(n?{n}:{})}));
     if(!cards.length) continue;
-    const nid=await store.saveSet({title:x.title.slice(0,200),description:String(x.description||""),folder:String(x.folder||""),lang:String(x.lang||"auto"),...(x.voice===false?{voice:false}:{}),public:false,cards});
+    const nid=await store.saveSet({title:x.title.slice(0,200),description:String(x.description||""),folder:String(x.folder||""),lang:String(x.lang||"auto"),...(x.voice===false?{voice:false}:{}),...(x.phrases===true?{phrases:true}:{}),public:false,cards});
     const pr=x.progress||{}, obj=v=>v&&typeof v==="object"&&!Array.isArray(v)?v:{}, arr=v=>Array.isArray(v)?v:[];
     await store.resetProgress(nid,{...emptyProgress(arr(pr.starred)),known:arr(pr.known),srs:obj(pr.srs),fsrs:obj(pr.fsrs),miss:obj(pr.miss),missAt:obj(pr.missAt)});
   }
@@ -97,3 +97,34 @@ export function parseCards(text, sep, cols){
   return {cards,bad};
 }
 
+
+/* Набор фраз: «фраза=пиньинь - перевод», пиньинь необязателен; в переводе могут быть тире («- Приятно познакомиться. - Мне тоже.»),
+   поэтому фраза - это начало строки из иероглифов, знаков, пробелов и «|», а перевод - всё после первого разделителя после пиньиня.
+   Пара в одной карточке: «реплика | ответ» во фразе и так же в переводе. Слова можно разделить пробелами: «我 叫 萨沙。». */
+const PHR_HEAD=/^[\s|　-〿㐀-鿿豈-﫿＀-￯0-9·…?!,.]+/;
+const PY_LIKE=/^[a-zA-ZüÜāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙ'’\s.,?!|0-9:-]+$/;
+export function parsePhraseLine(raw){
+  let line=raw.replace(/\s+$/,"");
+  if(line.includes("\t")){ const f=line.split("\t").map(x=>x.trim()); if(f.length>=2&&f[0]&&f[f.length-1]) return {t:f[0],p:f.length>=3?f[1]:"",d:f.length>=3?f.slice(2).join(" ").trim():f[1]}; return null; }
+  const m=line.match(PHR_HEAD); if(!m) return null;
+  let t=m[0].replace(/\s+$/,""), rest=line.slice(t.length);
+  // «-» внутри головы мог отрезать знак: разделитель - =, :, тире
+  const sep=rest.match(/^\s*(=|[-–—:])\s*/); if(!t.trim()||!sep) return null;
+  rest=rest.slice(sep[0].length);
+  let p="";
+  const dm=rest.match(/\s+[-–—]\s+|[–—]\s*/);
+  if(sep[1]==="="){ if(dm){ p=rest.slice(0,dm.index).trim(); rest=rest.slice(dm.index+dm[0].length); } else return null; }
+  else if(dm&&dm.index>0&&PY_LIKE.test(rest.slice(0,dm.index))&&/[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]|[a-z][1-5]/i.test(rest.slice(0,dm.index))){ p=rest.slice(0,dm.index).trim(); rest=rest.slice(dm.index+dm[0].length); }
+  const d=rest.trim(); t=t.trim();
+  return t&&d?{t,p,d}:null;
+}
+export function parsePhrases(text){
+  const cards=[], bad=[];
+  text.replace(/^﻿/,"").split(/\r?\n/).forEach((raw,i)=>{
+    if(!raw.trim()) return;
+    let note=""; const ni=raw.indexOf(" // "); if(ni>=0){ note=raw.slice(ni+4).trim(); raw=raw.slice(0,ni); }
+    const r=parsePhraseLine(raw); if(!r) return bad.push(i+1);
+    const c={id:hash(r.t+"\u0001"+r.d),t:r.t,d:r.d}; if(r.p) c.p=r.p; if(note) c.n=note; cards.push(c);
+  });
+  return {cards,bad};
+}

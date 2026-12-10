@@ -1,8 +1,8 @@
 import { beta, fsOrder } from "./beta.js";
 import { progDue } from "./deck.js";
 import { hz } from "./hanzi.js";
-import { setKind } from "./kinds.js";
-import { toneHtml } from "./pinyin.js";
+import { isPhraseSet, setKind } from "./kinds.js";
+import { SYL_RE, toneHtml } from "./pinyin.js";
 import { loadHandFont, settings } from "./settings.js";
 import { FSL, fsFromCard, fsFromSm2, fsToCard, fsrsApi, nextSrs } from "./srs.js";
 import { store, user } from "./state.js";
@@ -86,7 +86,7 @@ export async function phSources(){
   const [mine,shared,studying]=await Promise.all([mySetsC(),user&&!store.demo?sharedSetsC():[],store.studying()]);
   const seen=new Set(), sets=[];
   [...mine,...shared].forEach(s=>{ if(!seen.has(s.id)&&setKind(s)==="zh"){ seen.add(s.id); sets.push(s); } });
-  return {sets,prog:Object.fromEntries(studying.map(p=>[p.id,p]))};
+  return {sets,phSets:sets.filter(isPhraseSet),prog:Object.fromEntries(studying.map(p=>[p.id,p]))};
 }
 export function knownCtx(sets,prog,mode){
   const terms=[], dict=new Map();
@@ -115,6 +115,62 @@ export const hintHtml=(a,lead="Чтобы открыть больше, выуч�
   return `<p class="small phhint" style="margin:6px 0 0">${lead} ${list.map(([w,n])=>{ const i=wordInfo(w);
     return `<b class="phhw" title="${esc(i?i.d:"")}">${esc(w)}</b>${i&&i.p?` <span class="muted">${toneHtml(i.p)}</span>`:""} (+${n})`; }).join(", ")}${a.hint.length?"":` <span class="muted">- в скобках, во скольких предложениях встречается слово</span>`}</p>`;
 };
+
+/* ---------- Свои наборы фраз ---------- */
+/* Слова для разбивки фраз: термины китайских наборов пользователя (кроме наборов фраз), словарь банка и имена.
+   Разбивка - самое длинное совпадение слева направо, иначе по одному иероглифу; пробелы во фразе - ручная разбивка. */
+const PH_SEG_MAX=8;
+export function termDict(sets){
+  const words=new Set();
+  sets.forEach(s=>{ if(setKind(s)!=="zh"||isPhraseSet(s)) return; s.cards.forEach(c=>String(c.t||"").split(/[\s,，、;；/|]+/).forEach(w=>{ if(w&&[...w].length<=PH_SEG_MAX&&/^[\u3400-\u9fff]+$/.test(w)) words.add(w); })); });
+  if(BANK){ Object.keys(BANK.lex).forEach(w=>words.add(w.replace(/\s+/g,""))); BANK.names.forEach((v,w)=>words.add(w)); }
+  return words;
+}
+const HALF={",":"，",".":"。","?":"？","!":"！",";":"；",":":"："};
+export const phraseLines=t=>String(t).split("|").map(x=>x.trim()).filter(Boolean);
+export function segText(line,dict){
+  const s=line.trim().replace(/[,.?!;:]/g,ch=>HALF[ch]), out=[];
+  if(/\S\s+\S/.test(s)){   // слова разделены пробелами
+    s.split(/\s+/).forEach(tok=>(tok.match(/[，。？！、；：…]|[^，。？！、；：…]+/g)||[]).forEach(x=>out.push(x))); return out; }
+  const ch=[...s.replace(/\s+/g,"")];
+  for(let i=0;i<ch.length;){
+    if(PUNCT_RE.test(ch[i])||ch[i]==="…"){ out.push(ch[i++]); continue; }
+    let L=Math.min(PH_SEG_MAX,ch.length-i);
+    for(;L>1;L--){ const w=ch.slice(i,i+L).join(""); if(dict.has(w)) break; }
+    out.push(ch.slice(i,i+L).join("")); i+=L;
+  }
+  return out;
+}
+// пиньинь по словам: из пиньиня фразы (по пробелам или по слогам), иначе - из словаря
+const PY_PU={"，":",","。":".","？":"?","！":"!","、":",","；":";","：":":","…":"…"};
+function pyWords(tokens,pu,p){
+  const words=tokens.filter((w,k)=>!pu.has(k)), n=[...words.join("")].length;
+  let per=null;
+  if(p){ const parts=p.split(/\s+/).map(x=>x.replace(/^[^\p{L}]+|[^\p{L}'’]+$/gu,"")).filter(Boolean);
+    if(parts.length===words.length) per=parts;
+    else{ const syl=p.match(SYL_RE)||[]; if(syl.length===n){ let k=0; per=words.map(w=>{ const m=[...w].length, x=syl.slice(k,k+m); k+=m; return x.reduce((a,b)=>a+(a&&/^[aoeāáǎàōóǒòēéěè]/i.test(b)?"'":"")+b,""); }); } } }
+  let wi=0;
+  return tokens.map((w,k)=>{ if(pu.has(k)) return PY_PU[w]||w; const x=per?per[wi]:((wordInfo(w)||{}).p||""); wi++; return x; });
+}
+function ownUnit(id,text,p,ru,o){
+  const zh=segText(text,o.dict), pu=new Set(zh.map((w,k)=>PUNCT_RE.test(w)||w==="…"?k:-1).filter(k=>k>=0));
+  const py=pyWords(zh,pu,p);
+  if(py.length&&py[0]&&!pu.has(0)) py[0]=py[0][0].toUpperCase()+py[0].slice(1);
+  return {...mkUnit({id,zh,py,ru,pu:[...pu]},{src:o.sid,label:o.label,type:"sentence"}),own:true};
+}
+// предложения и пары из наборов фраз; id - «набор~карточка» (у реплик пары - ~a, ~b)
+export function phSetUnits(sets,dict){
+  const sents=[], pairs=[];
+  sets.forEach(s=>s.cards.forEach(c=>{
+    const id=s.id+"~"+c.id, o={dict,sid:s.id,label:s.title};
+    const T=phraseLines(c.t), D=String(c.d).split("|").map(x=>x.trim()).filter(Boolean), P=String(c.p||"").split("|").map(x=>x.trim());
+    if(T.length===2&&D.length===2){
+      const lines=T.map((t,k)=>{ const u=ownUnit(id+"~"+"ab"[k],t,P.length===2?P[k]:"",D[k],o); u.inPair=true; return u; });
+      sents.push(...lines); pairs.push({id,type:"pair",lines,topic:"",lv:1,src:s.id,label:s.title,own:true,words:[...new Set(lines.flatMap(l=>l.words))]});
+    } else sents.push(ownUnit(id,T.join(" "),P.join(" "),D.join(" "),o));
+  }));
+  return {sents,pairs};
+}
 
 /* ---------- Прогресс «Предложений» ---------- */
 // «колода» для runQuiz/runBetaQuiz: состояние FSRS и SM-2 по id предложения; первый ответ в занятии обновляет SM-2 и «выучено»

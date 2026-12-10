@@ -1,7 +1,7 @@
 import { dailyTile } from "../daily.js";
 import { progDue } from "../deck.js";
 import { backupAll, restoreBackup } from "../files.js";
-import { kindName, setKind } from "../kinds.js";
+import { setKind, setLabel } from "../kinds.js";
 import { pHtml, pinyinKey } from "../pinyin.js";
 import { alive, hs, route, setHs } from "../router.js";
 import { settings } from "../settings.js";
@@ -60,7 +60,7 @@ export async function viewHome(fromRoute){
   const setTile=s=>{ const pr=stMap[s.id]||{}; const d=s.cards.filter(c=>progDue(pr,c.id,t)).length;
     return `<a class="panel setcard ${sel&&sel.has(s.id)?"sel":""}" href="#/set/${s.id}" data-id="${s.id}">${sel?`<span class="chk"></span>`:""}
       <b>${esc(s.title)}</b><span class="muted small">${plural(s.cards.length,"карточка","карточки","карточек")}</span>
-      <span class="badge kind">${kindName(setKind(s))}</span>${s.shared?` <span class="badge">общий</span>`:s.public?` <span class="badge">по ссылке</span>`:""}${d?` <span class="badge warn">повторить ${d}</span>`:""}</a>`; };
+      <span class="badge kind">${setLabel(s)}</span>${s.shared?` <span class="badge">общий</span>`:s.public?` <span class="badge">по ссылке</span>`:""}${d?` <span class="badge warn">повторить ${d}</span>`:""}</a>`; };
   app.innerHTML=`${demoNote()}
     <div class="row" style="justify-content:space-between"><h1>${shared.length?"Наборы":"Мои наборы"}</h1>
       <div class="row">${mine.length+other.length+shared.length>1?`<button class="btn" id="selmode">${sel?"Отменить выбор":"Выбрать несколько"}</button>`:""}<a class="btn primary" href="#/new">+ Новый набор</a></div></div>
