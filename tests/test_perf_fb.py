@@ -49,7 +49,7 @@ def seed():
 
 def site_copy():
     d = tempfile.mkdtemp(prefix="kartochki-perf-")
-    for f in ["index.html", "sw.js", "icon-180.png", "ts-fsrs.umd.js", "hanzi.json", "xlsx.mini.min.js", "changelog.json", "css", "js", "fonts"]:
+    for f in ["index.html", "sw.js", "icon-180.png", "ts-fsrs.umd.js", "hanzi.json", "xlsx.mini.min.js", "changelog.json", "css", "js", "fonts", "data"]:
         src = os.path.join(ROOT, f)
         (shutil.copytree if os.path.isdir(src) else shutil.copy)(src, os.path.join(d, f))
     open(os.path.join(d, "config.js"), "w").write(CONFIG)
