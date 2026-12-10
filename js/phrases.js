@@ -4,7 +4,7 @@ import { hz } from "./hanzi.js";
 import { isPhraseSet, setKind } from "./kinds.js";
 import { SYL_RE, toneHtml } from "./pinyin.js";
 import { loadHandFont, settings } from "./settings.js";
-import { FSL, fsFromCard, fsFromSm2, fsToCard, fsrsApi, nextSrs } from "./srs.js";
+import { FSL, fsDay, fsFromCard, fsFromSm2, fsToCard, fsrsApi, nextSrs } from "./srs.js";
 import { store, user } from "./state.js";
 import { PH_PROG, mySetsC, sharedSetsC } from "./store.js";
 export { PH_PROG };   // запись прогресса (не набор: в списках наборов её нет, isSvcProg)
@@ -170,6 +170,28 @@ export function phSetUnits(sets,dict){
     } else sents.push(ownUnit(id,T.join(" "),P.join(" "),D.join(" "),o));
   }));
   return {sents,pairs};
+}
+
+// данные раздела: банк, известные слова, доступные предложения и пары; фразы из своих наборов фраз доступны всегда
+export async function phLoad(o=phOpt()){
+  const [bank,src]=await Promise.all([loadBank(),phSources()]);
+  const ctx=knownCtx(src.sets,src.prog,o.known), av=phAvail(bank,ctx), own=phSetUnits(src.phSets,termDict(src.sets));
+  const useOwn=o.src.includes("sets")&&own.sents.length>0, useBank=o.src.includes("bank")||!useOwn;
+  // своя фраза совпадает с предложением банка - в занятии одна (своя)
+  const ownTxt=new Set(useOwn?own.sents.map(u=>u.text):[]), bs=av.sents.filter(u=>!ownTxt.has(u.text)), bp=av.pairs.filter(p=>p.lines.every(l=>bs.includes(l)));
+  return {bank,src,ctx,av,own,useBank,useOwn,sents:[...(useBank?bs:[]),...(useOwn?own.sents:[])],pairs:[...(useBank?bp:[]),...(useOwn?own.pairs:[])]};
+}
+/* Ежедневный тест: до PH_DAILY заданий «Предложений» сверх обычных - сначала к повторению, затем новые доступные;
+   виды заданий - включённые в настройках тренажёра. Нет доступных - null (тест как раньше). */
+export const PH_DAILY=5;
+export async function phDaily(){
+  const o=phOpt(), d=await phLoad(o); if(!d.src.sets.length) return null;
+  const cards=[...d.sents,...d.pairs].filter(u=>phTypesFor(u,o.types).length).map(phCard); if(!cards.length) return null;
+  const deck=await phDeck(), t=today();
+  const due=cards.filter(c=>{ if(beta()){ const x=deck.fsrsState(c); return !!x&&fsDay(x.due)<=t; } const r=deck.srs(c); return !!r&&r.due<=t; });
+  const fresh=shuffle(cards.filter(c=>!deck.srs(c)&&!deck.pr.fsrs[c.id]));
+  const pick=[...phOrder(deck,due),...fresh].slice(0,PH_DAILY);
+  return pick.length?{cards:pick,deck,env:{bank:d.bank,deck,pool:d.sents,pairs:d.pairs}}:null;
 }
 
 /* ---------- Прогресс «Предложений» ---------- */

@@ -1,5 +1,5 @@
 import { beta, runBetaQuiz } from "../beta.js";
-import { PH_MIN, PH_TYPES, canListen, hintHtml, knownCtx, loadBank, makePhQ, phAvail, phCard, phDeck, phDue, phOpt, phOrder, phSetUnits, phSources, phTypesFor, savePhOpt, termDict } from "../phrases.js";
+import { PH_MIN, PH_TYPES, canListen, hintHtml, makePhQ, phCard, phDeck, phDue, phLoad, phOpt, phOrder, phTypesFor, savePhOpt } from "../phrases.js";
 import { renderResult, runQuiz } from "../quiz.js";
 import { alive } from "../router.js";
 import { loadFSRS } from "../srs.js";
@@ -29,20 +29,11 @@ function bindPhForm(o,root,redraw){
     savePhOpt(o); redraw(); });
   bindSeg(o,()=>{ savePhOpt(o); redraw(); },root);
 }
-// данные раздела: банк, известные слова, доступные предложения и пары; фразы из своих наборов фраз доступны всегда
-async function phData(o){
-  const [bank,src]=await Promise.all([loadBank(),phSources()]);
-  const ctx=knownCtx(src.sets,src.prog,o.known), av=phAvail(bank,ctx), own=phSetUnits(src.phSets,termDict(src.sets));
-  const useOwn=o.src.includes("sets")&&own.sents.length>0, useBank=o.src.includes("bank")||!useOwn;
-  // своя фраза совпадает с предложением банка - в занятии одна (своя)
-  const ownTxt=new Set(useOwn?own.sents.map(u=>u.text):[]), bs=av.sents.filter(u=>!ownTxt.has(u.text)), bp=av.pairs.filter(p=>p.lines.every(l=>bs.includes(l)));
-  return {bank,src,ctx,av,own,useBank,useOwn,sents:[...(useBank?bs:[]),...(useOwn?own.sents:[])],pairs:[...(useBank?bp:[]),...(useOwn?own.pairs:[])]};
-}
 const backTop=`<p class="small"><a href="#/">← Все наборы</a></p>`;
 export async function viewPhrases(sub){
   loading(); const lv=alive();
   const o=phOpt();
-  let d; try{ d=await phData(o); }catch(e){ if(lv()) app.innerHTML=`${backTop}<div class="err">${esc(e.message)}. Попробуйте ещё раз, когда появится интернет.</div>`; return; }
+  let d; try{ d=await phLoad(o); }catch(e){ if(lv()) app.innerHTML=`${backTop}<div class="err">${esc(e.message)}. Попробуйте ещё раз, когда появится интернет.</div>`; return; }
   if(!lv()) return;
   if(sub==="go") return start(d);
   if(sub){ location.replace("#/phrases"); return; }
