@@ -113,7 +113,7 @@ export function phAvail(bank,ctx){
 export const hintHtml=(a,lead="Чтобы открыть больше, выучите:")=>{
   const list=a.hint.length?a.hint:a.hintAny; if(!list.length) return "";
   return `<p class="small phhint" style="margin:6px 0 0">${lead} ${list.map(([w,n])=>{ const i=wordInfo(w);
-    return `<b class="phhw" title="${esc(i?i.d:"")}">${esc(w)}</b>${i&&i.p?` <span class="muted">${toneHtml(i.p)}</span>`:""} (+${n})`; }).join(", ")}${a.hint.length?"":` <span class="muted">- в скобках, во скольких предложениях встречается слово</span>`}</p>`;
+    return `<b class="phk" title="${esc(i?i.d:"")}">${esc(w)}</b>${i&&i.p?` <span class="muted">${toneHtml(i.p)}</span>`:""} (+${n})`; }).join(", ")}${a.hint.length?"":` <span class="muted">- в скобках, во скольких предложениях встречается слово</span>`}</p>`;
 };
 
 /* ---------- Свои наборы фраз ---------- */
