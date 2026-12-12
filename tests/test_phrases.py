@@ -4,7 +4,8 @@
 пиньинь 不/一 как произносятся; у разных предложений разные переводы;
 известные слова (обе настройки, 好 внутри 你好, имена и страны - обычные слова, национальность по стране, 刘 из 刘明); подсказка «выучите … (+N)»; сборка (верно, неверно,
 другой порядок, плашка возвращается в пул); перевод (4 разных варианта); сборка на слух скрыта без китайского голоса;
-ответ на реплику; разбор по членам предложения (линии различаются, настройка, легенда - только присутствующие);
+ответ на реплику; разбор по членам предложения (линии различаются, настройка, легенда - только присутствующие, ответное слово «да/нет»);
+таблица слов после ответа: пиньинь не переносится, значение - по словам (390 px);
 свой набор фраз (тире в переводе, ручные пробелы, пара, без разбора); прогресс и повторение; предложения в ежедневном тесте.
 Запуск: python tests/test_phrases.py
 """
@@ -16,7 +17,7 @@ from helpers import IPHONE, OVERFLOW, ROOT, Checks, demo_page, goto, launch, put
 check = Checks()
 BANK = json.load(open(os.path.join(ROOT, "data", "phrases.json"), encoding="utf-8"))
 PUNCT = set("，。？！、")
-ROLES = set("spoadvx")
+ROLES = set("spoadvxy")
 OPTS = "kartochki_phrases_opts"
 PROG = "kartochki_progress_v1"
 
@@ -205,6 +206,19 @@ async def main():
             check(not n0["sasha"] and r["sasha"]["sasha"], "我叫萨沙。 недоступно без 萨沙 в наборах и доступно с ним")
             check(not n0["liu"] and r["liu"]["liuK"] and r["liu"]["liu"], "фамилия 刘 засчитывается, если в наборе есть 刘明")
             check(not r["lrn"], "«Только изученные»: страна без верного ответа не открывает национальность")
+            # ответное слово «да/нет»: в «是，这是我的书。» первый 是 - ответ (без линии), второй - сказуемое
+            r = await pg.evaluate("""(async()=>{ const m=await import('./js/phrases.js'); const bank=await m.loadBank();
+              const one=t=>{ const u=bank.byText.get(t), d=document.createElement('div'); d.innerHTML=`<div class="phblk">${m.sentHtml(u,{roles:true})}</div>`; document.body.appendChild(d);
+                m.wireSent(d,u,true); const ws=[...d.querySelectorAll('.phs .phw')], tip=k=>{ ws[k].click(); return d.querySelector('.phtip').textContent; };
+                const res={roles:u.roles,cls:ws.map(x=>x.className),leg:d.querySelector('.phleg')?d.querySelector('.phleg').textContent:'',tips:[tip(0),tip(2)]}; d.remove(); return res; };
+              return {yes:one('是，这是我的书。'),no:one('不是，她是学生。'),plain:one('这是我的书。')}; })()""")
+            y = r["yes"]
+            check(y["roles"][0] == "y" and y["roles"][3] == "p", f"банк: в «是，这是我的书。» первый 是 - ответ, второй - сказуемое {y['roles']}")
+            check("ответное слово: да" in y["tips"][0] and "сказуемое" not in y["tips"][0] and "сказуемое" in y["tips"][1],
+                  f"нажатие: первый 是 - «ответное слово: да», второй - «сказуемое» {y['tips']}")
+            check("r-p" not in y["cls"][0] and "r-p" in y["cls"][2], f"ответное слово без линии сказуемого {y['cls'][:3]}")
+            check("ответ «да/нет»" in y["leg"] and "ответ" not in r["plain"]["leg"], f"легенда: «ответ» - только если есть в предложении ({y['leg']} / {r['plain']['leg']})")
+            check("ответное слово: нет" in r["no"]["tips"][0], f"不是，… - «ответное слово: нет» {r['no']['tips'][0]}")
             py = await pg.evaluate("""(async()=>{ const m=await import('./js/phrases.js'); const sets=[{id:'f',phrases:true,lang:'zh',title:'Ф',cards:[{id:'1',t:'我 不 是 老师 。',d:'Я не учитель.'},{id:'2',t:'我 有 一 本 书 。',d:'У меня есть книга.'},{id:'3',t:'我 有 一 个 哥哥 。',d:'У меня есть брат.'}]}];
               const o=m.phSetUnits(sets,new Set()); return o.sents.map(u=>u.py.join(' ')); })()""")
             check("bú shì" in py[0] and "yì běn" in py[1] and "yí gè" in py[2], f"свои фразы без пиньиня: 不/一 собираются как произносятся {py}")
@@ -275,8 +289,15 @@ async def main():
                 check(has_lines > 0 and sorted(leg) == sorted(present), f"разбор: подчёркивания, легенда - только присутствующие роли {leg} / {present}")
                 await pg.click("#fb .phs .phw >> nth=0"); await pg.wait_for_timeout(50)
                 tip = await pg.inner_text("#fb .phtip")
-                check("·" in tip and "主语" in tip or "谓语" in tip or "宾语" in tip or "定语" in tip or "状语" in tip or "обращение" in tip or "частица" in tip, f"разбор: нажатие на слово - роль и значение «{tip}»")
+                check("·" in tip and "主语" in tip or "谓语" in tip or "宾语" in tip or "定语" in tip or "状语" in tip or "обращение" in tip or "частица" in tip or "ответное слово" in tip, f"разбор: нажатие на слово - роль и значение «{tip}»")
             check(await pg.query_selector("#fb .phwt") is not None, "после ответа - разбор по словам")
+            # таблица слов на 390 px: пиньинь одной строкой, значение переносится только между словами
+            lay = await pg.evaluate("""(()=>{ const lines=r=>new Set([...r.getClientRects()].map(x=>Math.round(x.top))).size, bad=[];
+              document.querySelectorAll('#fb .phwt .phwp').forEach(c=>{ const r=document.createRange(); r.selectNodeContents(c); if(lines(r)>1) bad.push('py:'+c.textContent); });
+              document.querySelectorAll('#fb .phwt .phwd').forEach(c=>{ const t=c.firstChild; if(!t) return; const re=/\\S+/g; let m;
+                while((m=re.exec(t.textContent))){ const r=document.createRange(); r.setStart(t,m.index); r.setEnd(t,m.index+m[0].length); if(lines(r)>1) bad.push('d:'+m[0]); } });
+              return {rows:document.querySelectorAll('#fb .phwt tr').length,bad}; })()""")
+            check(lay["rows"] > 0 and not lay["bad"], f"таблица слов: пиньинь не переносится, значение - по словам ({lay})")
             check(not await pg.evaluate(OVERFLOW), "ответ с разбором: не шире экрана")
             await pg.click("#nx"); await pg.wait_for_timeout(80)
             i = await qinfo(pg)

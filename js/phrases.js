@@ -292,17 +292,19 @@ export function sentHtml(u,o={}){
   if(settings.hand) loadHandFont();
   const words=u.zh.map((w,k)=>isPu(u,k)?`<span class="phpu">${esc(w)}</span>`
     :`<span class="phw${r&&r[k]?" r-"+r[k]:""}" data-k="${k}" role="button" tabindex="0"><span class="phpy">${toneHtml(u.py[k]||"")}</span><span class="phz${mode==="hand"?" hw":""}" lang="zh-CN">${esc(w)}</span></span>`).join("");
-  const present=r?LINE_ROLES.filter(x=>r.includes(x)):[];
+  const present=r?LINE_ROLES.filter(x=>r.includes(x)):[], yn=!!r&&r.includes("y");
   return `<div class="phs" data-u="${esc(u.id)}">${words}</div>${mode==="both"||mode==="swap"?`<div class="phhw hw" lang="zh-CN">${esc(u.text)}</div>`:""}
-    ${present.length?`<div class="phleg">${present.map(x=>`<span><i class="phln r-${x}"></i>${esc(roleName(x).split(" · ")[0])}</span>`).join("")}</div>`:""}
+    ${present.length||yn?`<div class="phleg">${present.map(x=>`<span><i class="phln r-${x}"></i>${esc(roleName(x).split(" · ")[0])}</span>`).join("")}${yn?`<span class="phleg-y">без линии - ответ «да/нет»</span>`:""}</div>`:""}
     <div class="phtip small" hidden></div>`;
 }
-export const roleName=r=>(BANK&&BANK.roles[r])||r;
+export const roleName=r=>(BANK&&BANK.roles[r])||(r==="y"?"ответное слово":r);
+// роль слова для подсказки; ответное слово (是，… 不是，…) - «ответное слово: да» или «…: нет»
+const roleTip=(u,r)=>r!=="y"?roleName(r):`${roleName(r)}: ${u.zh.some((w,j)=>u.roles[j]==="y"&&/[不没]/.test(w))?"нет":"да"}`;
 // разбор по словам: слово - пиньинь - значение
 export function wordsHtml(u){
   const seen=new Set(), rows=[];
   u.zh.forEach((w,k)=>{ if(isPu(u,k)||seen.has(w)) return; seen.add(w); const i=wordInfo(w);
-    rows.push(`<tr><td class="phwz">${hz(w,"zh")}</td><td>${toneHtml(ctxPy(u,k))}</td><td>${esc(i?i.d:"")}</td></tr>`); });
+    rows.push(`<tr><td class="phwz">${hz(w,"zh")}</td><td class="phwp">${toneHtml(ctxPy(u,k))}</td><td class="phwd">${esc(i?i.d:"")}</td></tr>`); });
   return `<table class="phwt small">${rows.join("")}</table>`;
 }
 // нажатие на слово в разобранном предложении: роль и значение
@@ -310,7 +312,7 @@ export function wireSent(root,u,roles){
   root.querySelectorAll(".phs .phw").forEach(el=>{ const show=()=>{ const k=+el.dataset.k, w=u.zh[k], i=wordInfo(w), r=roles&&u.roles&&u.roles[k];
       const tip=el.closest(".phblk").querySelector(".phtip");
       root.querySelectorAll(".phw.on").forEach(x=>x.classList.remove("on")); el.classList.add("on");
-      tip.hidden=false; tip.innerHTML=`<b>${esc(w)}</b> ${toneHtml(ctxPy(u,k))}${i?` - ${esc(i.d)}`:""}${r?` · <span class="phrole">${esc(roleName(r))}</span>`:""}`; };
+      tip.hidden=false; tip.innerHTML=`<b>${esc(w)}</b> ${toneHtml(ctxPy(u,k))}${i?` - ${esc(i.d)}`:""}${r?` · <span class="phrole">${esc(roleTip(u,r))}</span>`:""}`; };
     el.onclick=show; el.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); show(); } }; });
 }
 const wordPy=w=>{ const i=wordInfo(w); return i?i.p:""; };
