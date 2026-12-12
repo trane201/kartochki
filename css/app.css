@@ -383,6 +383,13 @@ mark.hl{background:var(--warn-soft);color:inherit;border-radius:3px;box-shadow:0
 .phtip[hidden]{display:none}
 .phrole{color:var(--accent);font-weight:600}
 .phru{margin-top:8px;font-size:17px}
-.phwt{margin:10px auto 0;width:auto;max-width:100%;text-align:left}
-.phwt td{padding:5px 8px}
-.phwz{font-size:20px;white-space:nowrap}
+/* разбор по словам: иероглиф | пиньинь (без переноса) | значение (перенос по словам) */
+.phwt{margin:10px 0 0;width:100%;table-layout:auto;text-align:left}
+.phwt td{padding:6px 6px;vertical-align:baseline;word-break:normal;overflow-wrap:normal}
+.phwt td:first-child{padding-left:0}
+.phwt td.phwz{width:1%;white-space:nowrap;font-size:20px;font-weight:600}
+.phwt td.phwp{width:1%;white-space:nowrap;font-size:15px}
+.phwt td.phwd{overflow-wrap:break-word;color:var(--text)}
+.phwz .hz{flex-wrap:nowrap;column-gap:.3em}
+.phwz .hw{font-size:.9em}
+@media (max-width:520px){ .phwz .hz{flex-direction:column;align-items:flex-start;row-gap:0} .phwz .hw{font-size:.8em;line-height:1.1} }
