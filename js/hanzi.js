@@ -20,6 +20,39 @@ export function setHwMode(m){
   $$(".hz[data-hz]").forEach(el=>{ el.className=`hz hz-${m}`; el.innerHTML=hzInner(el.dataset.hz); });
   $$("[data-hwb]").forEach(b=>{ b.textContent=hwMode()[1]; b.title=`${hwMode()[2]} - нажмите, чтобы переключить`; b.setAttribute("aria-label","Пропись: "+hwMode()[2]); });
   $$('[data-o="hwMode"]').forEach(b=>b.classList.toggle("on",b.dataset.v===m));
+  fitOpts();
+}
+
+/* ---------- Вариант ответа: иероглиф и пиньинь ----------
+   Одинаково во всех вариантах: иероглиф (печатный и пропись - по настройке) в первой строке, пиньинь целиком во второй, без переноса.
+   Не помещается - fitOpts() уменьшает шрифт (один размер на все варианты вопроса), а не переносит: иероглиф - до OPT_HZ_MIN,
+   дальше пропись встаёт под печатный во всех вариантах сразу (.opts.stack) в обычном размере; пиньинь - до OPT_PY_MIN.
+   Нет пиньиня у одного из вариантов - пустая строка того же размера (reserve), чтобы иероглифы стояли на одной высоте. */
+const OPT_HZ_MIN=20, OPT_PY_MIN=9;
+export const hzPy=(hzHtml,pyHtml,reserve=true)=>`<span class="ohp"><span class="ohz">${hzHtml}</span>${pyHtml||reserve?`<span class="opy">${pyHtml||"&nbsp;"}</span>`:""}</span>`;
+let fitOptsBound=false;
+export function fitOpts(root=document){
+  if(!fitOptsBound){ fitOptsBound=true; addEventListener("resize",()=>fitOpts()); if(document.fonts) document.fonts.addEventListener("loadingdone",()=>fitOpts()); }
+  const groups=new Map();
+  root.querySelectorAll(".ohp").forEach(o=>{ const g=o.closest(".opts")||o; (groups.get(g)||groups.set(g,[]).get(g)).push(o); });
+  const over=e=>e.scrollWidth>e.clientWidth+1;
+  // наименьший размер шрифта (не меньше min), при котором помещаются все элементы группы; true - поместились
+  const fit=(els,target,min,step)=>{
+    els.forEach(e=>target(e).style.fontSize="");
+    if(!els.some(over)) return true;
+    let f=Math.min(...els.map(e=>parseFloat(getComputedStyle(target(e)).fontSize)));
+    while(els.some(over)&&f-step>=min){ f-=step; els.forEach(e=>target(e).style.fontSize=f+"px"); }
+    return !els.some(over);
+  };
+  groups.forEach((os,g)=>{
+    const zs=os.map(o=>o.querySelector(".ohz")).filter(Boolean), big=z=>z.querySelector(".big-opt")||z;
+    g.classList.remove("stack"); zs.forEach(z=>z.classList.remove("wrap"));
+    if(!fit(zs,big,OPT_HZ_MIN,1)){
+      g.classList.add("stack");   // печатный и пропись - друг под другом, во всех вариантах одинаково
+      if(!fit(zs,big,OPT_HZ_MIN,1)) zs.forEach(z=>{ if(over(z)) z.classList.add("wrap"); });   // очень длинное слово - перенос
+    }
+    fit(os.map(o=>o.querySelector(".opy")).filter(Boolean),p=>p,OPT_PY_MIN,0.5);
+  });
 }
 document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-hwb]"); if(!b) return;
   e.preventDefault(); e.stopPropagation();

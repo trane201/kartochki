@@ -8,7 +8,7 @@ import { setCleanup } from "../state.js";
 import { recordAnswer } from "../stats.js";
 import { autoSay, canSpeak, langFor, speak, spkBtn } from "../tts.js";
 import { RECALL_GRADES } from "../quiz.js";
-import { SB, bindSeg, gearBtn, hasCJK, noteHtml, openSheet, seg, sheetOpen, starHtml, wireStar } from "../ui.js";
+import { SB, bindSeg, fitTop, gearBtn, hasCJK, noteHtml, openSheet, seg, sheetOpen, starHtml, topLink, wireStar } from "../ui.js";
 import { $, app, esc, shuffle, toast } from "../util.js";
 
 /* ---------- Режим «Карточки» ---------- */
@@ -33,7 +33,7 @@ export function viewCards(deck){
     const F=opt.front==="t"
       ? [term+(opt.pron==="front"?pronHtml(c):"")+`</div>`, (opt.pron==="back"&&c.p?`<div class="pron" style="margin:0 0 12px">${pHtml(c)}</div>`:"")+def+extra, L.T, c.p&&L.p&&opt.pron==="back"?`${L.P} и ${L.d}`:L.D, spkBtn(c), spkBtn(c)]
       : [def, term+pronHtml(c)+extra+`</div>`, L.D, L.T, spkBtn(c), spkBtn(c)];
-    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${deck.noStar?"":starHtml(deck.isStar(c))}<span class="muted small">${i+1} / ${order.length}</span>${gearBtn()}</span></div>
+    app.innerHTML=`<div class="study-top">${topLink(deck)}<span class="row" style="gap:4px">${deck.noStar?"":starHtml(deck.isStar(c))}<span class="muted small">${i+1} / ${order.length}</span>${gearBtn()}</span></div>
       ${lch?`<div class="center" style="margin-bottom:6px">${LEECH_BADGE}</div>`:""}<div class="flip noanim ${flipped?"flipped":""}" id="card"><div class="inner">
         <div class="face front"><span class="hint">${F[2]}${deck.isKnown(c)?" · знаю":""}</span>${F[4]}<div>${F[0]}</div>${zhHan(c)?hwBtn():""}</div>
         <div class="face back"><span class="hint">${F[3]}</span>${F[5]}<div>${F[1]}</div>${zhHan(c)?hwBtn():""}</div></div></div>
@@ -44,7 +44,7 @@ export function viewCards(deck){
     requestAnimationFrame(()=>$("#card")?.classList.remove("noanim"));
     if(enter) $("#card").classList.add("enter");
     if(say&&opt.front==="t") autoSay(c);
-    wireStar($(".study-top .starb"),deck,c);
+    fitTop(); wireStar($(".study-top .starb"),deck,c);
     const card=$("#card");
     // перетаскивание: карточка едет за пальцем с наклоном; дальше порога - улетает (влево - следующая, вправо - предыдущая)
     let sx=null, sy=null, dx=0, drag=false, swiped=false;
@@ -112,7 +112,7 @@ export function viewCards(deck){
   }
   function renderEnd(){
     const total=deck.cards.length, kn=deck.cards.filter(deck.isKnown).length;
-    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a></div>
+    app.innerHTML=`<div class="study-top">${topLink(deck)}</div>
       <div class="panel center" style="padding:30px 20px"><h1>Круг пройден</h1>
       <p>${B?"Вспомнил":"Знаю"}: <b style="color:var(--ok-text)">${round.k}</b> · ${B?"Не вспомнил":"Ещё учить"}: <b style="color:var(--bad-text)">${round.u}</b></p>
       <div class="progress" style="max-width:360px;margin:12px auto"><i style="width:${Math.round(kn/total*100)}%"></i></div>

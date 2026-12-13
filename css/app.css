@@ -80,7 +80,10 @@ td .pron{font-size:13px;margin-top:2px}
 .t1{color:var(--t1)} .t2{color:var(--t2)} .t3{color:var(--t3)} .t4{color:var(--t4)} .t0{color:var(--muted)}
 .pron .t1,.pron .t2,.pron .t3,.pron .t4{font-style:normal;font-weight:600}
 /* flip card */
-.study-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.study-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:nowrap;min-height:36px}
+/* шапка занятия в одну строку: название обрезается многоточием, кнопки справа одной группой без переноса */
+.study-top>.stl{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.study-top>.row{flex:0 0 auto;flex-wrap:nowrap;white-space:nowrap}
 .flip{perspective:1400px;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:pan-y;overscroll-behavior:contain}
 .flip .inner{position:relative;height:min(52vh,380px);transition:transform .45s;transform-style:preserve-3d}
 .flip.flipped .inner{transform:rotateY(180deg)}
@@ -111,8 +114,8 @@ td .pron{font-size:13px;margin-top:2px}
 .grades{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
 .grades .btn{flex-direction:column;gap:0;padding:8px 4px;line-height:1.2}
 .grades .btn small{font-weight:400;font-size:12px;opacity:.85}
-.opts{display:grid;gap:10px;margin-top:14px}
-.opts.two{grid-template-columns:1fr 1fr}
+.opts{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:14px}
+.opts.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .fc{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
 .fc span{display:flex;flex-direction:column;background:var(--accent-soft);border-radius:8px;padding:6px 2px;min-width:0}
 .fc b{font-size:18px} .fc small{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -212,6 +215,14 @@ td.acts{width:84px;text-align:right;white-space:nowrap;padding:4px}
   word-break:break-word;transition:opacity .3s,transform .3s,border-color .15s,background .15s}
 .mt.term{font-size:26px}
 .opt .big-opt{font-size:26px}
+/* вариант «иероглиф над пиньинем» (hzPy): иероглиф - первая строка, пиньинь - вторая, без переноса; все варианты одной высоты */
+.opts:has(.ohp){grid-auto-rows:1fr}
+.ohp{display:flex;flex-direction:column;align-items:flex-start;min-width:0;max-width:100%}
+.ohz{display:block;max-width:100%;overflow:hidden;white-space:nowrap}
+.ohz .hz{flex-wrap:nowrap}
+.stack .ohz .hz{flex-direction:column;align-items:flex-start}
+.ohz.wrap{white-space:normal}.ohz.wrap .hz{flex-wrap:wrap}
+.opy{display:block;max-width:100%;overflow:hidden;white-space:nowrap;font-size:14px;line-height:1.35;margin-top:2px;color:var(--muted)}
 .mt.sel{border-color:var(--accent);background:var(--accent-soft)}
 .mt.bad{border-color:var(--bad);background:var(--bad-soft);animation:shake .3s}
 .mt.done{opacity:0;transform:scale(.85);pointer-events:none}

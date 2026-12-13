@@ -421,6 +421,53 @@ async def numbers_build_tests(browser, url):
         await ctx.close()
 
 
+# ---------- Вёрстка занятия: шапка в одну строку, иероглиф и пиньинь в вариантах ----------
+LAYOUT_WORDS = [("日语", "Rìyǔ", "японский язык"), ("书", "shū", "книга"), ("课本", "kèběn", "учебник"), ("就是", "jiùshì", "именно, как раз"),
+                ("留学生", "liúxuéshēng", "иностранный студент"), ("谢谢", "xièxie", "спасибо"), ("学习", "xuéxí", "учить"), ("我们", "wǒmen", "мы")]
+LONG_TITLE = ("Китайский язык - урок 4: знакомство, страны и национальности, профессии, семья и возраст; "
+              "дополнительные слова из рабочей тетради и аудиозаписей к уроку, повторение лексики уроков 1-3 и упражнения")[:200]
+TOP_JS = """(()=>{ const t=document.querySelector('.study-top'); if(!t) return null; const a=t.querySelector('.stl'), r=e=>e.getBoundingClientRect();
+  const g=t.lastElementChild, kids=[...g.children].filter(e=>e.offsetParent), stop=t.querySelector('#stop'), cnt=t.querySelector('#qcnt')||g.querySelector('.muted');
+  const mid=e=>(r(e).top+r(e).bottom)/2, last=kids[kids.length-1];
+  return {h:r(t).height, linkH:a&&r(a).height, title:a&&a.title, cnt:cnt&&cnt.textContent, stop:!!stop,
+    same:!!cnt&&kids.every(e=>Math.abs(mid(e)-mid(cnt))<6), inside:!!last&&r(last).right<=innerWidth+1}; })()"""
+OPTS_JS = """(()=>{ const lines=e=>{ const g=document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top))).size; };
+  return [...document.querySelectorAll('.opts .opt')].map(o=>{ const z=o.querySelector('.ohz'), y=o.querySelector('.opy');
+    return {h:Math.round(o.getBoundingClientRect().height), z:!!z, py:y?y.textContent:'', pyLines:y?lines(y):0, pyCut:y?y.scrollWidth>y.clientWidth+1:false,
+      below:!!z&&!!y&&y.getBoundingClientRect().top>=z.getBoundingClientRect().bottom-1}; }); })()"""
+
+
+async def layout_tests(browser, url):
+    print("\n--- вёрстка шапки и вариантов ---")
+    cards = [{"id": f"l{i}", "t": t, "p": p, "d": d} for i, (t, p, d) in enumerate(LAYOUT_WORDS)]
+    for w, h, mob in ((390, 844, True), (320, 640, True), (1280, 860, False)):
+        ctx, pg = await demo_page(browser, {"width": w, "height": h}, mob)
+        await ctx.add_init_script("localStorage.setItem('kartochki_endless_opts',JSON.stringify({ts:['dt']}));"
+                                  "localStorage.setItem('kartochki_settings',JSON.stringify({showPron:true,sayAsk:false,nOpts:6}));")
+        await pg.goto(url + "#/"); await pg.wait_for_timeout(300)
+        await pg.evaluate(put_set("lt", cards, LONG_TITLE, lang="zh"))
+        for route in ("endless", "test", "cards", "review"):
+            await go(pg, url, f"#/study/lt/{route}")
+            if await pg.query_selector("#go"): await pg.click("#go"); await pg.wait_for_timeout(300)
+            await pg.wait_for_selector(".study-top"); await pg.wait_for_timeout(300)
+            top = await pg.evaluate(TOP_JS)
+            check(top and top["same"] and top["inside"], f"{w}px {route}: {'«Стоп», ' if top and top['stop'] else ''}☆, счётчик и ⚙ на одной строке при длинном названии ({top})")
+            if route == "endless": check(top["stop"], f"{w}px: в бесконечном режиме есть «Стоп»")
+            check(top and top["h"] <= 44 and top["linkH"] <= 26, f"{w}px {route}: шапка в одну строку, название не переносится")
+            check(top and top["title"] == LONG_TITLE, f"{w}px {route}: полное название - в подсказке ссылки")
+            check(not await pg.evaluate(OVERFLOW), f"{w}px {route}: ничего не выходит за край")
+            if route == "endless":
+                check(("✓" in top["cnt"]) == (w == 320), f"{w}px: счётчик {'сокращён' if w == 320 else 'полный'} ({top['cnt']})")
+                for _ in range(3):
+                    o = await pg.evaluate(OPTS_JS)
+                    check(len(o) == 6 and all(x["z"] and x["py"] and x["below"] for x in o), f"{w}px: в каждом варианте иероглиф, под ним пиньинь")
+                    check(all(x["pyLines"] == 1 and not x["pyCut"] for x in o), f"{w}px: пиньинь в варианте не переносится и не обрезается ({[x['py'] for x in o]})")
+                    check(len({x["h"] for x in o}) == 1, f"{w}px: варианты одной высоты ({[x['h'] for x in o]})")
+                    await answer_q(pg, lambda c: True)
+        check(not pg.errs, f"{w}px: без ошибок в консоли {pg.errs}")
+        await ctx.close()
+
+
 async def main():
     async with async_playwright() as p:
         browser = await launch(p)
@@ -431,6 +478,7 @@ async def main():
             for on in (True, False): await endless_variety(browser, url, on)
             await numbers_settings_tests(browser, url)
             await numbers_build_tests(browser, url)
+            await layout_tests(browser, url)
         await browser.close()
     sys.exit(check.finish("ИТОГ (тренажёры и настройки)"))
 
