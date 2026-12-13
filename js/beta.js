@@ -49,6 +49,7 @@ export async function runBetaQuiz(deck,cards,ask,o){
   const mk=(c,meta)=>{ const q=ask(c,meta); q.dm=meta; lastC=c; if(isLeech(deck,c)){ leeches.add(c); q.badge=LEECH_BADGE; } return q; };
   runQuiz(deck,{rich:true,tonesReq:o.tonesReq,settings:o.settings,showType:o.showType,
     counter:()=>`${Math.min(bi,N)} / ${N}${rets?` +${plural(rets,"повтор","повтора","повторов")}`:""}`,
+    counterShort:()=>rets?`${Math.min(bi,N)} / ${N} +${rets}`:"",
     progress:()=>Math.min(1,bi/N),
     onAnswer:(q,ok,e)=>{ if(!q.dm.ret) first.set(q.card,ok); if(o.onAnswer) o.onAnswer(q,ok,e); },
     next:(i,log)=>{

@@ -8,7 +8,7 @@ import { sfx } from "../sfx.js";
 import { cleanup, setCleanup } from "../state.js";
 import { recordAnswer } from "../stats.js";
 import { speak } from "../tts.js";
-import { backLabel, hasCJK, modeHead } from "../ui.js";
+import { backLabel, fitTop, hasCJK, modeHead, topLink } from "../ui.js";
 import { $, $$, LS, app, esc, shuffle } from "../util.js";
 
 /* ---------- Режим «Подбор» ---------- */
@@ -29,9 +29,10 @@ export function matchGame(deck,o){
   // научный режим: пары - самые приоритетные по FSRS карточки (порядок плиток всё равно случайный)
   const pick=(beta()?fsOrder(deck,uniq,true):shuffle(uniq)).slice(0,Math.min(6,uniq.length)); let left=pick.length;
   const tiles=shuffle([...pick.map(c=>({c,type:"t"})),...pick.map(c=>({c,type:"d"}))]);
-  app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:8px;flex-wrap:nowrap"><span class="muted small"><b id="tm">0,0 с</b>${o.best?` · рекорд ${fmt(o.best)}`:""}</span>${hasCJK(pick)?hwBtn():""}</span></div>
+  app.innerHTML=`<div class="study-top">${topLink(deck)}<span class="row" style="gap:8px;flex-wrap:nowrap"><span class="muted small"><b id="tm">0,0 с</b>${o.best?` · рекорд ${fmt(o.best)}`:""}</span>${hasCJK(pick)?hwBtn():""}</span></div>
     <p class="muted small" style="margin:0">Нажмите на ${labels(deck.kind).t}, затем на ${deck.kind==="none"?"его определение":"его перевод"}. Каждая ошибка добавляет 1 секунду.</p>
     <div class="match">${tiles.map((x,k)=>`<button class="mt ${x.type==="t"&&[...x.c.t].length<=4?"term":""}" data-k="${k}">${x.type==="t"?hz(x.c.t,x.c.kind):esc(x.c.d)}</button>`).join("")}</div>`;
+  fitTop();
   const tick=()=>{ const el=$("#tm"); if(el) el.textContent=fmt((pausedAt||Date.now())-t0+miss*1000); };
   $$(".mt").forEach(b=>b.onclick=()=>{
     const k=+b.dataset.k, x=tiles[k];

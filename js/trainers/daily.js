@@ -60,6 +60,7 @@ export function runDaily(deck,plan){
     return q; };
   runQuiz(deck,{rich:beta,
     counter:()=>`${Math.min(bi,N)}/${N}${rets?` +${plural(rets,"повтор","повтора","повторов")}`:""}`,
+    counterShort:()=>rets?`${Math.min(bi,N)}/${N} +${rets}`:"",
     progress:()=>Math.min(1,bi/N),
     onAnswer:(q,ok)=>{ const c=q.card;
       if(c.unit){ if(!q.dm.ret&&ok){ right++; phRight++; } return; }   // прогресс предложения - в своей «колоде» (q.deck)

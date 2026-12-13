@@ -1,6 +1,6 @@
 import { beta, fsOrder } from "./beta.js";
 import { progDue } from "./deck.js";
-import { hz } from "./hanzi.js";
+import { hz, hzPy } from "./hanzi.js";
 import { isPhraseSet, setKind } from "./kinds.js";
 import { SYL_RE, toneHtml } from "./pinyin.js";
 import { loadHandFont, settings } from "./settings.js";
@@ -391,7 +391,7 @@ export function makePhQ(type,c,env){
       <div class="phhintw"><button type="button" class="btn small ghost" id="phhb">Подсказка</button><div class="small muted" id="phht" hidden>${esc(a.ru)}</div></div>${label}`,
     wireAsk(){ const h=document.getElementById("phhb"); if(h) h.onclick=e=>{ e.stopPropagation(); h.remove(); document.getElementById("phht").hidden=false; }; },
     options:shuffle(opts),ans:b.text,ansHtml:`${hz(b.text,"zh")} <span class="small">${toneHtml(pyStr(b))}</span>`,
-    optHtml:v=>{ const x=(bank&&bank.byText.get(v))||null; return `<span lang="zh-CN">${hz(v,"zh")}</span>${py&&x?`<br><span class="small muted">${toneHtml(pyStr(x))}</span>`:""}`; },
+    optHtml:v=>{ const x=(bank&&bank.byText.get(v))||null; return py?hzPy(`<span lang="zh-CN">${hz(v,"zh")}</span>`,x?toneHtml(pyStr(x)):""):`<span lang="zh-CN">${hz(v,"zh")}</span>`; },
     fbHtml:(ok,g)=>fbWrap(ok,g,`<div class="phblk small-blk">${sentHtml(a,{roles:false})}<div class="phru">${esc(a.ru)}</div></div>${sentBlock(b,true)}${wordsHtml(b)}`),
     afterFb(){ wireSent(document.getElementById("fb"),b,roles); wireSent(document.getElementById("fb"),a,false); }};
 }

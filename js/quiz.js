@@ -1,6 +1,6 @@
 import { beta, fsOrder, leechBtn, runBetaQuiz, wireLeech } from "./beta.js";
 import { kindCards } from "./deck.js";
-import { HANZI, compsOf, decompHtml, hwBtn, hz, isZhCard, pronHtml, termCls, zhHan } from "./hanzi.js";
+import { HANZI, compsOf, decompHtml, fitOpts, hwBtn, hz, hzPy, isZhCard, pronHtml, termCls, zhHan } from "./hanzi.js";
 import { labels } from "./kinds.js";
 import { NUM_KEYS_D, NUM_PY, buildHtml, joinPy, makeNumQ } from "./numbers.js";
 import { answerMatches, enMatch, isPinyin, normAns, pHtml, pinyinKey, toneHtml, toneOptions, toneable } from "./pinyin.js";
@@ -11,7 +11,7 @@ import { fsRating } from "./srs.js";
 import { cleanup, setCleanup } from "./state.js";
 import { recordAnswer } from "./stats.js";
 import { SPK_SVG, autoSay, canHear, canSpeak, langFor, speak, spkBtn } from "./tts.js";
-import { SB, backLabel, bindSeg, gearBtn, groupSettings, modeHead, nOpts, nSeg, noTypes, openSheet, sheetOpen, soundSeg, starHtml, wireStar } from "./ui.js";
+import { SB, backLabel, bindSeg, fitTop, gearBtn, groupSettings, modeHead, nOpts, nSeg, noTypes, openSheet, sheetOpen, soundSeg, starHtml, topLink, wireStar } from "./ui.js";
 import { $, $$, LS, app, esc, shuffle, toast } from "./util.js";
 
 /* ---------- Типы вопросов ---------- */
@@ -91,7 +91,7 @@ export function makeQ(type,c,deck,o={}){
   }
   if(type==="pt"){   // пиньинь → иероглиф: под вариантами пиньинь не показываем и до ответа не озвучиваем
     return {type,kind:"choice",card:c,head:L.P,prompt:"Выберите "+L.t,askHtml:`<div class="pybig">${pHtml(c)}</div>`,
-      ans:c.t,options:shuffle([c.t,...pickWrong(ptPool(c,deck),c,"t",deck,nOpts()-1)]),optHtml:v=>fieldHtml("t",v,c),say:ex?"none":"after",ansHtml:fieldHtml("t",c.t,c)};
+      ans:c.t,options:shuffle([c.t,...pickWrong(ptPool(c,deck),c,"t",deck,nOpts()-1)]),optHtml:v=>zh?hzPy(fieldHtml("t",v,c),"",false):fieldHtml("t",v,c),say:ex?"none":"after",ansHtml:fieldHtml("t",c.t,c)};
   }
   if(QT[type]&&QT[type].kind==="recall"){   // «вспомни сам»: показан иероглиф, перевод или звук; ответ - после «Показать»
     const listen=type==="rcl";
@@ -104,7 +104,10 @@ export function makeQ(type,c,deck,o={}){
     const field={td:"d",dt:"t",tp:"p",lt:"t",ld:"d"}[type], listen=type==="lt"||type==="ld";
     const same=kindCards(deck,c);   // варианты - только из наборов того же типа и языка
     const ans=c[field], pool=[...new Set(same.map(x=>x[field]).filter(Boolean))].filter(x=>x!==ans);
-    const optHtml=v=>{ if(type==="dt"&&showPron&&zh){ const pc=same.find(x=>x.t===v&&x.p); return fieldHtml("t",v,c)+(pc?` <span class="muted small">${pHtml(pc)}</span>`:""); } return fieldHtml(field,v,c); };
+    // иероглиф в варианте - в одну строку (hzPy), пиньинь под ним - только в «перевод → иероглиф» с «показывать пиньинь»
+    const optHtml=v=>{ if(field!=="t"||!zh) return fieldHtml(field,v,c);
+      if(type==="dt"&&showPron){ const pc=same.find(x=>x.t===v&&x.p); return hzPy(fieldHtml("t",v,c),pc?pHtml(pc):""); }
+      return hzPy(fieldHtml("t",v,c),"",false); };
     const say=listen?"listen":type==="dt"?(ex?"none":"after"):type==="tp"?(ex?"none":sayAsk?"ask":"after"):(sayAsk?"ask":"after");
     return {type,kind:"choice",card:c,head:listen?"Прослушайте":type==="dt"?L.D:L.T,
       prompt:listen?(type==="lt"?"Что прозвучало?":"Что означает услышанное слово?"):"Выберите "+{td:L.d,dt:L.t,tp:L.pa}[type],
@@ -142,7 +145,8 @@ export function runQuiz(deck,cfg){
     q=cfg.next(i,log); if(!q) return finish();
     answered=false; selK=null; shownAt=Date.now(); recallShown=false;
     const listen=q.say==="listen", hoverless=matchMedia("(hover:none)").matches;
-    app.innerHTML=`<div class="study-top"><a class="small" href="${deck.back}">← ${esc(deck.title)}</a><span class="row" style="gap:4px">${cfg.exam||deck.noStar||q.deck?"":starHtml(deck.isStar(q.card))}<span class="muted small" id="qcnt">${cfg.counter?cfg.counter(i,q):cfg.total?`${i+1} / ${cfg.total}`:`№ ${i+1} · верно ${right}`}</span>${cfg.settings?gearBtn():""}${cfg.endless?`<button class="btn small" id="stop">Стоп</button>`:""}</span></div>
+    const cntS=cfg.counterShort?cfg.counterShort(i,q):cfg.counter||cfg.total?"":`${i+1} · ✓${right}`;
+    app.innerHTML=`<div class="study-top">${topLink(deck)}<span class="row" style="gap:4px">${cfg.exam||deck.noStar||q.deck?"":starHtml(deck.isStar(q.card))}<span class="muted small" id="qcnt"${cntS?` data-short="${esc(cntS)}"`:""}>${cfg.counter?cfg.counter(i,q):cfg.total?`${i+1} / ${cfg.total}`:`№ ${i+1} · верно ${right}`}</span>${cfg.settings?gearBtn():""}${cfg.endless?`<button class="btn small" id="stop">Стоп</button>`:""}</span></div>
       ${cfg.progress?`<div class="progress"><i class="b" style="width:${cfg.progress(i)*100}%"></i></div>`:cfg.total?`<div class="progress"><i class="b" style="width:${i/cfg.total*100}%"></i></div>`:""}
       ${q.badge||""}
       ${(typeof cfg.showType==="function"?cfg.showType():cfg.showType)?`<div class="muted small" style="margin:4px 0 6px">${q.typeName||qName(q.type,q.card.kind)}</div>`:""}
@@ -155,6 +159,7 @@ export function runQuiz(deck,cfg){
       <div id="fb"></div><div id="nxw" class="row" style="margin-top:12px"></div>`;
     try{ document.activeElement&&document.activeElement.blur(); }catch{}
     $("#qp").__q=q;   // для автотестов: текущий вопрос (правильный ответ - q.ans)
+    fitTop(); fitOpts();
     if(!cfg.exam&&!q.deck) wireStar($(".study-top .starb"),deck,q.card);
     const stopBtn=$("#stop"); if(stopBtn) stopBtn.onclick=finish;
     const gr=$("#gear"); if(gr) gr.onclick=()=>openSheet(cfg.settings,()=>{ const inp=$("#ans"); if(inp&&!answered) try{ inp.focus({preventScroll:true}); }catch{} });

@@ -1,4 +1,4 @@
-import { hz } from "./hanzi.js";
+import { hz, hzPy } from "./hanzi.js";
 import { pHtml, toneHtml } from "./pinyin.js";
 import { LS, esc, shuffle } from "./util.js";
 
@@ -44,7 +44,7 @@ export function makeNumQ(type,c){
   const base={type,card:c,say:"after",ansHtml:`${hz(c.t,c.kind)} ${pHtml(c)} - ${esc(c.d)}`};
   if(type==="nb") return {...base,kind:"build",py,shuffleKeys:!!o.shuffleKeys,sayAns:!!o.buildSay,head:"Число",prompt:"Соберите число по-китайски и нажмите «Проверить»",askHtml:numBig(c),ans:c.t};
   if(type==="ncz") return {...base,kind:"choice",head:"Число",prompt:"Как это по-китайски?",askHtml:numBig(c),ans:c.t,
-    options:shuffle([c.t,...numDistractors(c.num).map(numHanzi)]),optHtml:v=>`<span class="big-opt">${hz(v)}</span>${py?` <span class="muted small">${toneHtml(joinPy([...v].map(ch=>NUM_PY[ch])))}</span>`:""}`};
+    options:shuffle([c.t,...numDistractors(c.num).map(numHanzi)]),optHtml:v=>py?hzPy(`<span class="big-opt">${hz(v)}</span>`,toneHtml(joinPy([...v].map(ch=>NUM_PY[ch])))):`<span class="big-opt">${hz(v)}</span>`};
   if(type==="nzc") return {...base,kind:"choice",head:"По-китайски",prompt:"Какое это число?",askHtml:numZh(c,py),ans:c.d,
     options:shuffle([c.d,...numDistractors(c.num).map(String)]),optHtml:v=>`<b style="font-size:22px">${esc(v)}</b>`};
   const w={...base,kind:"write",numeric:true,prompt:"Напишите число цифрами",ans:c.d,placeholder:"например 23"};

@@ -65,6 +65,24 @@ document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closes
   toast(settings.beta?"Научный режим включён":"Научный режим выключен");
   import("./router.js").then(m=>m.softRefresh()); });
 export const GEAR_SVG=`<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5L19.4 13zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" transform="translate(-1 0)"/></svg>`;
+/* ---------- Шапка занятия ----------
+   Одна строка: слева «← название» (обрезается многоточием, полное - в title), справа одной группой без переноса ☆, счётчик, ⚙, «Стоп».
+   Название обрезано - счётчики с data-short показываются коротко («28 · ✓25»), если так название помещается целиком
+   или оно уже TOP_LINK_MIN px; иначе счётчик полный, название с многоточием. */
+const TOP_LINK_MIN=100;
+export const topLink=deck=>`<a class="small stl" href="${deck.back}" title="${esc(deck.title)}">← ${esc(deck.title)}</a>`;
+let fitBound=false;
+export function fitTop(){
+  if(!fitBound){ fitBound=true; addEventListener("resize",()=>fitTop()); }
+  const t=document.querySelector(".study-top"); if(!t) return;
+  const a=t.querySelector(".stl"), cs=[...t.querySelectorAll("[data-short]")];
+  cs.forEach(e=>{ if(e.dataset.long==null) e.dataset.long=e.textContent; e.textContent=e.dataset.long; });
+  const cut=()=>a.scrollWidth>a.clientWidth+1;
+  if(!a||!cs.length||!cut()) return;
+  const narrow=a.clientWidth<TOP_LINK_MIN;
+  cs.forEach(e=>e.textContent=e.dataset.short);
+  if(!narrow&&cut()) cs.forEach(e=>e.textContent=e.dataset.long);   // и с коротким счётчиком не помещается, а места хватает - полный
+}
 export const gearBtn=()=>`<button class="iconb gearb" id="gear" title="Настройки" aria-label="Настройки">${GEAR_SVG}</button>`;
 // render(root, redraw) рисует настройки и навешивает обработчики; изменения действуют со следующего вопроса
 /* Выезжающая снизу панель поверх страницы (настройки во время занятия, статистика).
