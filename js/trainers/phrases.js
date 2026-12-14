@@ -74,7 +74,7 @@ async function start(d){
   const n=+o.n||10;
   const list=phOrder(deck,cards).slice(0,n);
   const run=l=>{
-    if(beta()) return runBetaQuiz(deck,l,c=>mk(c),{settings:settingsPanel,showType:true,act:{...act,again:()=>start(d)}});
+    if(beta(deck)) return runBetaQuiz(deck,l,c=>mk(c),{settings:settingsPanel,showType:true,act:{...act,again:()=>start(d)}});
     runQuiz(deck,{total:l.length,settings:settingsPanel,showType:true,next:i=>i<l.length?mk(l[i]):null,
       onFinish:res=>{ deck.flushAll(); renderResult(deck,res,{...act,redo:res.wrong.length?()=>run([...new Map(res.wrong.map(w=>[w.card.id,w.card])).values()]):null}); }});
   };

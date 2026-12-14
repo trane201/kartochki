@@ -1,5 +1,5 @@
 import { labels } from "../kinds.js";
-import { isDue, nextDueDay } from "../deck.js";
+import { betaOn, fsOf, isDue, nextDueDay } from "../deck.js";
 import { HANZI, decompHtml, hasPron, hwBtn, hz, loadHanzi, pronHtml, termCls, zhHan } from "../hanzi.js";
 import { pHtml } from "../pinyin.js";
 import { alive } from "../router.js";
@@ -14,9 +14,9 @@ import { $, $$, NEW_PER_SESSION, app, esc, fmtDay, plural, shuffle, today } from
 /* ---------- Режим «Повторение» (интервальное) ---------- */
 export function viewReview(deck){
   const t=today();
-  const beta=settings.beta;
-  const due=deck.cards.filter(c=>isDue(deck,c,t)).sort((a,b)=>beta?fsRetr(deck.fsrsState(a))-fsRetr(deck.fsrsState(b)):deck.srs(a).due-deck.srs(b).due);
-  const fresh=deck.cards.filter(c=>beta?!deck.fsrsState(c):!deck.srs(c));
+  const beta=betaOn(deck);
+  const due=deck.cards.filter(c=>isDue(deck,c,t)).sort((a,b)=>beta?fsRetr(fsOf(deck,a))-fsRetr(fsOf(deck,b)):deck.srs(a).due-deck.srs(b).due);
+  const fresh=deck.cards.filter(c=>beta?!fsOf(deck,c):!deck.srs(c));
   let newCount=Math.min(NEW_PER_SESSION,fresh.length);
   let queue=[], shown=false, cnt={done:0,again:0}, started=false;
   function intro(){
@@ -68,8 +68,8 @@ export function viewReview(deck){
     if(shown) return; shown=true; const c=queue[0], sched=deck.srs(c);
     $("#card").classList.add("flipped");
     if(settings.revFront==="d") autoSay(c);
-    const g=settings.beta&&fsrsApi()
-      ? [1,2,3,4].map(r=>{ const x=deck.fsrsState(c), now=new Date(), d=fsDay(+fsrsApi().next(x?fsToCard(x):FSL.createEmptyCard(now),now,r).card.due)-today(); return d<=0?"сегодня":ivLabel(d); })
+    const g=beta&&fsrsApi()
+      ? [1,2,3,4].map(r=>{ const x=fsOf(deck,c), now=new Date(), d=fsDay(+fsrsApi().next(x?fsToCard(x):FSL.createEmptyCard(now),now,r).card.due)-today(); return d<=0?"сегодня":ivLabel(d); })
       : [0,1,2,3].map(k=>k===0?"сейчас":ivLabel(nextSrs(sched,k).int));
     $("#ctl").innerHTML=`<div class="grades">
       <button class="btn dont" data-g="0">Не помню<small>${g[0]}</small></button><button class="btn hard" data-g="1">Трудно<small>${g[1]}</small></button>

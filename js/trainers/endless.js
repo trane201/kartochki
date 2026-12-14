@@ -1,5 +1,5 @@
 import { BETA_RETURNS, BETA_RET_MAX, BETA_RET_MIN, LEECH_BADGE, beta, familiar, fsOrder, isLeech } from "../beta.js";
-import { isDue } from "../deck.js";
+import { fsOf, isDue } from "../deck.js";
 import { isZhCard } from "../hanzi.js";
 import { labels } from "../kinds.js";
 import { QT, RECALL_TYPES, enoughOpts, makeQ, qName, renderResult, runQuiz } from "../quiz.js";
@@ -51,7 +51,7 @@ export function viewEndless(deck){
     $("#go").onclick=start;
   };
   const start=()=>{
-    let pending=[], seen=0, round=[], lastC=null; const B=beta(), leeches=new Set(), lastAt=new Map(), missed=new Set();
+    let pending=[], seen=0, round=[], lastC=null; const B=beta(deck), leeches=new Set(), lastAt=new Map(), missed=new Set();
     const pickTop=list=>list[Math.floor(Math.random()*Math.min(ENDLESS_TOP,list.length))];
     runQuiz(deck,{endless:true,rich:B,tonesReq:()=>opt.tonesReq!==false,showType:()=>active().length>1,
       settings:(root,redraw)=>{ root.innerHTML=formHtml(); bindForm(root,redraw); },
@@ -71,7 +71,7 @@ export function viewEndless(deck){
           if(B){
             // состояние FSRS в колоде обновляется сразу при ответе - верно отвеченная карточка уже опустилась в приоритете
             const weak=fsOrder(deck,ok.filter(x=>missed.has(x)||isDue(deck,x)),true);
-            const fresh=shuffle(ok.filter(x=>!lastAt.has(x))).sort((a,b)=>{ const x=deck.fsrsState(a), y=deck.fsrsState(b); return (x?x.last||1:0)-(y?y.last||1:0); });
+            const fresh=shuffle(ok.filter(x=>!lastAt.has(x))).sort((a,b)=>{ const x=fsOf(deck,a), y=fsOf(deck,b); return (x?x.last||1:0)-(y?y.last||1:0); });
             c=weak.length&&(Math.random()<ENDLESS_WEAK_SHARE||!fresh.length)?pickTop(weak):fresh.length?pickTop(fresh):pickTop(fsOrder(deck,ok,true));
           } else {
             if(!round.some(free)) round=[...round,...shuffle(cards.filter(x=>!round.includes(x)))];   // круг кончился - новый перемешанный

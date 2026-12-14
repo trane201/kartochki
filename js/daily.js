@@ -1,4 +1,4 @@
-import { deckKinds, isDue, loadDeck } from "./deck.js";
+import { deckKinds, fsOf, isDue, loadDeck } from "./deck.js";
 import { settings } from "./settings.js";
 import { FSRS_FAMILIAR_S, FSRS_NEW_PER_DAY, fsDay, fsRetr, loadFSRS } from "./srs.js";
 import { store, user } from "./state.js";
@@ -62,17 +62,17 @@ export function dailyPlanNormal(deck){
 // научный состав (бета): 1) подошёл срок по FSRS - сначала с наименьшей вероятностью вспомнить; 2) ошибки за 7 дней;
 // 3) новые - не больше FSRS_NEW_PER_DAY; 4) случайные изученные. Остаток просроченных переходит на завтра.
 export function dailyPlanBeta(deck){
-  const cards=deck.cards, t=today(), fsOf=c=>deck.fsrsState(c);
-  const due=cards.filter(c=>isDue(deck,c,t)).sort((a,b)=>fsRetr(fsOf(a))-fsRetr(fsOf(b)));
+  const cards=deck.cards, t=today();
+  const due=cards.filter(c=>isDue(deck,c,t)).sort((a,b)=>fsRetr(fsOf(deck,a))-fsRetr(fsOf(deck,b)));
   const recent=cards.filter(c=>dRecent(deck,c));
   const N=dailyCount({recentMiss:recent.length,overdue:due.length});
   const used=new Set(), items=[];
   const add=(list,max)=>{ let n=0; for(const c of list){ if(items.length>=N||n>=max) break; if(used.has(c)) continue; used.add(c); items.push({c}); n++; } return n; };
-  const nDue=add(due,N), nErr=add(recent,N), nNew=add(shuffle(cards.filter(c=>!fsOf(c))),FSRS_NEW_PER_DAY);
-  add(shuffle(cards.filter(c=>fsOf(c))),N);
+  const nDue=add(due,N), nErr=add(recent,N), nNew=add(shuffle(cards.filter(c=>!fsOf(deck,c))),FSRS_NEW_PER_DAY);
+  add(shuffle(cards.filter(c=>fsOf(deck,c))),N);
   const uniq=items.map(x=>x.c); for(let k=0;items.length<N&&uniq.length;k++) items.push({c:uniq[k%uniq.length],dup:true});
   // знакомые (повторение, стабильность от 3 дней): не меньше половины их вопросов - «вспомни сам»; новые и изучаемые - выбор варианта
-  let alt=0; items.forEach(x=>{ const y=fsOf(x.c); if(y&&(y.state===2||y.state===3)&&y.stab>=FSRS_FAMILIAR_S) x.recall=alt++%2===0; });
+  let alt=0; items.forEach(x=>{ const y=fsOf(deck,x.c); if(y&&(y.state===2||y.state===3)&&y.stab>=FSRS_FAMILIAR_S) x.recall=alt++%2===0; });
   const why=[`${DAILY_BASE} базовых`];
   if(recent.length) why.push(`+${recent.length} за карточки с ошибками за неделю`);
   if(due.length>DAILY_BASE) why.push(`+${due.length-DAILY_BASE} за просроченные сверх базы`);

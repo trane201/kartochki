@@ -1,5 +1,6 @@
 import { LEECH_BADGE, isLeech, viewLeeches } from "../beta.js";
 import { DAILY_RETURNS_MAX, DAILY_RETURN_MAX, DAILY_RETURN_MIN, DAILY_TYPES, dLastSeen, dailyDoneToday, dailyOrder, dailyPlanBeta, dailyPlanNormal, dailyStreak, loadDailyDeck } from "../daily.js";
+import { fsOf } from "../deck.js";
 import { HANZI, loadHanzi } from "../hanzi.js";
 import { PH_TYPES, makePhQ, phDaily, phOpt, phTypesFor } from "../phrases.js";
 import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz, wrongTable } from "../quiz.js";
@@ -87,7 +88,7 @@ export function runDaily(deck,plan){
       const acc=N?Math.round(right/N*100):0, d=dayStr(today()), run={mode:settings.beta?"beta":"normal",n:N,acc,retN,retOk,t:Date.now()};
       if(res.log.length>=N){ (stats.daily[d]||(stats.daily[d]={runs:[]})).runs.push(run); store.saveDaily(d,run); }   // засчитываем только законченный тест
       dailyResult(deck,res,{N,acc,right,beta,leeches:[...leeches],ph:ph&&{n:phN,right:phRight,env:ph.env},
-        tomorrow:beta?deck.cards.filter(c=>{ const x=deck.fsrsState(c); return x&&fsDay(x.due)<=today()+1; }).length:null});
+        tomorrow:beta?deck.cards.filter(c=>{ const x=fsOf(deck,c); return x&&fsDay(x.due)<=today()+1; }).length:null});
     }});
 }
 export function dailyResult(deck,res,{N,acc,right,beta,leeches=[],tomorrow,ph}){

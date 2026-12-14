@@ -19,7 +19,7 @@ export function viewCards(deck){
   const opt=settings, withPron=hasPron(deck.cards), L=labels(deck.kind);
   let order=[], i=0, flipped=false, round={k:0,u:0}, unknown=[], base=deck.cards;
   // научный режим: порядок по приоритету FSRS, 4 оценки вместо «Знаю/Не знаю», смахивание влево - «Не вспомнил», вправо - «Вспомнил»
-  const B=beta(), leeches=new Set(), arrange=cs=>B?fsOrder(deck,cs,opt.shuffle):opt.shuffle?shuffle(cs):cs.slice();
+  const B=beta(deck), leeches=new Set(), arrange=cs=>B?fsOrder(deck,cs,opt.shuffle):opt.shuffle?shuffle(cs):cs.slice();
   const start=(list)=>{
     let cards=list||deck.cards; base=cards;
     if(!list&&opt.onlyNew){ const f=cards.filter(c=>!deck.isKnown(c)); if(f.length) cards=f; else toast("Все карточки уже выучены - показываю все"); }
