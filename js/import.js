@@ -224,7 +224,8 @@ const noteRow=(f,roles)=>{ const o={t:[],p:[],d:[],n:[]}; roles.forEach((r,i)=>{
 export function ankiSets(src,notes,base,names={}){
   src.maps={};
   const byNt=new Map(); notes.forEach(x=>{ (byNt.get(x.nt)||byNt.set(x.nt,[]).get(x.nt)).push(x); });
-  byNt.forEach((ns,nt)=>{ const cnt=Math.max(0,...ns.map(x=>x.f.length)), nm=(names[nt]||names["*"]||[]).slice(0,cnt);
+  // полей - до последнего непустого (пустые колонки в конце и поля только со звуком или картинкой не показываются)
+  byNt.forEach((ns,nt)=>{ const cnt=Math.max(2,...ns.map(x=>x.f.reduce((a,v,i)=>v?i+1:a,0))), nm=(names[nt]||names["*"]||[]).slice(0,cnt);
     while(nm.length<cnt) nm.push("Поле "+(nm.length+1));
     src.maps[nt]={name:nt,names:nm,sample:nm.map((_,i)=>(ns.find(x=>x.f[i])||{f:[]}).f[i]||""),roles:guessRoles(nm,ns)}; });
   const byDeck=new Map(); notes.forEach(x=>{ (byDeck.get(x.deck)||byDeck.set(x.deck,[]).get(x.deck)).push(x); });

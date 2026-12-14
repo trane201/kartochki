@@ -36,7 +36,7 @@ export async function viewImport(){
   const items=new Map();  // ключ → {raw, include, title, folder, kind, dup, cards, bad}
   app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Импорт наборов</h1>
   <div class="panel" id="idrop">
-    <p style="margin-top:0">Создайте сразу несколько наборов: вставьте текст или выберите файлы - например, разные темы или наборы из другого приложения.</p>
+    <p style="margin-top:0">Создайте сразу несколько наборов: вставьте текст или выберите файлы - например, разные темы или наборы из другого приложения. <a href="#/help/set-import" target="_blank" rel="noopener">Подробнее</a></p>
     <label for="itx">Текст</label>
     <p class="muted small" style="margin:0 0 6px">Каждый набор начинается со строки <code># Название</code>, папку можно указать так: <code># Папка / Название</code>.
       Ниже - карточки по одной на строку, как при вставке списка в редакторе. Например:</p>
@@ -187,7 +187,7 @@ export async function viewImport(){
   drop.addEventListener("dragover",e=>{ if([...e.dataTransfer.types].includes("Files")){ e.preventDefault(); drop.classList.add("drag"); } });
   drop.addEventListener("dragleave",e=>{ if(!drop.contains(e.relatedTarget)) drop.classList.remove("drag"); });
   drop.addEventListener("drop",e=>{ e.preventDefault(); drop.classList.remove("drag"); if(e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
-  setLeaveGuard(()=>!busy&&!!$("#ipv")&&items.size>0);
+  setLeaveGuard(()=>!busy&&!!$("#ipv")&&items.size>0&&"Наборы ещё не импортированы. Уйти со страницы?");
   if(text) parseText();
   // создание
   async function run(plan){

@@ -47,7 +47,7 @@ window.addEventListener("offline",()=>{ renderHeader(); toast("Нет интер
 /* ---------- Маршруты ---------- */
 export let routeId=0;
 export const alive=()=>{ const r=routeId; return ()=>r===routeId; };   // отложенные действия выполняются, только если страница не сменилась
-export let leaveGuard=null, curHash=location.hash;   // leaveGuard() -> true, если на странице есть несохранённые изменения
+export let leaveGuard=null, curHash=location.hash;   // leaveGuard() -> true (или текст вопроса), если на странице есть несохранённые изменения
 export const setLeaveGuard=f=>{ leaveGuard=f; };
 window.addEventListener("beforeunload",e=>{ if(leaveGuard&&leaveGuard()){ e.preventDefault(); e.returnValue=""; } });
 /* Состояние страницы хранится в её записи истории (history.state): выбранные наборы, прокрутка, откуда пришли.
@@ -64,7 +64,8 @@ document.addEventListener("click",e=>{
   if(a.textContent.trim().startsWith("←")&&hs().from===a.getAttribute("href")&&history.length>1){ e.preventDefault(); history.back(); }
 },true);
 export async function route(){
-  if(leaveGuard&&location.hash!==curHash&&leaveGuard()&&!confirm("Изменения в наборе не сохранены. Уйти без сохранения?")){
+  const lg=leaveGuard&&location.hash!==curHash&&leaveGuard();
+  if(lg&&!confirm(typeof lg==="string"?lg:"Изменения в наборе не сохранены. Уйти без сохранения?")){
     history.replaceState(null,"",curHash||"#/"); return; }   // остаёмся в редакторе
   const prevHash=curHash;
   leaveGuard=null; curHash=location.hash;
