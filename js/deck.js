@@ -90,11 +90,16 @@ export function notFound(){
 }
 // состояние FSRS из прогресса (без колоды): сохранённое или перенос из SM-2
 export const progFs=(p,id)=>(p.fsrs&&p.fsrs[id])||(p.srs&&p.srs[id]?fsFromSm2(p.srs[id]):null);
+/* Научный режим для колоды: включён переключателем и у колоды нет noBeta («искусственные» колоды без расписания - «Числа»).
+   fsOf - состояние FSRS карточки; у колоды без fsrsState расписания нет (null), а не ошибка. */
+export const betaOn=deck=>!!settings.beta&&!(deck&&deck.noBeta);
+export const fsOf=(deck,c)=>deck&&typeof deck.fsrsState==="function"?deck.fsrsState(c)||null:null;
+const smOf=(deck,c)=>deck&&typeof deck.srs==="function"?deck.srs(c)||null:null;
 // подошёл ли срок карточки: в бета-режиме - по FSRS, иначе - по SM-2 (p - прогресс набора)
 export const progDue=(p,id,t=today())=>{ if(settings.beta){ const x=progFs(p,id); return !!x&&fsDay(x.due)<=t; } const r=p.srs&&p.srs[id]; return !!r&&r.due<=t; };
-export const isDue=(deck,c,t=today())=>{ if(settings.beta){ const x=deck.fsrsState(c); return !!x&&fsDay(x.due)<=t; } const r=deck.srs(c); return !!r&&r.due<=t; };
+export const isDue=(deck,c,t=today())=>{ if(betaOn(deck)){ const x=fsOf(deck,c); return !!x&&fsDay(x.due)<=t; } const r=smOf(deck,c); return !!r&&r.due<=t; };
 // день следующего повторения (после сегодня, after=true - строго позже сегодняшнего дня) - по тому же расписанию, что и отбор
-export const nextDueDay=(deck,after)=>{ const t=today(), ds=deck.cards.map(c=>{ const x=settings.beta?deck.fsrsState(c):deck.srs(c); return x?(settings.beta?fsDay(x.due):x.due):null; })
+export const nextDueDay=(deck,after)=>{ const t=today(), ds=deck.cards.map(c=>{ const B=betaOn(deck), x=B?fsOf(deck,c):smOf(deck,c); return x?(B?fsDay(x.due):x.due):null; })
   .filter(x=>x!=null&&(!after||x>t)); return ds.length?Math.min(...ds):null; };
 // прогноз на 7 дней (бета): сколько карточек подойдёт в каждый день; просроченные - в «сегодня»
 export function forecast7(list){ const t=today(), out=Array(7).fill(0); list.forEach(x=>{ if(!x) return; const d=Math.max(0,fsDay(x.due)-t); if(d<7) out[d]++; }); return out; }
@@ -103,8 +108,8 @@ export const forecastHtml=f=>`<div class="fc">${f.map((n,k)=>`<span><b>${n}</b><
 export const leech=x=>!!x&&(x.lapses||0)>=FSRS_LEECH;
 export const LONG_DAYS=21;   // интервал (SM-2) или стабильность (FSRS) от 3 недель - «в долгой памяти»
 // к повторению / новые / в долгой памяти - по расписанию, выбранному переключателем беты
-export const dueInfo=deck=>{ let due=0,fresh=0,long=0;
-  deck.cards.forEach(c=>{ const s=settings.beta?deck.fsrsState(c):deck.srs(c); if(!s){ fresh++; return; }
-    if(isDue(deck,c)) due++; if((settings.beta?s.stab:s.int)>=LONG_DAYS) long++; });
+export const dueInfo=deck=>{ let due=0,fresh=0,long=0; const B=betaOn(deck);
+  deck.cards.forEach(c=>{ const s=B?fsOf(deck,c):smOf(deck,c); if(!s){ fresh++; return; }
+    if(isDue(deck,c)) due++; if((B?s.stab:s.int)>=LONG_DAYS) long++; });
   return {due,fresh,long}; };
 

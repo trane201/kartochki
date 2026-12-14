@@ -6,7 +6,8 @@ import { SB, bindSeg, groupSettings, seg, soundSeg, tipBtn } from "../ui.js";
 import { $, $$, LS, app, esc, plural, shuffle, toast } from "../util.js";
 
 export function numDeck(cards){ const known=new Set();
-  return {title:"Числа",back:"#/numbers",backLabel:"К числам",testHref:"#/numbers/choice",cards,idsStr:"numbers",q:"",noStar:true,progs:{},
+  // noBeta - тренажёр чисел в научном режиме не участвует: обычные «Знаю / Не знаю», без порядка FSRS и 4 оценок
+  return {title:"Числа",back:"#/numbers",backLabel:"К числам",testHref:"#/numbers/choice",cards,idsStr:"numbers",q:"",noStar:true,noBeta:true,progs:{},
     isKnown:c=>known.has(c.id),setKnown(c,v){ v?known.add(c.id):known.delete(c.id); },isStar:()=>false,toggleStar:()=>false,
     miss(){},unmiss(){},srs:()=>null,setSrs(){},save(){},flushAll(){}}; }
 export const NUM_MODES=[["cards","Карточки 0-10","Число ↔ иероглиф, пиньинь и озвучка"],["build","Сборка числа","Соберите число из иероглифов"],

@@ -1,7 +1,6 @@
-import { leech } from "./deck.js";
+import { betaOn, fsOf, leech } from "./deck.js";
 import { HANZI, decompHtml, hz, loadHanzi } from "./hanzi.js";
 import { pHtml } from "./pinyin.js";
-import { settings } from "./settings.js";
 import { FSRS_FAMILIAR_S, FSRS_LEECH, fsDay, fsRetr } from "./srs.js";
 import { spkBtn } from "./tts.js";
 import { backLabel, noteHtml } from "./ui.js";
@@ -11,16 +10,18 @@ import { $, app, esc, plural, shuffle, today } from "./util.js";
    Пока режим выключен, ничего отсюда не действует - тренажёры работают как раньше.
    Включён: карточки идут по приоритету FSRS (fsOrder), ошибка возвращается через 3-5 вопросов до верного ответа (не больше 3 раз,
    runBetaQuiz), после ошибки - разбор с озвучкой (cfg.rich), похожие неправильные варианты (deck.similar), «трудные» карточки
-   помечаются и в конце предлагается «Разобрать трудные». Каждый ответ, в том числе на возврате, обновляет FSRS (deck.fsrsReview). */
+   помечаются и в конце предлагается «Разобрать трудные». Каждый ответ, в том числе на возврате, обновляет FSRS (deck.fsrsReview).
+   Колода с noBeta («Числа») в научном режиме не участвует: beta(deck) - false. У колоды без fsrsState расписания нет (fsOf - null):
+   все карточки «новые», не трудные и не знакомые - функции ниже не падают. */
 export const BETA_RET_MIN=3, BETA_RET_MAX=5, BETA_RETURNS=3;   // ошибка возвращается через 3-5 вопросов, не больше 3 раз
 export const FSRS_SOON_DAYS=3;     // «скоро срок» - в ближайшие 3 дня
 export const FSRS_HARD_DIFF=7;     // «трудная» для порядка: сложность FSRS от 7 из 10 или «пиявка»
-export const beta=()=>!!settings.beta;
+export const beta=deck=>betaOn(deck);   // научный режим для этой колоды
 
 /* Группы приоритета: 0 - срок подошёл (меньше вероятность вспомнить - раньше), 1 - трудные, 2 - срок в ближайшие дни,
    3 - новые, 4 - остальные (раньше срок - раньше). shuffle - перемешать внутри одинакового приоритета, иначе - исходный порядок. */
 export function fsPrio(deck,c,t=today()){
-  const x=deck.fsrsState(c);
+  const x=fsOf(deck,c);
   if(!x) return [3,0];
   const d=fsDay(x.due), r=Math.round(fsRetr(x)*20);   // вероятность вспомнить - ступенями по 5%
   if(d<=t) return [0,r];
@@ -33,12 +34,12 @@ export function fsOrder(deck,cards,shuf){
   const key=new Map(cards.map(c=>[c,fsPrio(deck,c,t)]));
   return cards.slice().sort((a,b)=>{ const x=key.get(a), y=key.get(b); return x[0]-y[0]||x[1]-y[1]||(shuf?rnd.get(a)-rnd.get(b):idx.get(a)-idx.get(b)); });
 }
-export const isLeech=(deck,c)=>!!deck.fsrsState&&leech(deck.fsrsState(c));
+export const isLeech=(deck,c)=>leech(fsOf(deck,c));
 export const LEECH_BADGE=`<span class="badge warn leech" title="Карточку часто забывают">⚠ трудная карточка</span>`;
 // знакомая карточка (повторение, стабильность от 3 дней) - её часть времени спрашиваем в режиме «вспомни сам»
-export const familiar=(deck,c)=>{ const y=deck.fsrsState(c); return !!y&&(y.state===2||y.state===3)&&y.stab>=FSRS_FAMILIAR_S; };
+export const familiar=(deck,c)=>{ const y=fsOf(deck,c); return !!y&&(y.state===2||y.state===3)&&y.stab>=FSRS_FAMILIAR_S; };
 // подготовка колоды к занятию в научном режиме: похожие варианты (для китайского нужен разбор иероглифов hanzi.json)
-export async function betaDeck(deck){ deck.similar=beta(); if(deck.similar&&!HANZI&&deck.hasZh) await loadHanzi(); return deck; }
+export async function betaDeck(deck){ deck.similar=beta(deck); if(deck.similar&&!HANZI&&deck.hasZh) await loadHanzi(); return deck; }
 
 /* Занятие с возвратом ошибок (тест, ввод, аудирование, тоны в научном режиме): base - карточки по порядку, ask(c, meta) - вопрос.
    Счёт - по первым ответам; в итоге - «Ошибки», «Разобрать трудные». */

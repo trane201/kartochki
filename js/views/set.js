@@ -1,4 +1,4 @@
-import { dueInfo, forecast7, forecastHtml, leech, loadDeck } from "../deck.js";
+import { dueInfo, forecast7, forecastHtml, fsOf, leech, loadDeck } from "../deck.js";
 import { exportCsv, exportXlsx } from "../files.js";
 import { HANZI, decompHtml, hasPron, hz, loadHanzi, pronHtml } from "../hanzi.js";
 import { kindName, labels, setLabel } from "../kinds.js";
@@ -18,7 +18,7 @@ export async function viewSet(id){
   const known=deck.cards.filter(deck.isKnown).length, N=s.cards.length;
   const di=dueInfo(deck), stars=deck.cards.filter(deck.isStar).length;
   if(!own) store.saveProgress(id,{title:s.title,opened:Date.now()});
-  const rowHtml=c=>`<tr data-cid="${esc(c.id)}"><td>${hz(c.t,c.kind)}${spkBtn(c,"inline")}${settings.beta&&leech(deck.fsrsState(c))?` <span class="badge warn" title="Часто забывается">трудная</span>`:""}${pronHtml(c)}</td><td>${esc(c.d)}${noteHtml(c)}</td><td class="acts">${starHtml(deck.isStar(c))}${own?`<button class="iconb" data-edit title="Изменить карточку" aria-label="Изменить">✎</button>`:""}</td></tr>`;
+  const rowHtml=c=>`<tr data-cid="${esc(c.id)}"><td>${hz(c.t,c.kind)}${spkBtn(c,"inline")}${settings.beta&&leech(fsOf(deck,c))?` <span class="badge warn" title="Часто забывается">трудная</span>`:""}${pronHtml(c)}</td><td>${esc(c.d)}${noteHtml(c)}</td><td class="acts">${starHtml(deck.isStar(c))}${own?`<button class="iconb" data-edit title="Изменить карточку" aria-label="Изменить">✎</button>`:""}</td></tr>`;
   // длинный список рисуем частями: первые строки сразу, остальные - следом, не задерживая показ страницы (тихое обновление - целиком)
   const first=loading.quiet?Infinity:SET_ROWS_FIRST;
   app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a>${s.folder?` <span class="muted">· ${esc(s.folder)}</span>`:""}</p>
@@ -26,7 +26,7 @@ export async function viewSet(id){
     <div id="novoice"></div>${s.description?`<p class="muted">${esc(s.description)}</p>`:""}${betaToggle()}
     <div class="panel"><div class="row" style="justify-content:space-between"><span>${plural(N,"карточка","карточки","карточек")}</span><span class="muted small">знаю ${known} из ${N} · в долгой памяти ${di.long}</span></div>
     <div class="progress"><i style="width:${N?di.long/N*100:0}%"></i><i class="b" style="width:${N?Math.max(0,known-di.long)/N*100:0}%"></i></div>
-    ${settings.beta?`<p class="small" style="margin:10px 0 4px"><b>Сегодня к повторению: ${di.due}</b> <span class="badge">бета</span></p>${forecastHtml(forecast7(deck.cards.map(deck.fsrsState)))}`:""}</div>
+    ${settings.beta?`<p class="small" style="margin:10px 0 4px"><b>Сегодня к повторению: ${di.due}</b> <span class="badge">бета</span></p>${forecastHtml(forecast7(deck.cards.map(c=>fsOf(deck,c))))}`:""}</div>
     <div class="modes">
       <a class="panel mode" href="#/study/${id}/review"><b>Повторение${tipBtn("review")}</b><span class="muted small">${di.due?`<span class="badge warn">${di.due} к повторению</span> `:""}${di.fresh?`новых: ${di.fresh}`:di.due?"":"на сегодня всё"}</span></a>
       <a class="panel mode" href="#/study/${id}/cards"><b>Карточки${tipBtn("cards")}</b><span class="muted small">Переворачивайте и отмечайте, что знаете</span></a>

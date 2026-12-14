@@ -3,9 +3,9 @@
 
     python tests/test_modes.py
 """
-import asyncio, json, sys, time
+import asyncio, json, random, sys, time
 from playwright.async_api import async_playwright
-from helpers import IPHONE, OVERFLOW, Checks, answer_q, demo_page, launch, put_set, server
+from helpers import IPHONE, OVERFLOW, Checks, answer_all, answer_q, demo_page, launch, put_set, server
 
 check = Checks()
 WORDS = [("水", "shuǐ", "вода"), ("火", "huǒ", "огонь"), ("山", "shān", "гора"), ("口", "kǒu", "рот"), ("人", "rén", "человек"),
@@ -421,6 +421,76 @@ async def numbers_build_tests(browser, url):
         await ctx.close()
 
 
+# ---------- Научный режим и «искусственные» колоды: «Числа» (noBeta) и «Предложения» ----------
+async def at_result(pg):
+    return await pg.evaluate("!!document.querySelector('#ag,.score')||/Круг пройден/.test(document.body.innerText)")
+
+
+async def beta_artificial_tests(browser, url):
+    print("\n--- научный режим: «Числа» и «Предложения» ---")
+    from test_phrases import CARDS as PH_CARDS, answer as ph_answer, qinfo as ph_qinfo
+    ctx, pg = await page(browser, {"beta": True}, put_set("ph", PH_CARDS, "Слова урока", lang="zh") + ";")
+    await go(pg, url, "#/", ".setcard")
+    # защита beta.js и deck.js: колода без fsrsState/setFsrs - расписания нет, ошибок нет
+    r = await pg.evaluate("""(async()=>{ const b=await import('./js/beta.js'), d=await import('./js/deck.js'); const cs=[{id:'a'},{id:'b'}], k={cards:cs,srs:()=>null};
+      try{ return {prio:b.fsPrio(k,cs[0]), order:b.fsOrder({},cs,true).length, fam:b.familiar({},cs[0]), leech:b.isLeech({},cs[0]), due:d.isDue({},cs[0]),
+        info:d.dueInfo(k), next:d.nextDueDay(k), on:b.beta({}), off:b.beta({noBeta:true})}; }catch(e){ return {err:String(e)}; } })()""")
+    if "err" in r: check(False, f"научный режим: колода без fsrsState - ошибка {r['err']}"); r = {"prio": [3, 0], "order": 2, "fam": 0, "leech": 0, "due": 0, "info": {"fresh": 2}, "next": None, "on": 1, "off": 0}
+    check(r["prio"] == [3, 0] and r["order"] == 2 and not r["fam"] and not r["leech"] and not r["due"] and r["info"]["fresh"] == 2 and r["next"] is None,
+          f"научный режим: колода без fsrsState - карточки новые, без ошибок {r}")
+    check(r["on"] and not r["off"], "научный режим: колода с noBeta в нём не участвует")
+    # «Числа»: все режимы до итога
+    await go(pg, url, "#/numbers/cards"); await pg.wait_for_timeout(500)
+    check(await pg.query_selector("#card") is not None, f"«Числа» → «Карточки 0-10» открываются в научном режиме {pg.errs[:1]}")
+    check(await pg.query_selector("[data-cg]") is None and await pg.query_selector("#yes") is not None,
+          "«Числа» → «Карточки 0-10» в научном режиме: обычные «Знаю / Не знаю», без 4 оценок")
+    for _ in range(30):
+        if not await pg.query_selector("#yes"): break
+        await pg.click("#yes"); await pg.wait_for_timeout(60)
+    check(await at_result(pg), "«Числа» → «Карточки 0-10»: пройдены до итога")
+    for mode in ("build", "read", "choice"):
+        await go(pg, url, f"#/numbers/{mode}", "#go"); await pg.click("#go"); await pg.wait_for_timeout(200)
+        await answer_all(pg)
+        check(await at_result(pg), f"«Числа» → {mode} в научном режиме: пройден до итога")
+    await go(pg, url, "#/numbers/endless", "#go"); await pg.click("#go"); await pg.wait_for_timeout(200)
+    for _ in range(12):
+        if await pg.query_selector(".nbuild"):   # сборка числа: одна кнопка и «Проверить» (ошибка - возвращается)
+            await pg.click("#af .keypad button >> nth=0"); await pg.click("#chk"); await pg.wait_for_timeout(40); await pg.click("#nx"); await pg.wait_for_timeout(40)
+        elif not await answer_q(pg, lambda c: random.random() < 0.7): break
+    await pg.click("#stop"); await pg.wait_for_timeout(300)
+    check(await at_result(pg), "«Числа» → «Бесконечный» в научном режиме: «Стоп» и итог")
+    # «Предложения»: каждый вид задания до итога (ошибки возвращаются - научный режим)
+    for t in ("build", "tr", "listen", "reply"):
+        await pg.evaluate(f"localStorage.setItem('kartochki_phrases_opts',JSON.stringify({{types:['{t}'],n:'5',known:'sets'}}))")
+        await go(pg, url, "#/phrases/go"); await pg.wait_for_timeout(900)
+        seen, n = set(), 0
+        for n in range(40):
+            i = await ph_qinfo(pg)
+            if not i: break
+            seen.add(i["t"]); await ph_answer(pg, n % 3 != 0)
+        check(await at_result(pg) and seen, f"«Предложения» → {t} в научном режиме: пройдено до итога ({n} заданий, {seen})")
+    # «Разобрать трудные» на картах «Предложений»: все предложения - «пиявки»
+    from test_phrases import BANK as PH_BANK
+    fs = {x["id"]: {"due": 0, "stab": 1, "diff": 8, "reps": 10, "lapses": 7, "state": 2, "last": 0, "step": 0} for x in PH_BANK["items"]}
+    await pg.evaluate(f"localStorage.setItem('kartochki_progress_v1',{json.dumps(json.dumps({'_phrases': {'known': [], 'srs': {}, 'fsrs': fs, 'miss': {}, 'starred': []}}))})")
+    await pg.evaluate("localStorage.setItem('kartochki_phrases_opts',JSON.stringify({types:['tr'],n:'5'}))")
+    await pg.reload(); await pg.wait_for_timeout(800)
+    await go(pg, url, "#/phrases/go"); await pg.wait_for_timeout(900)
+    for _ in range(20):
+        if not await ph_qinfo(pg): break
+        await ph_answer(pg, True)
+    lch = await pg.query_selector("#lch")
+    check(lch is not None, "«Предложения»: в итоге «Разобрать трудные»")
+    if lch:
+        await lch.click(); await pg.wait_for_timeout(400); await pg.click("#rc"); await pg.wait_for_timeout(300)
+        for _ in range(12):
+            if await pg.query_selector("#rshow"): await pg.click("#rshow"); await pg.click("[data-rg='2']"); await pg.wait_for_timeout(40)
+            if await pg.query_selector("#nx"): await pg.click("#nx"); await pg.wait_for_timeout(40)
+        check(await at_result(pg), "«Разобрать трудные» в «Предложениях»: «вспомни сам» до итога")
+    check(not pg.errs, f"научный режим в «Числах» и «Предложениях»: без ошибок в консоли {pg.errs[:3]}")
+    await ctx.close()
+
+
 # ---------- Вёрстка занятия: шапка в одну строку, иероглиф и пиньинь в вариантах ----------
 LAYOUT_WORDS = [("日语", "Rìyǔ", "японский язык"), ("书", "shū", "книга"), ("课本", "kèběn", "учебник"), ("就是", "jiùshì", "именно, как раз"),
                 ("留学生", "liúxuéshēng", "иностранный студент"), ("谢谢", "xièxie", "спасибо"), ("学习", "xuéxí", "учить"), ("我们", "wǒmen", "мы")]
@@ -479,6 +549,7 @@ async def main():
             await numbers_settings_tests(browser, url)
             await numbers_build_tests(browser, url)
             await layout_tests(browser, url)
+            await beta_artificial_tests(browser, url)
         await browser.close()
     sys.exit(check.finish("ИТОГ (тренажёры и настройки)"))
 

@@ -33,7 +33,7 @@ export function viewExam(deck){
   const start=()=>{
     calc(); const n=opt.n==="all"?maxN:+opt.n, used=new Map(), plan=[];
     // научный режим: из подходящих карточек берётся самая приоритетная по FSRS (возвратов и подсказок в экзамене нет)
-    const rank=beta()?new Map(fsOrder(deck,deck.cards,true).map((c,k)=>[c,k])):null;
+    const rank=beta(deck)?new Map(fsOrder(deck,deck.cards,true).map((c,k)=>[c,k])):null;
     let tq=shuffle(types);
     for(let k=0;k<n;k++){
       if(!tq.length) tq=shuffle(types);

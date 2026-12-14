@@ -300,7 +300,7 @@ export function trainer(deck,{title,key,defaults,form,types,intro,tonesReq}){
   const start=()=>{
     const src=pool(), n=opt.n==="all"?src.length:+opt.n;
     // научный режим: карточки по приоритету FSRS, ошибки возвращаются до верного ответа
-    if(beta()) return runBetaQuiz(deck,fsOrder(deck,src,true).slice(0,n),c=>makeQ(pickType(c),c,deck),
+    if(beta(deck)) return runBetaQuiz(deck,fsOrder(deck,src,true).slice(0,n),c=>makeQ(pickType(c),c,deck),
       {tonesReq:()=>typeof tonesReq==="function"?tonesReq(opt):tonesReq,settings:settingsPanel,act:{again:start,setup,title}});
     const cards=shuffle(src).slice(0,n);
     runList(deck,cards.map(c=>()=>makeQ(pickType(c),c,deck)),

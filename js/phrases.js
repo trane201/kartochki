@@ -1,5 +1,5 @@
 import { beta, fsOrder } from "./beta.js";
-import { progDue } from "./deck.js";
+import { fsOf, progDue } from "./deck.js";
 import { hz, hzPy } from "./hanzi.js";
 import { isPhraseSet, setKind } from "./kinds.js";
 import { SYL_RE, toneHtml } from "./pinyin.js";
@@ -203,7 +203,7 @@ export async function phDaily(){
   const o=phOpt(), d=await phLoad(o); if(!d.src.sets.length) return null;
   const cards=[...d.sents,...d.pairs].filter(u=>phTypesFor(u,o.types).length).map(phCard); if(!cards.length) return null;
   const deck=await phDeck(), t=today();
-  const due=cards.filter(c=>{ if(beta()){ const x=deck.fsrsState(c); return !!x&&fsDay(x.due)<=t; } const r=deck.srs(c); return !!r&&r.due<=t; });
+  const due=cards.filter(c=>{ if(beta(deck)){ const x=fsOf(deck,c); return !!x&&fsDay(x.due)<=t; } const r=deck.srs(c); return !!r&&r.due<=t; });
   const fresh=shuffle(cards.filter(c=>!deck.srs(c)&&!deck.pr.fsrs[c.id]));
   const pick=[...phOrder(deck,due),...fresh].slice(0,PH_DAILY);
   return pick.length?{cards:pick,deck,env:{bank:d.bank,deck,pool:d.sents,pairs:d.pairs,isKnown:d.ctx.isKnown}}:null;
@@ -263,7 +263,7 @@ export function phTypesFor(u,types){
 }
 // порядок занятия: научный режим - приоритет FSRS; иначе - сначала к повторению и новые, затем остальные
 export function phOrder(deck,cards){
-  if(beta()) return fsOrder(deck,cards,true);
+  if(beta(deck)) return fsOrder(deck,cards,true);
   const t=today(), due=[], fresh=[], rest=[];
   cards.forEach(c=>{ const s=deck.srs(c); (!s?fresh:s.due<=t?due:rest).push(c); });
   return [...shuffle(due),...shuffle(fresh),...rest.sort((a,b)=>deck.srs(a).due-deck.srs(b).due)];
