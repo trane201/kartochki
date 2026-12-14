@@ -11,6 +11,12 @@ export function loadXLSX(){
   return xlsxP ||= new Promise((res,rej)=>{ const sc=document.createElement("script"); sc.src="xlsx.mini.min.js";
     sc.onload=()=>res(window.XLSX); sc.onerror=()=>{ xlsxP=null; rej(new Error("Не удалось загрузить модуль Excel")); }; document.head.appendChild(sc); });
 }
+// полная библиотека SheetJS (со старым форматом Excel .xls) - только когда выбран .xls; она заменяет сокращённую
+let xlsxFullP=null;
+export function loadXLSXFull(){
+  return xlsxFullP ||= new Promise((res,rej)=>{ const sc=document.createElement("script"); sc.src="lib/xlsx.full.min.js";
+    sc.onload=()=>{ xlsxP=Promise.resolve(window.XLSX); res(window.XLSX); }; sc.onerror=()=>{ xlsxFullP=null; rej(new Error("Не удалось загрузить модуль Excel")); }; document.head.appendChild(sc); });
+}
 export function download(blob,name){ const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },2000); }
 export const safeName=t=>String(t).replace(/[\\/:*?"<>|]+/g," ").trim().slice(0,80)||"набор";
 export const setRows=set=>{ const L=labels(setKind(set)); return [[L.T,L.P||"Транскрипция",L.D,"Заметка"],...set.cards.map(c=>[c.t,c.p||"",c.d,c.n||""])]; };
@@ -25,13 +31,18 @@ export function exportCsv(set){
     return /[",\n;]/.test(v)?`"${v.replace(/"/g,'""')}"`:v; };
   download(new Blob(["﻿"+setRows(set).map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}),safeName(set.title)+".csv");
 }
+// первая ячейка строки заголовков колонок
+export const TABLE_HEAD=/^(термин|иероглиф|term|word|слово|hanzi|汉字|front|понятие|вопрос)/i;
+// строки листа: ячейки - текст без переносов и табуляций, пустые строки убраны
+export const sheetRows=(X,ws)=>X.utils.sheet_to_json(ws,{header:1,defval:"",raw:false}).map(r=>r.map(v=>String(v).replace(/[\t\r\n]+/g," ").trim())).filter(r=>r.some(Boolean));
+// один файл в редактор: первый лист (весь список наборов - js/import.js)
 export async function readTableFile(file){
   const n=file.name.toLowerCase();
   if(n.endsWith(".txt")) return {text:await file.text()};
-  const X=await loadXLSX();
+  const X=n.endsWith(".xls")?await loadXLSXFull():await loadXLSX();
   const wb=/\.(csv|tsv)$/.test(n)?X.read(await file.text(),{type:"string"}):X.read(await file.arrayBuffer(),{type:"array"});
-  const rows=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:"",raw:false}).map(r=>r.map(v=>String(v).replace(/[\t\r\n]+/g," ").trim())).filter(r=>r.some(Boolean));
-  if(rows.length&&/^(термин|иероглиф|term|word|слово|hanzi|汉字|front|понятие|вопрос)/i.test(rows[0][0]||"")) rows.shift();
+  const rows=sheetRows(X,wb.Sheets[wb.SheetNames[0]]);
+  if(rows.length&&TABLE_HEAD.test(rows[0][0]||"")) rows.shift();
   return {rows};
 }
 export async function backupAll(){
