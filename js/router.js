@@ -14,7 +14,8 @@ const lazy=(path,name)=>(...a)=>{ const live=alive(); return import(path).then(m
 const viewLogin=lazy("./views/login.js","viewLogin"), viewEditor=lazy("./views/editor.js","viewEditor"),
   viewSet=lazy("./views/set.js","viewSet"), viewStats=lazy("./views/stats.js","viewStats"),
   viewDaily=lazy("./trainers/daily.js","viewDaily"), viewNumbers=lazy("./trainers/numbers.js","viewNumbers"), viewPhrases=lazy("./trainers/phrases.js","viewPhrases"),
-  viewHelp=lazy("./views/help.js","viewHelp"), viewAdmin=lazy("./admin.js","viewAdmin");
+  viewHelp=lazy("./views/help.js","viewHelp"), viewAdmin=lazy("./admin.js","viewAdmin"),
+  viewImport=lazy("./views/import.js","viewImport");
 export const openFeedback=()=>import("./feedback.js").then(m=>m.openFeedback());
 // режим занятия -> [модуль, функция]
 const TRAINERS={cards:["cards","viewCards"],test:["basic","viewTest"],write:["basic","viewWrite"],listen:["basic","viewListen"],tones:["basic","viewTones"],
@@ -46,7 +47,7 @@ window.addEventListener("offline",()=>{ renderHeader(); toast("Нет интер
 /* ---------- Маршруты ---------- */
 export let routeId=0;
 export const alive=()=>{ const r=routeId; return ()=>r===routeId; };   // отложенные действия выполняются, только если страница не сменилась
-export let leaveGuard=null, curHash=location.hash;   // leaveGuard() -> true, если на странице есть несохранённые изменения
+export let leaveGuard=null, curHash=location.hash;   // leaveGuard() -> true (или текст вопроса), если на странице есть несохранённые изменения
 export const setLeaveGuard=f=>{ leaveGuard=f; };
 window.addEventListener("beforeunload",e=>{ if(leaveGuard&&leaveGuard()){ e.preventDefault(); e.returnValue=""; } });
 /* Состояние страницы хранится в её записи истории (history.state): выбранные наборы, прокрутка, откуда пришли.
@@ -63,7 +64,8 @@ document.addEventListener("click",e=>{
   if(a.textContent.trim().startsWith("←")&&hs().from===a.getAttribute("href")&&history.length>1){ e.preventDefault(); history.back(); }
 },true);
 export async function route(){
-  if(leaveGuard&&location.hash!==curHash&&leaveGuard()&&!confirm("Изменения в наборе не сохранены. Уйти без сохранения?")){
+  const lg=leaveGuard&&location.hash!==curHash&&leaveGuard();
+  if(lg&&!confirm(typeof lg==="string"?lg:"Изменения в наборе не сохранены. Уйти без сохранения?")){
     history.replaceState(null,"",curHash||"#/"); return; }   // остаёмся в редакторе
   const prevHash=curHash;
   leaveGuard=null; curHash=location.hash;
@@ -84,6 +86,7 @@ export async function route(){
     if(p[0]==="feedback") return location.replace("#/admin/feedback");   // старый адрес - вкладка «Отзывы» панели
     if(p[0]==="admin") return needAuth()&&await viewAdmin(p[1]||"users",p[2]&&decodeURIComponent(p[2]));
     if(p[0]==="new") return needAuth()&&await viewEditor(null);
+    if(p[0]==="import") return needAuth()&&await viewImport();
     if(p[0]==="edit") return needAuth()&&await viewEditor(p[1]);
     if(p[0]==="stats"){ await viewStats(); return restoreScroll(); }
     if(p[0]==="numbers"){ await viewNumbers(p[1]); return restoreScroll(); }

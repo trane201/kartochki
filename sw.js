@@ -17,12 +17,12 @@ const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 const KAITI = "./fonts/kaiti/";
 // Модули приложения (js/) - все, включая тренажёры, которые грузятся по требованию:
 // иначе без интернета не открылся бы тренажёр, в который ещё не заходили. Новый модуль - добавить сюда.
-const MODULES = ["./js/daily.js","./js/beta.js","./js/admin.js", "./js/deck.js", "./js/feedback.js", "./js/files.js", "./js/hanzi.js", "./js/help-texts.js", "./js/kinds.js", "./js/main.js", "./js/onboard.js",
+const MODULES = ["./js/daily.js","./js/beta.js","./js/admin.js", "./js/deck.js", "./js/feedback.js", "./js/files.js", "./js/import.js", "./js/hanzi.js", "./js/help-texts.js", "./js/kinds.js", "./js/main.js", "./js/onboard.js",
   "./js/numbers.js", "./js/phrases.js", "./js/pinyin.js", "./js/quiz.js", "./js/router.js", "./js/settings.js",
   "./js/sfx.js", "./js/srs.js", "./js/state.js", "./js/stats.js", "./js/store.js",
   "./js/trainers/basic.js", "./js/trainers/cards.js", "./js/trainers/daily.js", "./js/trainers/endless.js", "./js/trainers/exam.js",
   "./js/trainers/match.js", "./js/trainers/numbers.js", "./js/trainers/phrases.js", "./js/trainers/review.js", "./js/tts.js", "./js/ui.js",
-  "./js/util.js", "./js/views/editor.js", "./js/views/help.js", "./js/views/home.js", "./js/views/login.js", "./js/views/set.js",
+  "./js/util.js", "./js/views/editor.js", "./js/views/help.js", "./js/views/home.js", "./js/views/import.js", "./js/views/login.js", "./js/views/set.js",
   "./js/views/stats.js"];
 // файлы сайта - одна версия: обновляются только все вместе
 const APP = ["./", "./index.html", "./css/app.css", "./config.js", "./icon-180.png", "./ts-fsrs.umd.js", "./changelog.json", ...MODULES];
@@ -117,6 +117,7 @@ self.addEventListener("fetch", e => {
 
   if (url.origin === location.origin) {
     if (url.pathname.includes("/fonts/kaiti/")) e.respondWith(fromCache(req, false));              // части шрифта не меняются
+    else if (url.pathname.includes("/lib/")) e.respondWith(fromCache(req, false));             // библиотеки импорта (Excel .xls, Anki .apkg): грузятся при первом выборе файла, дальше - из кэша, без сети
     else if (req.mode === "navigate" && APP_URLS.has(url.origin + url.pathname)) e.respondWith(applyNext().catch(() => {}).then(() => fromCache(new Request("./"), false)));
     else if (APP_URLS.has(url.origin + url.pathname)) e.respondWith(fromCache(req, false));     // версия сайта обновляется целиком (check)
     else e.respondWith(fromCache(req, true));   // остальное (hanzi.json, xlsx и др.): из кэша, в фоне - свежая копия
