@@ -9,6 +9,7 @@ import { MAX_CARDS } from "./util.js";
    текст - по заголовкам «# Название» (папка - «# Папка / Название»), Excel - по листам и колонке «Набор»,
    Quizlet и Anki - см. ниже. Строки карточек разбирают те же parseCards / parsePhrases, что и вставка в редакторе:
    у текста - строки как есть, у таблиц - ячейки через табуляцию («термин\tтранскрипция\tперевод // заметка»). */
+export const IMPORT_TEXT_KEY="kartochki_import_text";   // sessionStorage: текст из редактора («Открыть импорт наборов»)
 export const IMPORT_HEAD=/^#\s+(\S.*?)\s*$/;            // «# Название»: решётка, пробел, название (служебные строки Anki «#html:true» - без пробела)
 export const SET_COL=/^(набор|set|deck|колода)$/i;      // колонка Excel, по которой лист делится на наборы
 export const IMPORT_EXT=/\.(txt|csv|tsv|xlsx|xls|apkg|json)$/i;
@@ -18,7 +19,9 @@ export const baseName=n=>String(n||"").replace(/\.[^.]+$/,"").trim();
 export function splitTitle(s){ s=String(s||"").trim(); const i=s.lastIndexOf(" / "); return i>0?{folder:s.slice(0,i).trim(),title:s.slice(i+3).trim()}:{folder:"",title:s}; }
 
 let seq=0;
-const rawSet=(src,o)=>({key:src.id+":"+(seq++),src,title:"",folder:"",untitled:false,...o});
+const rawSet=(src,o)=>({key:"",src,title:"",folder:"",untitled:false,...o});
+// ключ набора - источник и порядковый номер: при повторном разборе текста правки в предпросмотре остаются у своего набора
+const keyed=src=>{ src.sets.forEach((x,k)=>{ x.key=src.id+":"+k; }); return src; };
 
 /* Текст с заголовками «#»: строки до первого заголовка - отдельный набор (base - имя файла; у вставленного текста -
    «Без названия», название нужно ввести). Пустые строки пропускаются; номера строк - по исходному тексту. */
@@ -109,7 +112,7 @@ export async function readImportFiles(files){
     try{
       if(n.endsWith(".json")){ backups.push(f); continue; }
       if(n.endsWith(".txt")){ sources.push(textSource(await f.text(),f.name,base)); continue; }
-      if(/\.(csv|tsv|xlsx|xls)$/.test(n)){ const src={id:"f"+(seq++),name:f.name,type:"table"}; src.sets=tableSets(src,await readSheets(f),base); sources.push(src); continue; }
+      if(/\.(csv|tsv|xlsx|xls)$/.test(n)){ const src={id:"f"+(seq++),name:f.name,type:"table"}; src.sets=tableSets(src,await readSheets(f),base); sources.push(keyed(src)); continue; }
       if(n.endsWith(".apkg")){ sources.push(await apkgSource(f)); continue; }
       errors.push({name:f.name,msg:"этот тип файла не поддерживается"});
     }catch(e){ errors.push({name:f.name,msg:e.message||String(e)}); }
@@ -117,9 +120,9 @@ export async function readImportFiles(files){
   return {sources,backups,errors};
 }
 // текст (вставленный или .txt): наборы по заголовкам «#»
-export function textSource(text,name,base){
-  const src={id:(name?"f":"t")+(seq++),name:name||"Текст",type:"text",text};
-  src.sets=headerSets(src,text,base); return src;
+export function textSource(text,name,base,id){
+  const src={id:id||"f"+(seq++),name:name||"Текст",type:"text",text};
+  src.sets=headerSets(src,text,base); return keyed(src);
 }
 // .apkg - в следующей версии
 export async function apkgSource(){ throw new Error("формат Anki пока не поддерживается"); }

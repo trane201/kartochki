@@ -1,4 +1,5 @@
 import { parseCards, parsePhrases, readTableFile } from "../files.js";
+import { IMPORT_HEAD, IMPORT_TEXT_KEY } from "../import.js";
 import { hasPron } from "../hanzi.js";
 import { KINDS, LANG_LIST, detectKind, isOther, kindName, labels, setKind, setVoice } from "../kinds.js";
 import { pHtml } from "../pinyin.js";
@@ -66,6 +67,7 @@ export async function viewEditor(id){
     <p class="muted small" style="margin:0 0 8px" id="fh"></p>
     <p class="muted small" style="margin:0 0 8px" id="nh"></p>
     <div class="row" style="margin:0 0 8px"><button class="btn small" type="button" id="impb">Загрузить из файла (Excel, CSV, TXT)</button><input type="file" id="impf" accept=".xlsx,.csv,.tsv,.txt" hidden><span class="muted small" id="impi"></span></div>
+    <div id="multi"></div>
     <textarea id="tx">${esc(text)}</textarea>
     <div class="row" style="margin-top:10px" id="spw"><span class="small muted">Разделитель:</span>
       <select id="sp" style="width:auto"><option value="auto">Определить автоматически</option><option value="tab">Табуляция (Excel, Quizlet)</option>
@@ -92,7 +94,7 @@ export async function viewEditor(id){
     $("#pv").innerHTML=(bad.length?`<div class="err">Не распознаны строки: ${bad.slice(0,15).join(", ")}${bad.length>15?"…":""}. ${kind==="phr"?"Строка начинается с фразы иероглифами, дальше = пиньинь (необязательно) и тире перед переводом.":`Проверьте разделитель между ${L.ti} и ${kind==="none"?"определением":"переводом"}.`}</div>`:"")+
       (kind==="phr"&&cards.length&&segFn?`<p class="muted small" style="margin:0 0 6px">Слова разделены точками - так фразу разобьёт тренажёр «Предложения». Если неверно, разделите слова пробелами.</p>`:"")+
       (cards.length?`<div class="panel" style="padding:4px 8px"><table>${cards.slice(0,PREVIEW_ROWS).map((c,i)=>`<tr><td class="n">${i+1}</td><td>${kind==="phr"&&segFn?segFn(c.t):esc(c.t)}</td>${cols===3||kind==="phr"?`<td class="muted">${pHtml({...c,kind:kind||"mix"})}</td>`:""}<td>${esc(c.d)}${noteHtml(c)}</td></tr>`).join("")}</table>${cards.length>300?`<p class="muted small center">…и ещё ${cards.length-300}</p>`:""}</div>`:"");
-    suggest(cards);
+    suggest(cards); multiHint();
     return {cards,bad};
   };
   /* Тип набора: Китайский / Английский / Другой язык (+ язык) / Не язык; озвучка - отдельным флажком */
@@ -108,6 +110,16 @@ export async function viewEditor(id){
   // разбивка фраз на слова в предпросмотре - как в тренажёре «Предложения» (банк слов грузится при выборе типа)
   const loadSeg=()=>{ if(segFn) return; import("../phrases.js").then(async m=>{ await m.loadBank(); if(!lv()) return; const dict=m.termDict(mine);
     segFn=t=>m.phraseLines(t).map(l=>m.segText(l,dict).filter(w=>!m.PUNCT_RE.test(w)).map(w=>`<span lang="zh-CN">${esc(w)}</span>`).join(" · ")).join(" | "); if($("#tx")) upd(); }).catch(()=>{}); };
+  // строки «# Название» - похоже, здесь несколько наборов: текст переносится в импорт наборов
+  function multiHint(){
+    const box=$("#multi"); if(!box) return;
+    const has=$("#tx").value.split(/\r?\n/).some(l=>IMPORT_HEAD.test(l));
+    if(!has){ box.innerHTML=""; return; }
+    if($("#tomulti")) return;
+    box.innerHTML=`<div class="note row" style="justify-content:space-between;gap:8px;margin:0 0 8px"><span>Похоже, здесь несколько наборов: строки «# …» - их названия.</span>
+      <button class="btn small primary" type="button" id="tomulti">Открыть импорт наборов</button></div>`;
+    $("#tomulti").onclick=()=>{ try{ sessionStorage.setItem(IMPORT_TEXT_KEY,$("#tx").value); }catch{} setLeaveGuard(null); location.hash="#/import"; };
+  }
   // автоподсказка по полю термина: у нового набора - сразу, у старого - после правки списка; отклонённую не повторяем
   function suggest(cards){
     const box=$("#sug"); if(!box) return;

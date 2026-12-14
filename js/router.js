@@ -14,7 +14,8 @@ const lazy=(path,name)=>(...a)=>{ const live=alive(); return import(path).then(m
 const viewLogin=lazy("./views/login.js","viewLogin"), viewEditor=lazy("./views/editor.js","viewEditor"),
   viewSet=lazy("./views/set.js","viewSet"), viewStats=lazy("./views/stats.js","viewStats"),
   viewDaily=lazy("./trainers/daily.js","viewDaily"), viewNumbers=lazy("./trainers/numbers.js","viewNumbers"), viewPhrases=lazy("./trainers/phrases.js","viewPhrases"),
-  viewHelp=lazy("./views/help.js","viewHelp"), viewAdmin=lazy("./admin.js","viewAdmin");
+  viewHelp=lazy("./views/help.js","viewHelp"), viewAdmin=lazy("./admin.js","viewAdmin"),
+  viewImport=lazy("./views/import.js","viewImport");
 export const openFeedback=()=>import("./feedback.js").then(m=>m.openFeedback());
 // режим занятия -> [модуль, функция]
 const TRAINERS={cards:["cards","viewCards"],test:["basic","viewTest"],write:["basic","viewWrite"],listen:["basic","viewListen"],tones:["basic","viewTones"],
@@ -84,6 +85,7 @@ export async function route(){
     if(p[0]==="feedback") return location.replace("#/admin/feedback");   // старый адрес - вкладка «Отзывы» панели
     if(p[0]==="admin") return needAuth()&&await viewAdmin(p[1]||"users",p[2]&&decodeURIComponent(p[2]));
     if(p[0]==="new") return needAuth()&&await viewEditor(null);
+    if(p[0]==="import") return needAuth()&&await viewImport();
     if(p[0]==="edit") return needAuth()&&await viewEditor(p[1]);
     if(p[0]==="stats"){ await viewStats(); return restoreScroll(); }
     if(p[0]==="numbers"){ await viewNumbers(p[1]); return restoreScroll(); }
