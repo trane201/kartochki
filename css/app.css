@@ -75,7 +75,10 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--accent);outline-
 .impdyn .note,.impdyn .err{margin:10px 0 0}.impdyn select{width:auto;max-width:100%;margin:6px 0 0}
 .impcards{margin-top:10px;font-size:14px}.impcards td{padding:3px 8px 3px 0;vertical-align:top;overflow-wrap:anywhere}.impcards td:nth-child(2){overflow-wrap:normal;word-break:normal}
 .implist{padding-left:20px}.implist li{margin:4px 0;overflow-wrap:anywhere}
-.impsum{margin-top:6px}
+.impsum{margin-top:6px}.impferr{margin:4px 0 0}
+.impopt{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0 0 10px}.impopt summary{cursor:pointer;font-weight:600;min-height:32px;line-height:32px}
+.impopt label{margin-top:10px}.impsepc{margin:6px 0 0;max-width:220px}
+.impmap{margin:0 0 10px}.impmaprow{justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap}.impmaprow>span{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}.impmaprow select{width:auto;max-width:100%;margin:0}
 table{width:100%;border-collapse:collapse;font-size:15px}
 td{border-top:1px solid var(--line);padding:9px 8px;vertical-align:top;word-break:break-word}
 td:first-child{font-weight:600;width:40%}

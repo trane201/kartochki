@@ -119,13 +119,161 @@ export async function readImportFiles(files){
   }
   return {sources,backups,errors};
 }
-// текст (вставленный или .txt): наборы по заголовкам «#»
-export function textSource(text,name,base,id){
-  const src={id:id||"f"+(seq++),name:name||"Текст",type:"text",text};
-  src.sets=headerSets(src,text,base); return keyed(src);
+/* ---------- Текст и Quizlet ----------
+   Текст (вставленный или .txt): наборы по заголовкам «#». Разделители - как в «Экспорте» Quizlet: между термином и
+   определением (term: auto - все форматы вставки в редакторе, tab, comma, custom) и между карточками (card: nl - новая
+   строка, semi - точка с запятой, custom). Определяются сами (detectSeps), в предпросмотре можно выбрать (src.opt).
+   Не «авто» - первый разделитель в карточке заменяется табуляцией, дальше обычный разбор. Текст Anki - ankiTextSource. */
+const cardSep=o=>o.card==="semi"?";":o.card==="custom"?o.cardC||"":"";
+const termSep=o=>o.term==="comma"?",":o.term==="custom"?o.termC||"":o.term==="tab"?"\t":"";
+export function splitSeps(lines,o){
+  const cs=cardSep(o), ts=termSep(o);
+  let out=cs?lines.flatMap(l=>l.s.split(cs).map(s=>s.trim()).filter(Boolean).map(s=>({n:l.n,s}))):lines;
+  if(ts&&ts!=="\t") out=out.map(l=>{ const i=l.s.indexOf(ts); return i<0?l:{n:l.n,s:l.s.slice(0,i).trim()+"\t"+l.s.slice(i+ts.length).trim()}; });
+  return out;
 }
-// .apkg - в следующей версии
-export async function apkgSource(){ throw new Error("формат Anki пока не поддерживается"); }
+export function detectSeps(sets){
+  const ls=sets.flatMap(x=>x.lines||[]), det={term:"auto",card:"nl"};
+  if(!ls.length) return det;
+  const semi=ls.reduce((a,l)=>a+l.s.split(";").length-1,0);
+  if(semi>=3&&semi>=ls.length*2) det.card="semi";   // карточки в строку через «;» (у обычного списка «;» - не больше одной на строку)
+  const ps=splitSeps(ls,det).map(l=>l.s);
+  if(ps.length&&ps.every(s=>s.includes("\t"))) det.term="tab";
+  else if(ps.filter(s=>s.includes(",")).length>=ps.length*0.6&&parseCards(ps.join("\n"),"auto",3).bad.length>=ps.length*0.5) det.term="comma";
+  return det;
+}
+export function textSource(text,name,base,id){
+  if(isAnkiText(text)) return ankiTextSource(text,name,base,id);
+  const src={id:id||"f"+(seq++),name:name||"Текст",type:"text",text};
+  src.sets=headerSets(src,text,base);
+  src.det=detectSeps(src.sets); src.opt={...src.det,termC:"",cardC:""};
+  src.lines=raw=>splitSeps(raw.lines,src.opt);
+  src.sep=()=>{ const t=termSep(src.opt); return t?"tab":"auto"; };
+  return keyed(src);
+}
+
+/* ---------- Anki ----------
+   Текст («Заметки в виде простого текста»): служебные строки в начале (#separator:tab, #html:true, #deck column:3…) -
+   не заголовки наборов; поля через разделитель, в кавычках могут быть разделитель и перевод строки.
+   .apkg: zip → collection.anki21b (zstd) / collection.anki21 / collection.anki2 (SQLite) → колоды, типы заметок и заметки.
+   Колоды → наборы («Китайский::Урок 1» → папка «Китайский», набор «Урок 1»), поля → термин / транскрипция / перевод /
+   заметка / пропустить: один выбор на тип заметок в файле (src.maps), по умолчанию - по названиям полей и значениям. */
+export const ANKI_FAIL="Не удалось прочитать файл Anki. Выгрузите колоду из Anki как текст (.txt) с названием колоды или отметьте «Поддержка старых версий Anki» при экспорте";
+const ANKI_HEAD=/^#(separator|html|tags column|deck column|notetype column|guid column|deck|notetype|columns|tags|if matches):(.*)$/i;
+export const isAnkiText=text=>{ const f=String(text||"").replace(/^\uFEFF/,"").split(/\r?\n/).find(s=>s.trim()); return !!f&&ANKI_HEAD.test(f.trim()); };
+const ANKI_SEPS={tab:"\t",comma:",",semicolon:";",space:" ",pipe:"|",colon:":"};
+const ENT={nbsp:" ",amp:"&",lt:"<",gt:">",quot:'"',apos:"'",ndash:"-",mdash:"-",hellip:"…",laquo:"«",raquo:"»",shy:""};
+// поле Anki → текст: без [sound:…], картинок, тегов (<br> → пробел), сущностей (&nbsp;…), пропусков cloze {{c1::…}}
+export function ankiClean(s,html){
+  s=String(s??"").replace(/\[sound:[^\]]*\]/gi," ").replace(/\{\{c\d+::([\s\S]*?)(?:::[^}]*)?\}\}/g,"$1");
+  if(html) s=s.replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi," ").replace(/<br\s*\/?>|<\/?(div|p|li|tr|td|h\d)\b[^>]*>/gi," ").replace(/<[^>]*>/g,"")
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,(m,e)=>{ if(e[0]!=="#") return ENT[e.toLowerCase()]??m;
+      const c=e[1]==="x"||e[1]==="X"?parseInt(e.slice(2),16):+e.slice(1); return c>0&&c<0x110000?String.fromCodePoint(c):m; });
+  return s.replace(/\s+/g," ").trim();
+}
+// записи с учётом кавычек: [{n - строка начала записи, f - поля}]
+export function csvRecords(text,sep,line0=1){
+  const out=[]; let f=[], cur="", q=false, n=line0, start=n;
+  const push=()=>{ f.push(cur); if(f.some(x=>x.trim())) out.push({n:start,f}); f=[]; cur=""; };
+  for(let i=0;i<text.length;){
+    const ch=text[i];
+    if(q){ if(ch==='"'){ if(text[i+1]==='"'){ cur+='"'; i+=2; continue; } q=false; i++; continue; } if(ch==="\n") n++; cur+=ch; i++; continue; }
+    if(ch==='"'&&!cur){ q=true; i++; continue; }
+    if(text.startsWith(sep,i)){ f.push(cur); cur=""; i+=sep.length; continue; }
+    if(ch==="\r"){ i++; continue; }
+    if(ch==="\n"){ push(); n++; start=n; i++; continue; }
+    cur+=ch; i++;
+  }
+  push(); return out;
+}
+export function ankiTextSource(text,name,base,id){
+  const ls=String(text).replace(/^\uFEFF/,"").split(/\r?\n/), h={}; let k=0;
+  for(;k<ls.length;k++){ const s=ls[k].trim(); if(!s) continue; const m=s.match(ANKI_HEAD); if(!m) break; h[m[1].toLowerCase()]=m[2].trim(); }
+  const sv=h.separator, first=ls.slice(k).find(s=>s.trim())||"";
+  const sep=sv?ANKI_SEPS[sv.toLowerCase()]??sv:first.includes("\t")?"\t":first.includes(";")?";":",";
+  const html=/^true$/i.test(h.html||""), col=x=>{ const v=parseInt(h[x],10); return v>0?v-1:-1; };
+  const dc=col("deck column"), nc=col("notetype column"), special=new Set([dc,nc,col("tags column"),col("guid column")]);
+  const fields=r=>r.filter((_,j)=>!special.has(j));
+  const notes=csvRecords(ls.slice(k).join("\n"),sep,k+1).map(r=>({n:r.n,deck:dc>=0?(r.f[dc]||"").trim():h.deck||"",nt:nc>=0?(r.f[nc]||"").trim():h.notetype||"",
+    f:fields(r.f).map(v=>ankiClean(v,html))}));
+  const names=h.columns?{"*":fields(csvRecords(h.columns,sep)[0]?.f||[]).map(s=>s.trim())}:{};
+  return ankiSets({id:id||"f"+(seq++),name:name||"Текст Anki",type:"anki"},notes,base,names);
+}
+const ROLE_NAME=[["t",/^(front|лицев|term|термин|word|слово|hanzi|汉字|简体|simplified|chinese|中文|китайск|character|иероглиф|expression|vocab|kanji|单词|japanese)/i],
+  ["p",/(pinyin|пиньинь|拼音|reading|transcription|транскрипц|pronunciation|произнош|romaji|kana|ipa|phonetic)/i],
+  ["d",/(back|оборот|meaning|значение|translation|перевод|definition|определение|english|russian|русск|gloss)/i],
+  ["n",/(note|заметк|example|пример|comment|коммент|extra|sentence|hint|подсказк)/i]];
+const SKIP_NAME=/(audio|sound|звук|image|picture|картин|изображ|traditional|繁体|tags|freq)/i;
+const PY_MARK=/[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]|[a-zü][1-5](\s|$)/i, CJK=/[぀-ヿ㐀-鿿]/;
+// поля → роли (t, p, d, n, "-" - пропустить): по названиям, затем первое непустое поле - термин, пиньинь по значениям, следующее - перевод
+export function guessRoles(names,notes){
+  const roles=names.map(()=>"-"), vals=i=>notes.map(x=>x.f[i]||"").filter(Boolean);
+  names.forEach((nm,i)=>{ if(SKIP_NAME.test(nm)||!vals(i).length) return; const r=ROLE_NAME.find(([r,re])=>re.test(nm)&&!roles.includes(r)); if(r) roles[i]=r[0]; });
+  const free=()=>names.findIndex((nm,i)=>roles[i]==="-"&&!SKIP_NAME.test(nm)&&vals(i).length);
+  if(!roles.includes("t")){ const i=free(); if(i>=0) roles[i]="t"; }
+  const ti=roles.indexOf("t");
+  if(!roles.includes("p")&&ti>=0&&vals(ti).some(v=>CJK.test(v))){
+    const i=names.findIndex((nm,i)=>roles[i]==="-"&&!SKIP_NAME.test(nm)&&vals(i).length&&vals(i).filter(v=>PY_MARK.test(v)&&!CJK.test(v)).length>=vals(i).length*0.8); if(i>=0) roles[i]="p"; }
+  if(!roles.includes("d")){ const i=free(); if(i>=0) roles[i]="d"; }
+  return roles;
+}
+const deckTitle=d=>{ const p=String(d).split("::").map(s=>s.trim()).filter(Boolean); const title=p.pop()||""; return {title,folder:p.join(" / ")}; };
+// заметка → строка таблицы [термин, транскрипция, перевод, заметка] по ролям полей
+const noteRow=(f,roles)=>{ const o={t:[],p:[],d:[],n:[]}; roles.forEach((r,i)=>{ if(o[r]&&f[i]) o[r].push(f[i]); }); return [o.t.join(" "),o.p.join(" "),o.d.join("; "),o.n.join("; ")]; };
+// заметки [{n, deck, nt, f[]}] → наборы по колодам; names - названия полей по типу заметок («*» - для всех)
+export function ankiSets(src,notes,base,names={}){
+  src.maps={};
+  const byNt=new Map(); notes.forEach(x=>{ (byNt.get(x.nt)||byNt.set(x.nt,[]).get(x.nt)).push(x); });
+  byNt.forEach((ns,nt)=>{ const cnt=Math.max(0,...ns.map(x=>x.f.length)), nm=(names[nt]||names["*"]||[]).slice(0,cnt);
+    while(nm.length<cnt) nm.push("Поле "+(nm.length+1));
+    src.maps[nt]={name:nt,names:nm,sample:nm.map((_,i)=>(ns.find(x=>x.f[i])||{f:[]}).f[i]||""),roles:guessRoles(nm,ns)}; });
+  const byDeck=new Map(); notes.forEach(x=>{ (byDeck.get(x.deck)||byDeck.set(x.deck,[]).get(x.deck)).push(x); });
+  src.sets=[...byDeck].map(([d,ns])=>{ const t=d?deckTitle(d):{title:base||"",folder:""};
+    return rawSet(src,{...t,untitled:!t.title,notes:ns,nums:ns.map(x=>x.n)}); });
+  src.rowsOf=raw=>raw.notes.map(x=>noteRow(x.f,src.maps[x.nt].roles));
+  return keyed(src);
+}
+/* .apkg: библиотеки (lib/, MIT) грузятся только при выборе файла; fflate - zip, fzstd - zstd, sql.js - SQLite */
+const libP={};
+function loadLib(file,glob){
+  return libP[file]||=new Promise((res,rej)=>{ if(window[glob]) return res(window[glob]); const sc=document.createElement("script"); sc.src="lib/"+file;
+    sc.onload=()=>res(window[glob]); sc.onerror=()=>{ delete libP[file]; rej(new Error("Не удалось загрузить модуль для Anki - проверьте интернет")); }; document.head.appendChild(sc); });
+}
+const loadSql=()=>libP.sql||=loadLib("sql-wasm.js","initSqlJs").then(init=>init({locateFile:f=>"lib/"+f})).catch(e=>{ delete libP.sql; throw e; });
+// SQLite-коллекция → {notes, names}; новая схема (18) - таблицы notetypes/fields/decks, старая - JSON в col
+export function ankiDb(SQL,raw){
+  const db=new SQL.Database(raw);
+  try{
+    const q=s=>{ const r=db.exec(s)[0]; return r?r.values:[]; };
+    const models={}, decks={};
+    if(q("select 1 from sqlite_master where type='table' and name='notetypes'").length){
+      q("select id,name from notetypes").forEach(([id,n])=>{ models[id]={name:String(n),flds:[]}; });
+      q("select ntid,name from fields order by ntid,ord").forEach(([id,n])=>{ if(models[id]) models[id].flds.push(String(n)); });
+      q("select id,name from decks").forEach(([id,n])=>{ decks[id]=String(n).split("\x1f").join("::"); });
+    }else{
+      const [m,d]=q("select models,decks from col")[0]||[];
+      Object.values(JSON.parse(m||"{}")).forEach(x=>{ models[x.id]={name:String(x.name),flds:(x.flds||[]).slice().sort((a,b)=>a.ord-b.ord).map(f=>String(f.name))}; });
+      Object.values(JSON.parse(d||"{}")).forEach(x=>{ decks[x.id]=String(x.name); });
+    }
+    const deckOf={}; q("select nid, case when odid then odid else did end from cards order by nid, ord desc").forEach(([n,d])=>{ deckOf[n]=d; });   // колода первой карточки заметки
+    const notes=q("select id,mid,flds from notes order by id").map(([id,mid,f],k)=>({n:k+1,deck:decks[deckOf[id]]||"",nt:(models[mid]||{}).name||String(mid),
+      f:String(f??"").split("\x1f").map(v=>ankiClean(v,true))}));
+    const names={}; Object.values(models).forEach(m=>{ names[m.name]=m.flds; });
+    return {notes,names};
+  }finally{ db.close(); }
+}
+export async function readApkg(buf){
+  const [fz,SQL]=await Promise.all([loadLib("fflate.min.js","fflate"),loadSql()]);
+  let z; try{ z=fz.unzipSync(new Uint8Array(buf),{filter:f=>/^collection\.anki(2|21|21b)$/.test(f.name)}); }catch{ throw new Error(ANKI_FAIL); }
+  const zs=z["collection.anki21b"]?await loadLib("fzstd.min.js","fzstd"):null;
+  let r; try{ r=ankiDb(SQL,zs?zs.decompress(z["collection.anki21b"]):z["collection.anki21"]||z["collection.anki2"]); }catch{ throw new Error(ANKI_FAIL); }
+  if(!r.notes.length) throw new Error(ANKI_FAIL);
+  return r;
+}
+export async function apkgSource(file){
+  const {notes,names}=await readApkg(await file.arrayBuffer());
+  return ankiSets({id:"f"+(seq++),name:file.name,type:"anki"},notes,baseName(file.name),names);
+}
 
 /* ---------- План импорта ----------
    items: [{raw, include, title, folder, kind, dup, cards}] - что показано в предпросмотре; mine - свои наборы.
