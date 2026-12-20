@@ -1,3 +1,4 @@
+import { installErrHandlers } from "./errors.js";
 import { renderHeader, route, softRefresh } from "./router.js";
 import { saveSettings, settings } from "./settings.js";
 import { cleanup, setStore, setUser, store } from "./state.js";
@@ -9,6 +10,7 @@ import "./numbers.js";   // window.kartochkiNumbers - запись чисел д
 
 /* ---------- Запуск ---------- */
 // офлайн-режим: на https (сайт) и на localhost (проверка автотестом tests/test_offline.py)
+installErrHandlers();   // ошибки во время занятия - плашка «Произошла ошибка» (errors.js)
 if("serviceWorker" in navigator&&window.isSecureContext) setupSW();
 /* Новая версия сайта: service worker отдаёт файлы из кэша сразу, а свежую версию проверяет в фоне - после запуска
    и при возвращении в приложение спустя время. Скачалась - плашка «обновить»; без нажатия новая версия включится

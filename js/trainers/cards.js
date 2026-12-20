@@ -5,6 +5,7 @@ import { pHtml } from "../pinyin.js";
 import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { setCleanup } from "../state.js";
+import { safely } from "../errors.js";
 import { recordAnswer } from "../stats.js";
 import { autoSay, canSpeak, langFor, speak, spkBtn } from "../tts.js";
 import { RECALL_GRADES } from "../quiz.js";
@@ -96,8 +97,9 @@ export function viewCards(deck){
   // научный режим: оценка 1-4 (Не вспомнил / Трудно / Вспомнил / Легко); fly - карточка улетает (смахивание: -1 влево, 1 вправо)
   function grade(r,fly){
     const c=order[i]; if(!c||busy) return; const k=r>=2;
-    deck.setKnown(c,k); recordAnswer(k); if(deck.fsrsReview) deck.fsrsReview(c,r);
-    if(k) round.k++; else { round.u++; unknown.push(c); deck.miss(c); }
+    // учёт ответа не должен останавливать карточки (errors.js)
+    safely("отметка карточки",()=>deck.setKnown(c,k)); safely("статистика",()=>recordAnswer(k)); if(deck.fsrsReview) safely("расписание FSRS",()=>deck.fsrsReview(c,r));
+    if(k) round.k++; else { round.u++; unknown.push(c); safely("отметка ошибки",()=>deck.miss(c)); }
     const card=$("#card"), lv=alive(), next=()=>{ busy=false; if(!lv()) return; i++; flipped=false; render(true,!!fly); };
     if(!fly||!card||matchMedia("(prefers-reduced-motion: reduce)").matches) return next();
     busy=true; card.classList.remove("enter","back-in"); card.classList.add("fly");
@@ -106,8 +108,8 @@ export function viewCards(deck){
   }
   function mark(k){
     const c=order[i]; if(!c) return;
-    deck.setKnown(c,k); recordAnswer(k); if(deck.fsrsReview) deck.fsrsReview(c,k?3:1);
-    if(k) round.k++; else { round.u++; unknown.push(c); deck.miss(c); }
+    safely("отметка карточки",()=>deck.setKnown(c,k)); safely("статистика",()=>recordAnswer(k)); if(deck.fsrsReview) safely("расписание FSRS",()=>deck.fsrsReview(c,k?3:1));
+    if(k) round.k++; else { round.u++; unknown.push(c); safely("отметка ошибки",()=>deck.miss(c)); }
     i++; flipped=false; render(true);
   }
   function renderEnd(){

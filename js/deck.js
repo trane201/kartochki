@@ -59,7 +59,10 @@ export async function loadDeck(idsStr, starOnly){
       else fsPrev.set(key,cur||null);
       if(!cur&&p.srs[c.id]) cur=fsFromSm2(p.srs[c.id]);
       const now=new Date();
-      p.fsrs[c.id]=fsFromCard(f.next(cur?fsToCard(cur):FSL.createEmptyCard(now),now,rating).card);
+      // сохранённое состояние, которое FSRS не принимает (битые данные, пропущенные при чтении), - карточка как новая
+      let nx; try{ nx=f.next(cur?fsToCard(cur):FSL.createEmptyCard(now),now,rating); }
+      catch(e){ console.warn("FSRS: состояние карточки сброшено",c.id,cur,e); nx=f.next(FSL.createEmptyCard(now),now,rating); }
+      p.fsrs[c.id]=fsFromCard(nx.card);
       mark(c.sid,"fsrs",c.id); this.save(c.sid);
     },
     missAt:c=>progs[c.sid].missAt[c.id],

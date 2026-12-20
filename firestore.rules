@@ -47,6 +47,12 @@ service cloud.firestore {
       allow write: if request.auth != null && request.auth.uid == uid;
     }
 
+    // Admin panel «Проверить прогресс» → «Исправить»: the admin may overwrite an existing progress record
+    // (normalized broken entries); cannot create or delete it, and cannot write stats or settings
+    match /users/{uid}/progress/{setId} {
+      allow update: if isAdmin();
+    }
+
     // Admin panel: collection-group queries over everyone's progress and meta (stats, prefs)
     match /{path=**}/progress/{id} {
       allow read: if isAdmin();

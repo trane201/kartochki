@@ -233,7 +233,8 @@ export async function phDeck(){
       if(!first.has(c.id)){ first.add(c.id);   // SM-2 и «выучено» - по первому ответу в занятии
         this.setSrs(c,nextSrs(pr.srs[c.id],rating-1)); if(rating>1&&!pr.known.has(c.id)){ pr.known.add(c.id); mark("known",c.id); } }
       const f=fsrsApi(); if(!f) return; const now=new Date();
-      pr.fsrs[c.id]=fsFromCard(f.next(prev?fsToCard(prev):FSL.createEmptyCard(now),now,rating).card); mark("fsrs",c.id);
+      let nx; try{ nx=f.next(prev?fsToCard(prev):FSL.createEmptyCard(now),now,rating); }catch{ nx=f.next(FSL.createEmptyCard(now),now,rating); }   // битое состояние - как новая
+      pr.fsrs[c.id]=fsFromCard(nx.card); mark("fsrs",c.id);
     },
     miss(c){ pr.miss[c.id]=(pr.miss[c.id]||0)+1; pr.missAt[c.id]=today(); mark("miss",c.id); },
     unmiss(c){ if(pr.miss[c.id]){ pr.miss[c.id]--; mark("miss",c.id); } },

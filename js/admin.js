@@ -76,15 +76,42 @@ async function viewUser(uid){
         <p class="muted small" style="margin-bottom:0">Изменения сохраняются сразу. Если забрать набор, прогресс пользователя по нему сохраняется, а сам набор он больше не видит.</p></div>
       <h2>Изучает</h2>
       <div class="panel" style="padding:4px 12px">${d.progress.length?`<table>${d.progress.sort((a,b)=>(b.opened||0)-(a.opened||0)).map(p=>`<tr><td>${esc(p.title||p.id)}</td><td class="small muted">${p.opened?fmtD(p.opened):"-"}</td><td class="small">выучено ${p.known}</td></tr>`).join("")}</table>`:`<p class="muted">Пока ничего не изучает.</p>`}</div>
+      <h2>Прогресс - проверка</h2>
+      <div class="panel" id="pchkbox"><p class="small muted" style="margin-top:0">Ищет битые записи прогресса (они могли мешать ответам в тренажёрах): пустые записи, неверные даты, записи по удалённым карточкам, одинаковые id карточек.</p>
+        <button class="btn small" id="pchk">Проверить прогресс</button><div id="pchkres"></div></div>
       <h2>Свои наборы</h2>
       <div class="panel" style="padding:4px 12px">${d.own.length?`<table>${d.own.map(s=>`<tr><td>${esc(s.title)}</td><td class="small muted">${plural(s.n,"карточка","карточки","карточек")}</td></tr>`).join("")}</table>`:`<p class="muted">Своих наборов нет.</p>`}</div>`;
     const save=async(add,del)=>{ try{ await store.setAccess(uid,add,del); add.forEach(x=>granted.add(x)); del.forEach(x=>granted.delete(x)); toast("Сохранено"); }
       catch(e){ toast("Не удалось сохранить: "+errText(e),4000); } draw(); };
     $$("[data-acc]").forEach(c=>c.onchange=()=>c.checked?save([c.dataset.acc],[]):save([],[c.dataset.acc]));
     $("#gall").onclick=()=>save(adm.map(s=>s.id).filter(x=>!granted.has(x)),[]);
+    $("#pchk").onclick=()=>checkProgress(uid);
     $("#rall").onclick=()=>{ if(granted.size&&confirm("Забрать у пользователя все общие наборы? Его прогресс сохранится.")) save([],[...granted]); };
   };
   draw();
+}
+
+/* ---------- Проверка прогресса пользователя: битые записи по наборам и «Исправить» (нормализация progfix.js с записью в базу) ---------- */
+const FIX_WORD={reset:"сброшена",fix:"поправлена",drop:"убрана"};
+const FIELD_NAME={known:"выучено",starred:"звёздочки",srs:"повторение",fsrs:"научное повторение",miss:"ошибки",missAt:"дата ошибки","":"весь прогресс"};
+async function checkProgress(uid){
+  const box=$("#pchkres"), btn=$("#pchk"); if(!box) return;
+  btn.disabled=true; box.innerHTML=`<p class="muted small">Проверяю…</p>`;
+  let list; try{ list=await store.adminCheckProg(uid); }
+  catch(e){ box.innerHTML=errBox("прогресс",e); btn.disabled=false; return; }
+  btn.disabled=false; if(!$("#pchkres")) return;
+  const bad=list.filter(x=>x.issues.length||x.dups.length);
+  const cardName=(x,id)=>{ const c=x.cards.find(c=>c.id===id); return c?esc(c.t)+(c.d?` <span class="muted">${esc(c.d)}</span>`:""):id?`<span class="muted">${esc(id)}</span>`:"-"; };
+  box.innerHTML=`<p class="small" id="pchksum" style="margin:10px 0 0">${bad.length?`Найдено в ${plural(bad.length,"наборе","наборах","наборах")} из ${list.length}.`:`Проверено ${plural(list.length,"запись","записи","записей")} - битых нет.`}</p>
+    ${bad.map(x=>`<div class="pchk" data-pset="${esc(x.id)}" style="border-top:1px solid var(--line);margin-top:10px;padding-top:8px">
+      <b>${esc(x.svc?"Предложения":x.title||x.id)}</b>${x.missing?` <span class="badge warn">набора нет</span>`:""}
+      ${x.issues.length?`<table class="small" style="margin:6px 0">${x.issues.map(i=>`<tr><td>${cardName(x,i.card)}</td><td class="muted">${esc(FIELD_NAME[i.field]??i.field)}</td><td style="word-break:break-word">${esc(i.what)} - <i>${FIX_WORD[i.fixed]||i.fixed}</i></td></tr>`).join("")}</table>`:""}
+      ${x.dups.map(d=>`<p class="small" style="margin:4px 0"><span class="badge warn">одинаковый id</span> ${esc(d.a)} и ${esc(d.b)} (${esc(d.id)}) - общий прогресс; исправляется правкой набора</p>`).join("")}
+      ${x.issues.length?`<button class="btn small" data-pfix="${esc(x.id)}">Исправить</button>`:""}</div>`).join("")}`;
+  box.querySelectorAll("[data-pfix]").forEach(b=>b.onclick=async()=>{
+    const x=list.find(y=>y.id===b.dataset.pfix); b.disabled=true;
+    try{ await store.adminFixProg(uid,x.id,x.p); toast("Исправлено"); checkProgress(uid); }
+    catch(e){ b.disabled=false; toast("Не удалось исправить: "+errText(e),4000); } });
 }
 
 /* ---------- Мои наборы: кому выданы, кто учит, «выдать всем», перенос для старых пользователей ---------- */
