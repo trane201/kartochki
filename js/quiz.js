@@ -146,7 +146,6 @@ export function runQuiz(deck,cfg){
   const safe=(where,fn,fail)=>{ try{ fn(); }catch(e){ reportErr(e,where); if(fail) try{ fail(); }catch{} } };
   const safeStr=(fn,dflt)=>{ try{ const v=fn(); return v==null?dflt:v; }catch(e){ reportErr(e,"HTML ответа"); return dflt; } };
   // кнопка озвучки у слова в разборе ответа
-  const fbSpk=(q,ok)=>cfg.rich&&!ok||q.kind==="build";
   function show(){
     if(!live()||done) return;
     q=cfg.next(i,log); if(!q) return finish();
@@ -244,7 +243,7 @@ export function runQuiz(deck,cfg){
     });
     safe("разбор ответа",()=>{
       if(q.fbHtml) $("#fb").innerHTML=q.fbHtml(ok,given); else $("#fb").innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":given?"Неверно":"Правильный ответ"}</b>${note?` <span class="small">${note}</span>`:""}${!ok&&given&&(q.kind==="build"||q.numeric)?`<div class="small" style="margin-top:4px">ваш ответ: <span class="ans">${givenHtml}</span>, правильно:</div>`:""}
-        <div class="reveal-card"><span class="rv-t">${hz(c.t,c.kind)}</span>${c.p?` <span class="rv-p">${pHtml(c)}</span>`:""} - ${esc(c.d)}${fbSpk(q,ok)?spkBtn(c,"inline"):""}</div>${cfg.rich&&!ok?safeStr(()=>decompHtml(c,deck,true),""):""}</div>`;
+        <div class="reveal-card"><span class="rv-t">${hz(c.t,c.kind)}</span>${c.p?` <span class="rv-p">${pHtml(c)}</span>`:""} - ${esc(c.d)}${spkBtn(c,"inline")}</div>${cfg.rich&&!ok?safeStr(()=>decompHtml(c,deck,true),""):""}</div>`;
       if(q.afterFb) q.afterFb(ok);
     },()=>{ const fb=$("#fb"); if(fb) fb.innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":"Правильный ответ"}</b><div class="reveal-card">${esc(c.t)} - ${esc(c.d)}</div></div>`; });
     const nxw=$("#nxw");
