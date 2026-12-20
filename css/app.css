@@ -195,6 +195,8 @@ td .hz,.opt .hz,.reveal-card .hz,.sres .hz{justify-content:flex-start}
 /* вид ввода: метка над полем и рамка своего цвета (иероглиф/слово, пиньинь/транскрипция, перевод/определение) */
 .inlab{margin-top:14px;font-size:16px;font-weight:800;letter-spacing:.08em;line-height:1.2;overflow-wrap:anywhere}
 .inlab+.answer-in{margin-top:6px}
+.phset{gap:10px;align-items:center;margin:0;padding:7px 0;flex-wrap:nowrap;font-weight:400}.phset input{width:22px;height:22px;flex:none;margin:0}
+.phst{min-width:0;overflow-wrap:anywhere}.phsh{margin-top:8px}
 .inlab.in-t{color:var(--in-t)}.inlab.in-p{color:var(--in-p)}.inlab.in-d{color:var(--in-d)}
 .answer-in.in-t{border:2px solid var(--in-t)}.answer-in.in-p{border:2px solid var(--in-p)}.answer-in.in-d{border:2px solid var(--in-d)}
 .answer-in.in-t:focus{outline-color:var(--in-t)}.answer-in.in-p:focus{outline-color:var(--in-p)}.answer-in.in-d:focus{outline-color:var(--in-d)}

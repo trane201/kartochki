@@ -1,5 +1,6 @@
 import { beta, runBetaQuiz } from "../beta.js";
-import { PH_MIN, PH_TYPES, canListen, hintHtml, makePhQ, namesHtml, phCard, phDeck, phDue, phLoad, phOpt, phOrder, phTypesFor, savePhOpt } from "../phrases.js";
+import { PH_MIN, PH_TYPES, canListen, hintHtml, makePhQ, namesHtml, phCard, phDeck, phDue, phLoad, phOff, phOpt, phOrder, phTypesFor, savePhOpt, setPhOff } from "../phrases.js";
+import { isPhraseSet } from "../kinds.js";
 import { renderResult, runQuiz } from "../quiz.js";
 import { alive } from "../router.js";
 import { loadFSRS } from "../srs.js";
@@ -11,6 +12,22 @@ import { $, $$, app, esc, plural, toast } from "../util.js";
 /* ---------- Раздел «Предложения» (#/phrases) и занятие (#/phrases/go) ---------- */
 const PH_N=[["10","10"],["20","20"],["30","30"]];
 const mseg=(o,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button type="button" data-pm="${key}" data-v="${v}" class="${o[key].includes(v)?"on":""}">${l}</button>`).join("")}</span>`;
+// группа «Наборы»: слова (обычные китайские наборы) и фразы (наборы фраз), у каждого - включён ли; sets - китайские наборы пользователя
+function setsGroup(sets,session){
+  if(!sets||!sets.length) return "";
+  const off=phOff(), words=sets.filter(s=>!isPhraseSet(s)), phr=sets.filter(isPhraseSet);
+  const row=s=>`<label class="row phset"><input type="checkbox" data-phset="${esc(s.id)}"${off.has(s.id)?"":" checked"}><span class="phst">${esc(s.title)} <span class="muted small">${plural(s.cards.length,"карточка","карточки","карточек")}</span></span></label>`;
+  const list=(name,a,note)=>a.length?`<div class="small phsh"><b>${name}</b> <span class="muted">- ${note}</span></div>${a.map(row).join("")}`:"";
+  return `<div data-sgroup id="phsets"><label>Наборы</label>
+    <div class="row" style="gap:8px;margin:2px 0 6px"><button type="button" class="btn small ghost" data-phall="1">Выбрать все</button><button type="button" class="btn small ghost" data-phall="0">Снять все</button></div>
+    ${list("Слова",words,"известные слова для предложений")}${list("Фразы",phr,"свои фразы в заданиях")}
+    ${session?`<p class="muted small" style="margin:6px 0 0">Изменения - со следующего занятия.</p>`:""}</div>`;
+}
+function bindSets(root,sets,redraw){
+  const save=ids=>{ setPhOff(ids); redraw(); };
+  $$("[data-phset]",root).forEach(c=>c.onchange=()=>{ const off=phOff(); c.checked?off.delete(c.dataset.phset):off.add(c.dataset.phset); save([...off]); });
+  $$("[data-phall]",root).forEach(b=>b.onclick=()=>save(b.dataset.phall==="1"?[]:(sets||[]).map(s=>s.id)));
+}
 // настройки: start - на странице раздела (с «Известными словами» и количеством), иначе - в шестерёнке во время занятия
 function phForm(o,start,info={}){
   const srcSeg=start&&info.own?`<label>Источник (можно оба)</label>${mseg(o,"src",[["bank","Встроенный банк"],["sets","Мои наборы фраз"]])}`:"";
@@ -21,13 +38,16 @@ function phForm(o,start,info={}){
     <label>Виды заданий (можно несколько)</label>${mseg(o,"types",types.map(([k,l])=>[k,l]))}
     ${has("build")||has("listen")?`<div class="etype"><div class="small"><b>Сборка</b></div><label>Пиньинь на плашках</label>${seg(o,"py",[[true,"Показывать"],[false,"Скрыть"]])}</div>`:""}
     ${has("tr")||has("reply")?`<div class="etype"><div class="small"><b>Перевод и ответ на реплику</b></div><label>Пиньинь в предложении</label>${seg(o,"pyAsk",[[true,"Показывать"],[false,"Скрыть"]])}</div>`:""}
+    ${setsGroup(info.sets,!start)}
     <h3 style="margin:0">Общие</h3><label>Разбор по членам предложения</label>${seg(o,"roles",[[true,"Вкл"],[false,"Выкл"]])}${SB.hand()}${soundSeg()}${info.extra||""}`;
 }
-function bindPhForm(o,root,redraw){
+function bindPhForm(o,root,redraw,sets){
+  const sv=()=>{ o.off=phOpt().off; savePhOpt(o); };   // выключенные наборы меняются отдельно (setPhOff) - не затирать
   $$("[data-pm]",root).forEach(b=>b.onclick=()=>{ const k=b.dataset.pm, v=b.dataset.v;
     if(o[k].includes(v)){ if(o[k].length>1) o[k]=o[k].filter(x=>x!==v); else return toast("Нужен хотя бы один вид"); } else o[k]=[...o[k],v];
-    savePhOpt(o); redraw(); });
-  bindSeg(o,()=>{ savePhOpt(o); redraw(); },root);
+    sv(); redraw(); });
+  bindSeg(o,()=>{ sv(); redraw(); },root);
+  bindSets(root,sets,redraw);
 }
 const backTop=`<p class="small"><a href="#/">← Все наборы</a></p>`;
 export async function viewPhrases(sub){
@@ -48,10 +68,11 @@ export async function viewPhrases(sub){
       ${d.useBank&&av.sents.length<av.total&&n>=PH_MIN?hintHtml(av)+(av.byNames>=PH_MIN?namesHtml(av):""):""}
     </div>
     ${noZh?`<div class="panel">Нет китайских наборов. <a href="#/new">Создайте набор</a> со словами - и здесь откроются предложения из них.</div>`
-    :n<PH_MIN?`<div class="panel" id="phfew"><b>Пока доступно мало предложений (${n}).</b> Нужно хотя бы ${PH_MIN}.${hintHtml(av,"Добавьте в наборы или выучите слова:")}${namesHtml(av)}<p class="small" style="margin:10px 0 0"><a href="#/">Перейти к наборам</a></p>
-      <div id="phform" style="margin-top:12px">${`<label>Известные слова</label>${seg(o,"known",[["sets","Слова из моих наборов"],["learned","Только изученные"]])}`}</div></div>`
-    :`<div class="panel"><div id="phform">${phForm(o,true,{own:nOwn})}</div><div style="margin-top:20px"><a class="btn primary" id="go" href="#/phrases/go">Начать</a></div></div>`}`;
-  const f=$("#phform"); if(f){ groupSettings(f); bindPhForm(o,f,()=>viewPhrases()); }
+    :n<PH_MIN?`<div class="panel" id="phfew"><b>Пока доступно мало предложений (${n}).</b> Нужно хотя бы ${PH_MIN}.${d.src.offN?`<p class="small" id="phoffmsg" style="margin:6px 0 0">Выключено ${plural(d.src.offN,"набор","набора","наборов")} - их слова и фразы не учитываются. <a href="#phsets" data-phgo>Включить наборы</a></p>`:""}${hintHtml(av,"Добавьте в наборы или выучите слова:")}${namesHtml(av)}<p class="small" style="margin:10px 0 0"><a href="#/">Перейти к наборам</a></p>
+      <div id="phform" style="margin-top:12px">${`<label>Известные слова</label>${seg(o,"known",[["sets","Слова из моих наборов"],["learned","Только изученные"]])}`}${setsGroup(d.src.sets,false)}</div></div>`
+    :`<div class="panel"><div id="phform">${phForm(o,true,{own:nOwn,sets:d.src.sets})}</div><div style="margin-top:20px"><a class="btn primary" id="go" href="#/phrases/go">Начать</a></div></div>`}`;
+  const f=$("#phform"); if(f){ groupSettings(f); bindPhForm(o,f,()=>viewPhrases(),d.src.sets); }
+  const go=$("[data-phgo]"); if(go) go.onclick=e=>{ e.preventDefault(); const g=$("#phsets"); if(g) g.scrollIntoView({behavior:"smooth",block:"start"}); };
 }
 
 /* ---------- Занятие ---------- */
@@ -67,7 +88,7 @@ async function start(d){
   const pickType=c=>{ const all=phTypesFor(c.unit,phOpt().types), ts=all.length?all:phTypesFor(c.unit,PH_TYPES.map(t=>t[0]));
     const alt=ts.length>1?ts.filter(t=>t!==lastT):ts; const t=alt[Math.floor(Math.random()*alt.length)]; lastT=t; return t; };
   const mk=c=>makePhQ(pickType(c),c,env);
-  const settingsPanel=(root,redraw)=>{ const cur=phOpt(); root.innerHTML=phForm(cur,false); groupSettings(root); bindPhForm(cur,root,redraw); };
+  const settingsPanel=(root,redraw)=>{ const cur=phOpt(); root.innerHTML=phForm(cur,false,{sets:d.src.sets}); groupSettings(root); bindPhForm(cur,root,redraw,d.src.sets); };
   const act={title:"Предложения",again:()=>start(d),setup:()=>{ location.hash="#/phrases"; },redoLabel:"Повторить ошибки"};
   const pool=()=>units.filter(u=>phTypesFor(u,phOpt().types).length).map(phCard);
   const cards=pool(); if(!cards.length){ app.innerHTML=`${backTop}<div class="panel">С выбранными видами заданий не получается составить ни одного. <a href="#/phrases">Изменить настройки</a></div>`; return; }

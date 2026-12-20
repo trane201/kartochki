@@ -31,6 +31,13 @@ const T2Q={build:"pb",tr:"pt",listen:"pl",reply:"pr"};
 // roles - разбор по членам предложения; src - источники (банк, мои наборы фраз)
 export const phOpt=()=>({known:"sets",types:["build","tr","listen","reply"],py:true,pyAsk:true,roles:true,n:"10",src:["bank","sets"],...LS.get(PH_OPTS_KEY,{})});
 export const savePhOpt=o=>LS.set(PH_OPTS_KEY,o);
+/* Выключенные наборы (настройка «Наборы»): слова выключенного набора не считаются известными, фразы выключенного набора фраз
+   не задаются. Хранится список выключенных (новые наборы включены сами) - в настройках раздела и в профиле (meta/prefs phOff). */
+export const phOff=()=>new Set(Array.isArray(phOpt().off)?phOpt().off:[]);
+export function setPhOff(ids,fromProfile=false){
+  const o=phOpt(), a=[...new Set(ids)].sort(); o.off=a; savePhOpt(o);
+  if(!fromProfile&&store&&user&&store.savePrefs) store.savePrefs({phOff:a});
+}
 export const PUNCT_RE=/^[，。？！、；：,.?!]$/;
 // знак препинания в пиньине (по словам): «.», «,», «?», «!»
 const isPu=(u,k)=>u.pu.has(k);
@@ -190,7 +197,9 @@ export function phSetUnits(sets,dict){
 // данные раздела: банк, известные слова, доступные предложения и пары; фразы из своих наборов фраз доступны всегда
 export async function phLoad(o=phOpt()){
   const [bank,src]=await Promise.all([loadBank(),phSources()]);
-  const ctx=knownCtx(src.sets,src.prog,o.known), av=phAvail(bank,ctx), own=phSetUnits(src.phSets,termDict(src.sets));
+  const off=new Set(Array.isArray(o.off)?o.off:[]), on=s=>!off.has(s.id);
+  src.offN=src.sets.filter(s=>!on(s)).length;   // выключено наборов (для подсказки «включите наборы»)
+  const ctx=knownCtx(src.sets.filter(on),src.prog,o.known), av=phAvail(bank,ctx), own=phSetUnits(src.phSets.filter(on),termDict(src.sets));
   const useOwn=o.src.includes("sets")&&own.sents.length>0, useBank=o.src.includes("bank")||!useOwn;
   // своя фраза совпадает с предложением банка - в занятии одна (своя)
   const ownTxt=new Set(useOwn?own.sents.map(u=>u.text):[]), bs=av.sents.filter(u=>!ownTxt.has(u.text)), bp=av.pairs.filter(p=>p.lines.every(l=>bs.includes(l)));

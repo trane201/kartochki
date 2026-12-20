@@ -41,7 +41,9 @@ window.addEventListener("hashchange",route);
 document.addEventListener("touchstart",()=>{},{passive:true});   // без этого Safari на iPhone не показывает :active (отклик на нажатие)
 window.addEventListener("pagehide",()=>{ try{ flushStats(); }catch{} });
 // настройки из профиля (сейчас - переключатель беты): поменялись - перерисовываем открытую страницу
-function loadPrefs(cur){ store.getPrefs().then(pr=>{ if(cur()&&typeof pr.beta==="boolean"&&pr.beta!==settings.beta){
+function loadPrefs(cur){ store.getPrefs().then(pr=>{
+  if(cur()&&Array.isArray(pr.phOff)) import("./phrases.js").then(m=>{ if(String(pr.phOff)!==String([...m.phOff()].sort())) m.setPhOff(pr.phOff,true); });   // «Предложения»: выключенные наборы
+  if(cur()&&typeof pr.beta==="boolean"&&pr.beta!==settings.beta){
   settings.beta=pr.beta; saveSettings.beta=pr.beta; LS.set("kartochki_settings",settings); softRefresh(); } },()=>{}); }
 (async()=>{
   try{ setStore(/^AIza/.test(firebaseConfig.apiKey)&&firebaseConfig.projectId?await firebaseStore(firebaseConfig):demoStore()); }
