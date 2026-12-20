@@ -5,13 +5,15 @@
   /* текст на светлых плашках «верно/неверно/внимание» - темнее, для контраста не ниже 4,5:1 */
   --ok-text:#0b7a4b; --bad-text:#c0282d; --warn-text:#8a5800;
   --t1:#e0332f; --t2:#1f9a4a; --t3:#2563eb; --t4:#8b3fc4;
+  --in-t:#0e7490; --in-p:#be185d; --in-d:#b45309;
   --radius:14px; --shadow:0 2px 10px rgba(30,34,53,.07);
 }
 @media (prefers-color-scheme: dark){
   :root{--bg:#0f1220;--panel:#1a1e30;--text:#eceefa;--muted:#9aa0bd;--line:#2b3048;
   --accent:#7d8bff;--accent-soft:#232a52;--ok:#3ccf8e;--ok-soft:#173528;--bad:#ff6b6f;--bad-soft:#3a1d22;--warn:#f0b443;--warn-soft:#3a2f17;--hw:#e99a84;
   --ok-text:var(--ok);--bad-text:var(--bad);--warn-text:var(--warn);
-  --t1:#ff6b66;--t2:#4fd17f;--t3:#6ea2ff;--t4:#c58af2;--shadow:none}
+  --t1:#ff6b66;--t2:#4fd17f;--t3:#6ea2ff;--t4:#c58af2;--shadow:none;
+  --in-t:#3fc6e0;--in-p:#f477b4;--in-d:#f6a04d}
 }
 *{box-sizing:border-box}
 html,body{margin:0;overflow-x:clip;overscroll-behavior-x:none}
@@ -190,6 +192,12 @@ td .hz,.opt .hz,.reveal-card .hz,.sres .hz{justify-content:flex-start}
 .opt .ot{flex:1;min-width:0}
 .question{font-size:clamp(20px,4.2vw,26px);padding:26px 20px;text-align:center;word-break:break-word;position:relative}
 .answer-in{font-size:20px;padding:14px 16px;margin-top:14px}
+/* вид ввода: метка над полем и рамка своего цвета (иероглиф/слово, пиньинь/транскрипция, перевод/определение) */
+.inlab{margin-top:14px;font-size:16px;font-weight:800;letter-spacing:.08em;line-height:1.2;overflow-wrap:anywhere}
+.inlab+.answer-in{margin-top:6px}
+.inlab.in-t{color:var(--in-t)}.inlab.in-p{color:var(--in-p)}.inlab.in-d{color:var(--in-d)}
+.answer-in.in-t{border:2px solid var(--in-t)}.answer-in.in-p{border:2px solid var(--in-p)}.answer-in.in-d{border:2px solid var(--in-d)}
+.answer-in.in-t:focus{outline-color:var(--in-t)}.answer-in.in-p:focus{outline-color:var(--in-p)}.answer-in.in-d:focus{outline-color:var(--in-d)}
 .answer-in.right{border-color:var(--ok);background:var(--ok-soft)}
 .answer-in.wrong{border-color:var(--bad);background:var(--bad-soft)}
 .fb{margin-top:12px;padding:12px 14px;border-radius:10px;font-size:16px}
