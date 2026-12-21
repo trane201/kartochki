@@ -1,6 +1,6 @@
 """Все автотесты подряд. Запуск из корня репозитория:
 
-    pip install playwright && python -m playwright install chromium   # один раз
+    pip install playwright && python -m playwright install chromium webkit   # один раз
     python tests/run_all.py
 
 Код возврата 1, если хотя бы один тест не прошёл.
@@ -8,7 +8,7 @@
 import os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TESTS = ["smoke_test.py", "test_full.py", "test_kinds.py", "test_help.py", "test_beta.py", "test_modes.py", "test_phrases.py", "test_import.py", "test_admin.py", "test_offline.py", "test_perf.py", "test_perf_fb.py"]
+TESTS = ["smoke_test.py", "test_full.py", "test_kinds.py", "test_help.py", "test_beta.py", "test_modes.py", "test_phrases.py", "test_import.py", "test_robust.py", "test_admin.py", "test_offline.py", "test_perf.py", "test_perf_fb.py"]
 
 failed = []
 for t in TESTS:
