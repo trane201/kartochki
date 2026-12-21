@@ -39,8 +39,15 @@ export function reportErr(e,where){
   shown++;
   bar.innerHTML=`<span class="errbar-t">Произошла ошибка: ${esc(short(msgOf(e),140))}${shown>1?` <span class="small">(${shown})</span>`:""}</span>
     <span class="row errbar-b"><button class="btn small" type="button" id="errsend">Отправить разработчику</button><button class="iconb" type="button" id="errx" aria-label="Закрыть" title="Закрыть">×</button></span>`;
-  bar.querySelector("#errsend").onclick=()=>{ bar.remove(); shown=0; import("./feedback.js").then(m=>m.openFeedback({type:"bug",diag:true,text:"\n\n"+text})); };
-  bar.querySelector("#errx").onclick=()=>{ bar.remove(); shown=0; };
+  const close=()=>{ bar.remove(); shown=0; document.body.style.paddingBottom=""; };
+  bar.querySelector("#errsend").onclick=()=>{ close(); import("./feedback.js").then(m=>m.openFeedback({type:"bug",diag:true,text:"\n\n"+text})); };
+  bar.querySelector("#errx").onclick=close;
+  // плашка не должна закрывать кнопки: место под ней внизу страницы, «Далее» (появится после ответа) - выше плашки
+  setTimeout(()=>{ if(!bar.isConnected) return;
+    const h=bar.getBoundingClientRect().height+24; document.body.style.paddingBottom=h+"px";
+    const nx=document.getElementById("nx"); if(!nx) return;
+    const r=nx.getBoundingClientRect(), top=bar.getBoundingClientRect().top;
+    if(r.bottom>top-8) window.scrollBy(0,r.bottom-top+16); },0);
 }
 // неперехваченные ошибки и отказы промисов - плашка только во время занятия
 export function installErrHandlers(){

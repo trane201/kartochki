@@ -66,6 +66,8 @@ document.addEventListener("click",e=>{
   // «←» туда, откуда пришли, - это шаг назад по истории, а не новая страница
   if(a.textContent.trim().startsWith("←")&&hs().from===a.getAttribute("href")&&history.length>1){ e.preventDefault(); history.back(); }
 },true);
+// страница перезагружается или закрывается: прерванная загрузка модуля страницы - не ошибка
+let unloading=false; window.addEventListener("pagehide",()=>{ unloading=true; }); window.addEventListener("pageshow",()=>{ unloading=false; });
 export async function route(){
   const lg=leaveGuard&&location.hash!==curHash&&leaveGuard();
   if(lg&&!confirm(typeof lg==="string"?lg:"Изменения в наборе не сохранены. Уйти без сохранения?")){
@@ -99,8 +101,8 @@ export async function route(){
     if(p[0]==="study"&&p[1]) return await viewStudy(decodeURIComponent(p[1]), p[2]||"cards", p[3]==="star");
     await viewHome(true); prefetchLater(); return restoreScroll();
   }catch(e){
+    if(!live()||unloading) return;   // страница уже сменилась или перезагружается (загрузка модуля прервана) - не ошибка
     console.error(e);
-    if(!live()) return;
     app.innerHTML=`<div class="err">Не удалось открыть страницу: ${esc(e.offline?e.message:errText(e))}${navigator.onLine||e.offline?"":". Попробуйте, когда появится связь"}</div><p><a href="#/">На главную</a></p>`;
   }
 }

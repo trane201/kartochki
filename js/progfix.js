@@ -6,7 +6,7 @@
    checkProg(raw, cardIds) - то же с перечнем найденного (панель администратора «Проверить прогресс»): с cardIds убираются и
    записи по карточкам, которых в наборе больше нет. Модуль без зависимостей, кроме util.js. */
 export const FS_STEPS_N=1;   // шагов изучения FSRS (FSRS_STEPS в srs.js)
-const DAY=864e5, MIN_MS=1e12, MAX_MS=1e14;   // даты FSRS - мс (2001-5138 гг.)
+const DAY=864e5, MIN_MS=0, MAX_MS=1e14;   // даты FSRS - мс (до 5138 г.)
 const obj=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
 const num=v=>typeof v==="number"?v:typeof v==="string"&&v.trim()&&!isNaN(+v)?+v:NaN;
 const fin=v=>Number.isFinite(num(v));
@@ -36,10 +36,11 @@ function fixFs(x,bad,now){
   if(last!=null&&(!Number.isFinite(last)||last<MIN_MS||last>MAX_MS)) last=null;
   if(last!=null&&last>now) last=now;   // часы другого устройства спешили - иначе FSRS отказывается считать («Invalid delta_t»)
   const step=state===1||state===3?Math.min(cnt(x.step),FS_STEPS_N-1):0;
-  return {due,stab,diff:Number.isFinite(diff)?Math.min(10,Math.max(1,diff)):0,reps:cnt(x.reps),lapses:cnt(x.lapses),state,last,step};
+  return {due,stab,diff:!Number.isFinite(diff)?0:state?Math.min(10,Math.max(1,diff)):diff,reps:cnt(x.reps),lapses:cnt(x.lapses),state,last,step};
 }
 // что поправлено без сброса записи (для отчёта): сравнение исходной и исправленной записи
-const sameFs=(a,b)=>["due","stab","diff","reps","lapses","state","last","step"].every(k=>(a[k]??null)===(b[k]??null)||(k==="step"&&!a[k]&&!b[k]));
+// без step запись в изучении/переучивании (state 1, 3) не исправна: ts-fsrs требует шаг («Invalid step value»)
+const sameFs=(a,b)=>["due","stab","diff","reps","lapses","state","last","step"].every(k=>(a[k]??null)===(b[k]??null)||(k==="step"&&!a[k]&&!b[k]&&(a[k]===0||b.state===0||b.state===2)));
 const sameSm=(a,b)=>["reps","int","ease","lapses","due"].every(k=>a[k]===b[k]);
 const list=(v,bad)=>{ if(Array.isArray(v)) return v.filter(x=>typeof x==="string"&&x||typeof x==="number").map(String);
   if(v==null) return []; if(obj(v)){ bad("объект вместо списка"); return Object.keys(v).filter(k=>v[k]); } if(typeof v==="string"){ bad("строка вместо списка"); return [v]; }
@@ -65,8 +66,10 @@ export function checkProg(raw,cardIds,now=Date.now()){
       if(y==null){ if(why) add(f,id,why,"reset"); return; }
       out[id]=y; });
     p[f]=out; };
-  map("srs",(x,bad,id)=>{ const y=fixSm2(x,bad); if(y&&!sameSm(x,y)) add("srs",id,"неверные поля "+show(x),"fix"); return y; });
-  map("fsrs",(x,bad,id)=>{ const y=fixFs(x,bad,now); if(y&&!sameFs(x,y)) add("fsrs",id,(fin(x.last)&&num(x.last)>now?"дата последнего повторения в будущем":"неверные поля")+" "+show(x),"fix"); return y; });
+  // исправная запись остаётся как есть (тот же объект и набор полей), поправленная - заменяется
+  map("srs",(x,bad,id)=>{ const y=fixSm2(x,bad); if(!y) return y; if(sameSm(x,y)) return x; add("srs",id,"неверные поля "+show(x),"fix"); return y; });
+  map("fsrs",(x,bad,id)=>{ const y=fixFs(x,bad,now); if(!y) return y; if(sameFs(x,y)) return x;
+    add("fsrs",id,(fin(x.last)&&num(x.last)>now?"дата последнего повторения в будущем":"неверные поля")+" "+show(x),"fix"); return y; });
   map("miss",(x,bad)=>{ const n=num(x); if(!Number.isFinite(n)||n<0) return bad("не число: "+show(x)); return Math.floor(n); });
   map("missAt",(x,bad)=>{ const n=num(x); if(!Number.isFinite(n)||n<0) return bad("не номер дня: "+show(x)); return Math.floor(n>1e9?n/DAY:n); });
   return {p,issues};
