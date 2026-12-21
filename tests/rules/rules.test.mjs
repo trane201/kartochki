@@ -61,7 +61,10 @@ await t("запрос по группе progress недоступен обычн
 await t("администратор читает чужой прогресс", assertSucceeds(getDoc(doc(adm, "users/alice/progress/adm1"))));
 await t("администратор - запрос по группе progress", assertSucceeds(getDocs(collectionGroup(adm, "progress"))));
 await t("администратор - запрос по группе meta", assertSucceeds(getDocs(collectionGroup(adm, "meta"))));
-await t("администратор не пишет чужой прогресс", assertFails(setDoc(doc(adm, "users/alice/progress/adm1"), { known: [] })));
+await t("администратор исправляет существующий прогресс", assertSucceeds(setDoc(doc(adm, "users/alice/progress/adm1"), { known: [] })));
+await t("администратор не создаёт чужой прогресс", assertFails(setDoc(doc(adm, "users/alice/progress/new1"), { known: [] })));
+await t("администратор не удаляет чужой прогресс", assertFails(deleteDoc(doc(adm, "users/alice/progress/adm1"))));
+await t("администратор не пишет чужую статистику", assertFails(setDoc(doc(adm, "users/alice/meta/stats"), { days: {} })));
 await t("пользователь пишет профиль (e-mail, регистрация, вход)", assertSucceeds(setDoc(doc(b, "users/bob"), { email: "bob@example.com", created: 5, lastLogin: serverTimestamp() })));
 await t("профиль: лишнее поле запрещено", assertFails(setDoc(doc(b, "users/bob"), { email: "bob@example.com", created: 5, lastLogin: serverTimestamp(), admin: true })));
 await t("профиль: чужой e-mail запрещён", assertFails(setDoc(doc(b, "users/bob"), { email: "x@example.com", created: 5, lastLogin: serverTimestamp() })));

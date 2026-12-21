@@ -1,3 +1,4 @@
+import { capPatch, normProg, checkProg, dupIds } from "./progfix.js";
 import { store, user } from "./state.js";
 import { ADMIN_EMAIL, FB_VERSION, LS, errText, hash, rid, sleep, toast } from "./util.js";
 
@@ -30,10 +31,10 @@ export const PH_PROG = "_phrases";   // прогресс «Предложени�
 export const localProg = {
   K: "kartochki_progress_v1",
   all(){ return LS.get(this.K, {}); },
-  get(id){ return this.all()[id] || { known: [] }; },
+  get(id){ return normProg(this.all()[id] || { known: [] }, id); },   // битые записи по карточкам сбрасываются (progfix.js)
   set(id, p){ const a=this.all(); a[id]=applyPatch(a[id]||{known:[]},p); LS.set(this.K,a); },
   reset(id, p){ const a=this.all(); a[id]=p; LS.set(this.K,a); },
-  list(){ return Object.entries(this.all()).filter(([id])=>!isSvcProg(id)).map(([id,v])=>({id,...v})); },
+  list(){ return Object.entries(this.all()).filter(([id])=>!isSvcProg(id)).map(([id,v])=>({id,...normProg(v,id)})); },
   remove(id){ const a=this.all(); delete a[id]; LS.set(this.K,a); }
 };
 export const localStats = { get(){ return LS.get("kartochki_stats_v1",{days:{}}); },
@@ -68,8 +69,8 @@ export function demoStore(){
       all[id]={...s,id,ownerId:u.uid,createdAt:s.createdAt||Date.now(),updatedAt:Date.now()}; LS.set(K,all); return id; },
     async deleteSet(id){ const all=LS.get(K,{}); delete all[id]; LS.set(K,all); localProg.remove(id); },
     async getProgress(id){ return localProg.get(id); },
-    saveProgress(id,p){ localProg.set(id,p); },
-    async resetProgress(id,p){ localProg.reset(id,p); },
+    saveProgress(id,p){ localProg.set(id,capPatch(p)); },
+    async resetProgress(id,p){ localProg.reset(id,capPatch(p)); },
     async studying(){ return localProg.list(); },
     async sharedSets(){ return []; },
     async removeStudying(id){ localProg.remove(id); },
@@ -146,7 +147,7 @@ export async function firebaseStore(cfg){
     L={uid,
       mine:live(F.query(F.collection(db,"sets"),F.where("ownerId","==",uid)),"sets",q=>q.docs.map(toSet).sort((a,b)=>b.updatedAt-a.updatedAt),[]),
       shared:isAdm()?live(F.query(F.collection(db,"sets"),F.where("shared","==",true),F.where("public","==",true)),"sets",q=>q.docs.map(toSet),[]):liveGranted(uid),
-      prog:live(F.collection(db,"users",uid,"progress"),"progress",q=>new Map(q.docs.map(d=>[d.id,d.data()])),new Map()),
+      prog:live(F.collection(db,"users",uid,"progress"),"progress",q=>new Map(q.docs.map(d=>[d.id,normProg(d.data(),d.id)])),new Map()),   // нормализация - progfix.js
       stats:live(F.doc(db,"users",uid,"meta","stats"),"stats",d=>d.exists()?d.data():{},{}),
       prefs:live(F.doc(db,"users",uid,"meta","prefs"),"prefs",d=>d.exists()?d.data():{},{})};
   }
@@ -217,6 +218,7 @@ export async function firebaseStore(cfg){
       return p?{known:[],...structuredClone(p)}:{known:[]};   // копия: колода меняет свои объекты до записи
     },
     saveProgress(id,patch){
+      capPatch(patch);   // даты «из будущего» не записываются (progfix.js)
       if(!me) return localProg.set(id,patch);
       // добавления и удаления в одном поле нельзя записать одной операцией - поэтому две записи в одном пакете
       const a={}, b={}, has=o=>o&&Object.keys(o).length;
@@ -232,7 +234,7 @@ export async function firebaseStore(cfg){
       if(patch.opened!=null) a.opened=patch.opened;
       const w=F.writeBatch(db); w.set(progDoc(id),a,{merge:true}); if(has(b)) w.set(progDoc(id),b,{merge:true}); bg(w.commit());
     },
-    async resetProgress(id,p){ if(!me) return localProg.reset(id,p); bg(F.setDoc(progDoc(id),p)); },
+    async resetProgress(id,p){ capPatch(p); if(!me) return localProg.reset(id,p); bg(F.setDoc(progDoc(id),p)); },
     async sharedSets(){ const l=await val("shared",true); return l?l.slice():[]; },
     async studying(){
       if(!me) return localProg.list();
@@ -279,6 +281,18 @@ export async function firebaseStore(cfg){
         own:own.docs.map(d=>{ const v=d.data(); return {id:d.id,title:v.title||"",n:(v.cards||[]).length}; }),
         access:ac.exists()?ac.data():{}};
     },
+    // «Проверить прогресс»: исходные записи прогресса пользователя (до нормализации) против карточек наборов
+    async adminCheckProg(uid){
+      const pr=await F.getDocs(F.collection(db,"users",uid,"progress"));
+      return Promise.all(pr.docs.map(async d=>{
+        const raw=d.data(), svc=isSvcProg(d.id);
+        let set=null; if(!svc) try{ const s=await F.getDoc(F.doc(db,"sets",d.id)); if(s.exists()) set=toSet(s); }catch{}
+        const {p,issues}=checkProg(raw,set?set.cards.map(c=>c.id):null);
+        return {id:d.id,title:set?set.title:raw.title||"",svc,missing:!svc&&!set,cards:set?set.cards:[],dups:set?dupIds(set.cards):[],issues,p};
+      }));
+    },
+    // «Исправить»: исправленный документ целиком (ключи в map иначе не удалить); правило - update администратором
+    async adminFixProg(uid,id,p){ await F.setDoc(F.doc(db,"users",uid,"progress",id),p); },
     async adminSets(){ const q=await F.getDocs(F.query(F.collection(db,"sets"),F.where("ownerId","==",me.uid)));
       return q.docs.map(toSet).filter(s=>s.shared).sort((a,b)=>a.title.localeCompare(b.title,"ru")); },
     // кому выдан каждый набор и у кого есть прогресс по нему

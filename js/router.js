@@ -16,7 +16,7 @@ const viewLogin=lazy("./views/login.js","viewLogin"), viewEditor=lazy("./views/e
   viewDaily=lazy("./trainers/daily.js","viewDaily"), viewNumbers=lazy("./trainers/numbers.js","viewNumbers"), viewPhrases=lazy("./trainers/phrases.js","viewPhrases"),
   viewHelp=lazy("./views/help.js","viewHelp"), viewAdmin=lazy("./admin.js","viewAdmin"),
   viewImport=lazy("./views/import.js","viewImport");
-export const openFeedback=()=>import("./feedback.js").then(m=>m.openFeedback());
+export const openFeedback=pre=>import("./feedback.js").then(m=>m.openFeedback(pre&&pre.text?pre:{}));
 // режим занятия -> [модуль, функция]
 const TRAINERS={cards:["cards","viewCards"],test:["basic","viewTest"],write:["basic","viewWrite"],listen:["basic","viewListen"],tones:["basic","viewTones"],
   review:["review","viewReview"],match:["match","viewMatch"],exam:["exam","viewExam"],endless:["endless","viewEndless"]};
@@ -25,14 +25,17 @@ const loadTrainer=mode=>{ const [f,fn]=TRAINERS[mode]||TRAINERS.cards; return im
 /* ---------- Шапка ---------- */
 export const inSession=()=>/^#\/(study\/|numbers\/[a-z]|phrases\/go|daily)/.test(location.hash);
 export const openStats=()=>openSheet(root=>viewStats(root),null,{title:"Статистика",note:"",x:true,wide:true});
+const STATS_SVG=`<svg class="hic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>`;
+const OUT_SVG=`<svg class="hic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3M16 17l5-5-5-5M21 12H9"/></svg>`;
 export function renderHeader(){
   if(!store) return;   // события online/offline могут прийти до запуска хранилища
   const h=$("#hdr");
   const off=navigator.onLine?"":`<span class="badge warn" title="Изменения сохранятся, когда появится интернет">офлайн</span>`;
-  const statsLink=(user||store.demo)?`<a class="btn ghost small" href="#/stats" id="hstats">Статистика</a>`:"";
+  // на узком экране (до 440 px) «Статистика» и «Выйти» - значки (.hic), чтобы шапка была в одну строку
+  const statsLink=(user||store.demo)?`<a class="btn ghost small hbtn" href="#/stats" id="hstats" title="Статистика" aria-label="Статистика"><span class="htx">Статистика</span>${STATS_SVG}</a>`:"";
   const help=`<a class="iconb helpb" href="#/help" id="hhelp" title="Как пользоваться" aria-label="Как пользоваться">?</a>`;   // помощь - рядом со статистикой
   if(store.demo) h.innerHTML=`${off}${statsLink}${help}<span class="badge">демо</span>`;
-  else if(user) h.innerHTML=`${off}${statsLink}${help}<span class="who">${esc(user.email)}</span><button class="btn ghost small" id="out">Выйти</button>`;
+  else if(user) h.innerHTML=`${off}${statsLink}${help}<span class="who">${esc(user.email)}</span><button class="btn ghost small hbtn" id="out" title="Выйти" aria-label="Выйти"><span class="htx">Выйти</span>${OUT_SVG}</button>`;
   else h.innerHTML=`${off}${help}<a class="btn small" href="#/login">Войти</a>`;
   // во время занятия статистика открывается поверх него, занятие не прерывается
   const hst=$("#hstats"); if(hst) hst.onclick=e=>{ if(!inSession()) return; e.preventDefault(); e.stopPropagation(); openStats(); };
@@ -63,6 +66,8 @@ document.addEventListener("click",e=>{
   // «←» туда, откуда пришли, - это шаг назад по истории, а не новая страница
   if(a.textContent.trim().startsWith("←")&&hs().from===a.getAttribute("href")&&history.length>1){ e.preventDefault(); history.back(); }
 },true);
+// страница перезагружается или закрывается: прерванная загрузка модуля страницы - не ошибка
+let unloading=false; window.addEventListener("pagehide",()=>{ unloading=true; }); window.addEventListener("pageshow",()=>{ unloading=false; });
 export async function route(){
   const lg=leaveGuard&&location.hash!==curHash&&leaveGuard();
   if(lg&&!confirm(typeof lg==="string"?lg:"Изменения в наборе не сохранены. Уйти без сохранения?")){
@@ -96,8 +101,8 @@ export async function route(){
     if(p[0]==="study"&&p[1]) return await viewStudy(decodeURIComponent(p[1]), p[2]||"cards", p[3]==="star");
     await viewHome(true); prefetchLater(); return restoreScroll();
   }catch(e){
+    if(!live()||unloading) return;   // страница уже сменилась или перезагружается (загрузка модуля прервана) - не ошибка
     console.error(e);
-    if(!live()) return;
     app.innerHTML=`<div class="err">Не удалось открыть страницу: ${esc(e.offline?e.message:errText(e))}${navigator.onLine||e.offline?"":". Попробуйте, когда появится связь"}</div><p><a href="#/">На главную</a></p>`;
   }
 }

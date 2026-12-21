@@ -25,6 +25,9 @@ export const isLangKind=k=>!!k&&k!=="none";
 export const isOther=k=>!!k&&k!=="zh"&&k!=="en"&&k!=="none"&&k!=="mix";
 // название типа: «Китайский», «Немецкий», «Не язык»
 export const kindName=k=>k==="zh"?"Китайский":k==="en"?"Английский":k==="none"?"Не язык":k==="mix"?"Разные":(LANG_MAP[k]?LANG_MAP[k][1]:"Другой язык");
+// «на каком языке» писать термин (подсказка в поле ввода): «по-английски», «на немецком», «на иврите»
+const IN_LANG={he:"на иврите",hi:"на хинди",la:"на латыни"};
+export const inLang=k=>k==="en"?"по-английски":IN_LANG[k]||(LANG_MAP[k]?"на "+LANG_MAP[k][1].toLowerCase().replace(/[иы]й$/,"ом"):"");
 // голос для озвучки (или null - озвучки нет)
 export const kindTts=k=>k==="zh"?"zh-CN":k==="en"?(settings.enVoice==="en-GB"?"en-GB":"en-US"):k==="none"||k==="mix"||!k?null:(LANG_MAP[k]?LANG_MAP[k][2]:k);
 

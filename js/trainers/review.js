@@ -6,6 +6,7 @@ import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { FSL, fsDay, fsRetr, fsToCard, fsrsApi, ivLabel, nextSrs } from "../srs.js";
 import { setCleanup } from "../state.js";
+import { safely } from "../errors.js";
 import { recordAnswer, streak } from "../stats.js";
 import { autoSay, canSpeak, langFor, speak, spkBtn } from "../tts.js";
 import { SB, bindSeg, fitTop, gearBtn, groupSettings, hasCJK, noteHtml, openSheet, seg, sheetOpen, starHtml, topLink, wireStar } from "../ui.js";
@@ -68,9 +69,10 @@ export function viewReview(deck){
     if(shown) return; shown=true; const c=queue[0], sched=deck.srs(c);
     $("#card").classList.add("flipped");
     if(settings.revFront==="d") autoSay(c);
-    const g=beta&&fsrsApi()
+    // интервалы под кнопками - только подсказка: ошибка в расчёте не должна оставить карточку без кнопок оценки
+    const g=safely("интервалы повторения",()=>beta&&fsrsApi()
       ? [1,2,3,4].map(r=>{ const x=fsOf(deck,c), now=new Date(), d=fsDay(+fsrsApi().next(x?fsToCard(x):FSL.createEmptyCard(now),now,r).card.due)-today(); return d<=0?"сегодня":ivLabel(d); })
-      : [0,1,2,3].map(k=>k===0?"сейчас":ivLabel(nextSrs(sched,k).int));
+      : [0,1,2,3].map(k=>k===0?"сейчас":ivLabel(nextSrs(sched,k).int)))||["","","",""];
     $("#ctl").innerHTML=`<div class="grades">
       <button class="btn dont" data-g="0">Не помню<small>${g[0]}</small></button><button class="btn hard" data-g="1">Трудно<small>${g[1]}</small></button>
       <button class="btn know" data-g="2">Помню<small>${g[2]}</small></button><button class="btn easy" data-g="3">Легко<small>${g[3]}</small></button></div>`;
@@ -78,9 +80,9 @@ export function viewReview(deck){
   }
   function grade(g){
     const c=queue.shift(), ns=nextSrs(deck.srs(c),g);
-    deck.setSrs(c,ns); recordAnswer(g>0); if(deck.fsrsReview) deck.fsrsReview(c,g+1);
-    if(g===0){ queue.splice(Math.min(queue.length,3),0,c); cnt.again++; deck.miss(c); deck.setKnown(c,false); }
-    else { cnt.done++; if(g>=2) deck.setKnown(c,true); }
+    safely("расписание",()=>deck.setSrs(c,ns)); safely("статистика",()=>recordAnswer(g>0)); if(deck.fsrsReview) safely("расписание FSRS",()=>deck.fsrsReview(c,g+1));
+    if(g===0){ queue.splice(Math.min(queue.length,3),0,c); cnt.again++; safely("отметка ошибки",()=>{ deck.miss(c); deck.setKnown(c,false); }); }
+    else { cnt.done++; if(g>=2) safely("отметка карточки",()=>deck.setKnown(c,true)); }
     show();
   }
   function finish(){

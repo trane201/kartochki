@@ -23,14 +23,19 @@ export const dayMs=d=>d*864e5+tzMs();                      // начало ло�
 export const fsDay=ms=>Math.floor((ms-tzMs())/864e5);      // мс → номер локального дня
 export const r4=x=>Math.round(x*1e4)/1e4;
 // компактное хранение: due/last - мс, stab - стабильность (дни), diff - сложность 1-10, state 0 новая/1 изучение/2 повторение/3 переучивание
+/* Дата последнего повторения (last) никогда не позже текущего момента - ни при чтении, ни при записи.
+   ts-fsrs считает прошедшие дни по календарным датам UTC и на last «из будущего» бросает «Invalid delta_t "-1"».
+   Так было с переносом из SM-2 (last = полдень дня ответа): к востоку от UTC утром (UTC+10 - до 10:00) полдень сегодняшнего
+   дня приходится на следующую дату UTC - ответ в тренажёре «замерзал». */
+const notAfterNow=t=>Math.min(t,Date.now());
 export const fsToCard=x=>({due:new Date(x.due),stability:x.stab,difficulty:x.diff,elapsed_days:0,scheduled_days:0,reps:x.reps||0,lapses:x.lapses||0,
-  state:x.state,learning_steps:x.step||0,last_review:x.last?new Date(x.last):undefined});
-export const fsFromCard=c=>({due:+c.due,stab:r4(c.stability),diff:r4(c.difficulty),reps:c.reps,lapses:c.lapses,state:c.state,last:c.last_review?+c.last_review:null,step:c.learning_steps||0});
+  state:x.state,learning_steps:x.step||0,last_review:x.last?new Date(notAfterNow(x.last)):undefined});
+export const fsFromCard=c=>({due:+c.due,stab:r4(c.stability),diff:r4(c.difficulty),reps:c.reps,lapses:c.lapses,state:c.state,last:c.last_review?notAfterNow(+c.last_review):null,step:c.learning_steps||0});
 // перенос из SM-2: при удержании 0.9 вероятность вспомнить падает до 0.9 ровно через «стабильность» дней,
 // поэтому стабильность ≈ текущему интервалу; сложность - из коэффициента лёгкости (2.5 → 5, 1.3 → 9, 3.0 → 3.3)
 export function fsFromSm2(r){
   const int=Math.max(0,r.int||0), stab=Math.max(0.5,int||0.5), diff=Math.min(10,Math.max(1,5+(2.5-(r.ease||2.5))*10/3));
-  return {due:dayMs(r.due),stab:r4(stab),diff:r4(diff),reps:r.reps||0,lapses:r.lapses||0,state:r.reps&&int>=1?2:1,last:dayMs(r.due-int)+432e5,step:0};
+  return {due:dayMs(r.due),stab:r4(stab),diff:r4(diff),reps:r.reps||0,lapses:r.lapses||0,state:r.reps&&int>=1?2:1,last:notAfterNow(dayMs(r.due-int)+432e5),step:0};   // время ответа в SM-2 неизвестно - полдень, но не позже «сейчас»
 }
 // оценка ответа: неверно - Again; верно медленно (выбор > 10 с, ввод > 20 с) или после подсказки - Hard; быстро (< 3 с / < 6 с) - Easy; иначе Good
 export function fsRating(ok,ms,kind,hint){

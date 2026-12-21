@@ -1,7 +1,7 @@
 import { beta, fsOrder, leechBtn, runBetaQuiz, wireLeech } from "./beta.js";
 import { kindCards } from "./deck.js";
 import { HANZI, compsOf, decompHtml, fitOpts, hwBtn, hz, hzPy, isZhCard, pronHtml, termCls, zhHan } from "./hanzi.js";
-import { labels } from "./kinds.js";
+import { inLang, labels } from "./kinds.js";
 import { NUM_KEYS_D, NUM_PY, buildHtml, joinPy, makeNumQ } from "./numbers.js";
 import { answerMatches, enMatch, isPinyin, normAns, pHtml, pinyinKey, toneHtml, toneOptions, toneable } from "./pinyin.js";
 import { alive } from "./router.js";
@@ -9,6 +9,7 @@ import { settings } from "./settings.js";
 import { sfx } from "./sfx.js";
 import { fsRating } from "./srs.js";
 import { cleanup, setCleanup } from "./state.js";
+import { reportErr, setErrCtx } from "./errors.js";
 import { recordAnswer } from "./stats.js";
 import { SPK_SVG, autoSay, canHear, canSpeak, langFor, speak, spkBtn } from "./tts.js";
 import { SB, backLabel, bindSeg, fitTop, gearBtn, groupSettings, modeHead, nOpts, nSeg, noTypes, openSheet, sheetOpen, soundSeg, starHtml, topLink, wireStar } from "./ui.js";
@@ -116,7 +117,8 @@ export function makeQ(type,c,deck,o={}){
   const dir={wtp:"tp",wdt:"dt",wtd:"td"}[type], ans=dir==="tp"?c.p:dir==="dt"?c.t:c.d;
   return {type,kind:"write",card:c,dir,head:dir==="dt"?L.D:L.T,prompt:"Напишите "+{tp:L.pa,dt:L.t,td:L.d}[dir],
     askHtml:dir==="dt"?esc(c.d):term(dir==="td"&&showPron),ans,ansHtml:dir==="tp"?pHtml(c,ans):esc(ans),
-    placeholder:{tp:zh&&isPinyin(ans||"")?"например ding1 или dīng":L.p,dt:L.t,td:L.d}[dir],
+    field:{tp:"p",dt:"t",td:"d"}[dir], inLabel:{tp:L.p,dt:L.t,td:L.d}[dir].toUpperCase(),
+    placeholder:{tp:zh&&isPinyin(ans||"")?"ni3 hao3 или nǐ hǎo":L.p,dt:zh?"иероглифами":inLang(c.kind)||L.t,td:c.kind==="none"?L.d:"на русском"}[dir],
     say:dir==="td"?(sayAsk?"ask":"after"):(ex?"none":"after")};
 }
 export function checkWrite(q,given,tonesReq){
@@ -140,6 +142,10 @@ export function runQuiz(deck,cfg){
   const live=alive();
   let i=0, q=null, answered=false, selK=null, right=0, done=false, shownAt=0;
   const wrong=[], log=[];
+  // действие, которое не должно мешать ответу: ошибка - плашка (errors.js), занятие продолжается; fail - запасной вариант
+  const safe=(where,fn,fail)=>{ try{ fn(); }catch(e){ reportErr(e,where); if(fail) try{ fail(); }catch{} } };
+  const safeStr=(fn,dflt)=>{ try{ const v=fn(); return v==null?dflt:v; }catch(e){ reportErr(e,"HTML ответа"); return dflt; } };
+  // кнопка озвучки у слова в разборе ответа
   function show(){
     if(!live()||done) return;
     q=cfg.next(i,log); if(!q) return finish();
@@ -154,11 +160,12 @@ export function runQuiz(deck,cfg){
         ${listen&&!q.ownAsk?`<button class="bigplay spk" data-say="${esc(q.card.t)}" data-lang="${esc(sayLang(q.card))}" aria-label="Прослушать">${PLAY_SVG}</button><div class="muted small">нажмите, чтобы прослушать ещё раз${hoverless?"":" (пробел)"}</div>`:q.askHtml}${zhHan(q.card)&&!q.noHw?hwBtn():""}</div>
       <p class="muted small" style="margin:14px 0 0">${q.prompt}${q.kind==="choice"&&!hoverless?` · клавиши 1-${Math.min(9,q.options.length)}`:""}</p>
       ${q.kind==="recall"?`<div class="row" style="margin-top:14px"><button class="btn primary" id="rshow" style="width:100%">Показать</button></div>`:q.kind==="tiles"?q.bodyHtml(cfg):q.kind==="build"?buildHtml(q,cfg):q.kind==="choice"?`<div class="opts${q.options.length>4&&q.options.every(o=>[...String(o)].length<=14)?" two":""}">${q.options.map((o,k)=>`<button class="opt" data-k="${k}"><span class="k">${k+1}</span><span class="ot">${q.optHtml(o)}</span></button>`).join("")}</div>`
-        :`<form id="af" autocomplete="off"><input type="text" class="answer-in" id="ans" placeholder="${q.placeholder}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"${q.numeric?' inputmode="numeric" maxlength="3"':""}>
+        :`<form id="af" autocomplete="off">${q.inLabel?`<div class="inlab in-${q.field}" id="inlab">${esc(q.inLabel)}</div>`:""}<input type="text" class="answer-in${q.field?" in-"+q.field:""}" id="ans" placeholder="${esc(q.placeholder)}" autocomplete="off" ${q.field==="d"?'autocapitalize="sentences"':'autocapitalize="off" autocorrect="off" spellcheck="false"'} enterkeyhint="done"${q.numeric?' inputmode="numeric" maxlength="3"':""}>
           <div class="row" style="margin-top:12px"><button class="btn primary" type="submit" id="chk">${cfg.exam?"Далее":"Ответить"}</button>${cfg.exam?"":`<button class="btn ghost" type="button" id="idk">Не знаю</button>`}</div></form>`}
       <div id="fb"></div><div id="nxw" class="row" style="margin-top:12px"></div>`;
     try{ document.activeElement&&document.activeElement.blur(); }catch{}
     $("#qp").__q=q;   // для автотестов: текущий вопрос (правильный ответ - q.ans)
+    setErrCtx({deck,q});   // для сообщения об ошибке: карточка, вид вопроса, прогресс
     fitTop(); fitOpts();
     if(!cfg.exam&&!q.deck) wireStar($(".study-top .starb"),deck,q.card);
     const stopBtn=$("#stop"); if(stopBtn) stopBtn.onclick=finish;
@@ -203,40 +210,57 @@ export function runQuiz(deck,cfg){
       $("#nxw").innerHTML=`<button class="btn primary" id="nx">Далее</button>`; $("#nx").onclick=()=>submit(q.options[selK]); return; }
     submit(q.options[k]);
   }
+  /* Ответ. answered ставится сразу (повторное нажатие не засчитается), поэтому всё, что может бросить исключение
+     (проверка, статистика, расписание, прогресс, HTML ответа, звук, озвучка), - в safe(): ошибка показывается плашкой
+     (errors.js), а результат и «Далее» появляются всегда. Звук и озвучка - после отрисовки ответа. */
   function submit(given){
     if(answered) return; answered=true;
-    let ok, note="";
-    if(q.check) ok=q.check(given);
-    else if(q.kind==="recall") ok=given>0;
-    else if(q.kind==="choice"||q.kind==="build") ok=given===q.ans; else ({ok,note}=checkWrite(q,given,(typeof cfg.tonesReq==="function"?cfg.tonesReq():cfg.tonesReq)!==false));
-    recordAnswer(ok);
+    let ok=false, note="";
+    safe("проверка ответа",()=>{
+      if(q.check) ok=!!q.check(given);
+      else if(q.kind==="recall") ok=given>0;
+      else if(q.kind==="choice"||q.kind==="build") ok=given===q.ans; else ({ok,note}=checkWrite(q,given,(typeof cfg.tonesReq==="function"?cfg.tonesReq():cfg.tonesReq)!==false));
+    });
     const entry={q,ok,given}; log.push(entry);
-    if(cfg.onAnswer) cfg.onAnswer(q,ok,entry);
     const dk=q.deck||deck;   // q.deck - своя «колода» вопроса (предложения в ежедневном тесте)
-    if(dk.fsrsReview&&!q.card.num) dk.fsrsReview(q.card,q.kind==="recall"?given+1:fsRating(ok,Date.now()-shownAt,q.kind==="tiles"?"write":q.kind,false));
-    const givenHtml=q.givenHtml?q.givenHtml(given):q.kind==="recall"?esc(RECALL_GRADES[given]||""):given?(q.type==="tone"||q.dir==="tp"?pHtml(q.card,given):q.kind==="choice"?q.optHtml(given):q.kind==="build"?`${esc(given)} <span class="small">${toneHtml(joinPy([...given].map(ch=>NUM_PY[ch]||"")))}</span>`:esc(given)):"-";
-    if(ok) right++; else { dk.miss(q.card); wrong.push({card:q.card,type:q.type,ask:q.sumHtml||qSummary(q),ans:q.ansHtml,given:givenHtml,q}); }
+    let givenHtml="-";
+    safe("ваш ответ",()=>{ givenHtml=q.givenHtml?q.givenHtml(given):q.kind==="recall"?esc(RECALL_GRADES[given]||""):given?(q.type==="tone"||q.dir==="tp"?pHtml(q.card,given):q.kind==="choice"?q.optHtml(given):q.kind==="build"?`${esc(given)} <span class="small">${toneHtml(joinPy([...given].map(ch=>NUM_PY[ch]||"")))}</span>`:esc(given)):"-"; },()=>{ givenHtml=esc(String(given??"-")); });
+    if(ok) right++; else wrong.push({card:q.card,type:q.type,ask:safeStr(()=>q.sumHtml||qSummary(q),esc(q.card.t)),ans:safeStr(()=>q.ansHtml,esc(String(q.ans??""))),given:givenHtml,q});
+    // учёт ответа: статистика, тренажёр, расписание FSRS, ошибки по карточке - каждое отдельно
+    safe("статистика",()=>recordAnswer(ok));
+    if(cfg.onAnswer) safe("учёт ответа в тренажёре",()=>cfg.onAnswer(q,ok,entry));
+    if(dk.fsrsReview&&!q.card.num) safe("расписание FSRS",()=>dk.fsrsReview(q.card,q.kind==="recall"?given+1:fsRating(ok,Date.now()-shownAt,q.kind==="tiles"?"write":q.kind,false)));
+    if(!ok&&dk.miss) safe("отметка ошибки",()=>dk.miss(q.card));
     if(cfg.exam){ i++; return show(); }
-    sfx(ok);
-    $("#qp").classList.add(ok?"right":"wrong");
-    if(q.kind==="choice") $$(".opt").forEach((b,j)=>{ b.disabled=true; if(q.options[j]===q.ans) b.classList.add("right"); else if(q.options[j]===given) b.classList.add("wrong"); });
-    else if(q.kind==="recall"){}
-    else if(q.kind==="tiles") q.lock(ok);
-    else if(q.kind==="build"){ $("#nbd").classList.add(ok?"right":"wrong"); $$("#af .keypad button").forEach(b=>b.disabled=true); $("#chk").style.display="none"; const idk=$("#idk"); if(idk) idk.style.display="none"; }
-    else { const inp=$("#ans"); inp.readOnly=true; inp.blur(); inp.classList.add(ok?"right":"wrong"); $("#chk").style.display="none"; const idk=$("#idk"); if(idk) idk.style.display="none"; }
     const c=q.card;
-    if(q.fbHtml) $("#fb").innerHTML=q.fbHtml(ok,given); else $("#fb").innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":given?"Неверно":"Правильный ответ"}</b>${note?` <span class="small">${note}</span>`:""}${!ok&&given&&(q.kind==="build"||q.numeric)?`<div class="small" style="margin-top:4px">ваш ответ: <span class="ans">${givenHtml}</span>, правильно:</div>`:""}
-      <div class="reveal-card"><span class="rv-t">${hz(c.t,c.kind)}</span>${c.p?` <span class="rv-p">${pHtml(c)}</span>`:""} - ${esc(c.d)}${cfg.rich&&!ok||q.kind==="build"?spkBtn(c,"inline"):""}</div>${cfg.rich&&!ok?decompHtml(c,deck,true):""}</div>`;
-    if(q.afterFb) q.afterFb(ok);
-    if(cfg.rich&&!ok&&q.say!=="listen") speak(c.t,langFor(c.t,c.lang));
-    $("#nxw").innerHTML=`<button class="btn primary" id="nx">Далее</button>${!ok&&given&&q.kind==="write"&&!q.numeric?`<button class="btn ghost" id="ovr">Я ответил верно - засчитать</button>`:""}`;
-    $("#nx").onclick=next; try{ $("#nx").focus({preventScroll:true}); }catch{}
-    const ov=$("#ovr"); if(ov) ov.onclick=()=>{ wrong.pop(); right++; entry.ok=true; deck.unmiss(c); recordAnswer(true,true); if(deck.fsrsReview) deck.fsrsReview(c,2,true); sfx(true); next(); };
-    if(q.say!=="listen"&&q.say!=="none") autoSay(c);
-    if(q.sayAns&&!settings.autoSpeak) speak(c.t,langFor(c.t,c.lang));   // сборка числа: «Озвучивать ответ автоматически»
+    safe("подсветка ответа",()=>{
+      $("#qp").classList.add(ok?"right":"wrong");
+      if(q.kind==="choice") $$(".opt").forEach((b,j)=>{ b.disabled=true; if(q.options[j]===q.ans) b.classList.add("right"); else if(q.options[j]===given) b.classList.add("wrong"); });
+      else if(q.kind==="recall"){}
+      else if(q.kind==="tiles") q.lock(ok);
+      else if(q.kind==="build"){ $("#nbd").classList.add(ok?"right":"wrong"); $$("#af .keypad button").forEach(b=>b.disabled=true); $("#chk").style.display="none"; const idk=$("#idk"); if(idk) idk.style.display="none"; }
+      else { const inp=$("#ans"); inp.readOnly=true; inp.blur(); inp.classList.add(ok?"right":"wrong"); $("#chk").style.display="none"; const idk=$("#idk"); if(idk) idk.style.display="none"; }
+    });
+    safe("разбор ответа",()=>{
+      if(q.fbHtml) $("#fb").innerHTML=q.fbHtml(ok,given); else $("#fb").innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":given?"Неверно":"Правильный ответ"}</b>${note?` <span class="small">${note}</span>`:""}${!ok&&given&&(q.kind==="build"||q.numeric)?`<div class="small" style="margin-top:4px">ваш ответ: <span class="ans">${givenHtml}</span>, правильно:</div>`:""}
+        <div class="reveal-card"><span class="rv-t">${hz(c.t,c.kind)}</span>${c.p?` <span class="rv-p">${pHtml(c)}</span>`:""} - ${esc(c.d)}${spkBtn(c,"inline")}</div>${cfg.rich&&!ok?safeStr(()=>decompHtml(c,deck,true),""):""}</div>`;
+      if(q.afterFb) q.afterFb(ok);
+    },()=>{ const fb=$("#fb"); if(fb) fb.innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":"Правильный ответ"}</b><div class="reveal-card">${esc(c.t)} - ${esc(c.d)}</div></div>`; });
+    const nxw=$("#nxw");
+    if(nxw){ nxw.innerHTML=`<button class="btn primary" id="nx">Далее</button>${!ok&&given&&q.kind==="write"&&!q.numeric?`<button class="btn ghost" id="ovr">Я ответил верно - засчитать</button>`:""}`;
+      $("#nx").onclick=next; try{ $("#nx").focus({preventScroll:true}); }catch{} }
+    const ov=$("#ovr"); if(ov) ov.onclick=()=>{ wrong.pop(); right++; entry.ok=true;
+      safe("засчитать",()=>{ deck.unmiss(c); recordAnswer(true,true); if(deck.fsrsReview) deck.fsrsReview(c,2,true); sfx(true); }); next(); };
+    // звук и озвучка - после того, как ответ показан
+    safe("звук",()=>sfx(ok));
+    safe("озвучка",()=>{
+      if(cfg.rich&&!ok&&q.say!=="listen") speak(c.t,langFor(c.t,c.lang));
+      if(q.say!=="listen"&&q.say!=="none") autoSay(c);
+      if(q.sayAns&&!settings.autoSpeak) speak(c.t,langFor(c.t,c.lang));   // сборка числа: «Озвучивать ответ автоматически»
+    });
   }
   function next(){ if(!answered) return; i++; show(); }
-  function finish(){ if(done) return; done=true; if(quizKey){ document.removeEventListener("keydown",quizKey); quizKey=null; } cfg.onFinish({right,total:log.length,wrong,log}); }
+  function finish(){ if(done) return; done=true; setErrCtx(null); if(quizKey){ document.removeEventListener("keydown",quizKey); quizKey=null; } cfg.onFinish({right,total:log.length,wrong,log}); }
   if(quizKey) document.removeEventListener("keydown",quizKey);
   quizKey=e=>{
     if(!q||done||sheetOpen()||e.target.matches("textarea,select")) return;

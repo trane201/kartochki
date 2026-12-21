@@ -35,9 +35,10 @@ export const deviceInfo = () => {
   return `${os}; экран ${screen.width}×${screen.height}, окно ${innerWidth}×${innerHeight}; ${devicePixelRatio}x${standalone ? "; на экране «Домой»" : ""}`.slice(0, 200);
 };
 
-export function openFeedback(){
+// pre - заполнить заранее: {type, text, diag:true - сведения об ошибке из плашки «Произошла ошибка» (errors.js)}
+export function openFeedback(pre = {}){
   const page = (location.hash || "#/").slice(0, 300);   // страница, с которой открыли форму
-  const f = { type: "bug" }; let shot = null, sending = false;
+  const f = { type: pre.type || "bug", text: (pre.text || "").slice(0, FB_TEXT_MAX) }; let shot = null, sending = false;
   openSheet((root, redraw) => {
     if(!user){ root.innerHTML = `<p>Чтобы отправить сообщение, <a href="#/login" id="fblogin">войдите</a> - так мы сможем вам ответить.</p>`;
       $("#fblogin", root).onclick = () => closeSheet(); return; }
@@ -49,7 +50,7 @@ export function openFeedback(){
       <label>Скриншот <span class="muted small">(необязательно)</span></label>
       <div class="row"><button class="btn small" type="button" id="fbsb">${shot ? "Заменить" : "Прикрепить картинку"}</button>${shot ? `<button class="btn small ghost" type="button" id="fbsx">Убрать</button>` : ""}<input type="file" id="fbsf" accept="image/*" hidden></div>
       ${shot ? `<img src="${shot}" alt="Скриншот" class="fbshot">` : ""}
-      <p class="muted small">Вместе с сообщением отправятся ваша почта (чтобы ответить), версия сайта ${esc(APP_VERSION)}, браузер, устройство и страница, где вы были. Наборы карточек не отправляются.</p>
+      <p class="muted small">Вместе с сообщением отправятся ваша почта (чтобы ответить), версия сайта ${esc(APP_VERSION)}, браузер, устройство и страница, где вы были. ${pre.diag ? "В тексте - сведения об ошибке: карточка, вид вопроса и ваш прогресс по этой карточке, их можно дополнить." : "Наборы карточек не отправляются."}</p>
       ${left > 0 ? "" : `<div class="err">Можно отправить не больше ${FB_PER_HOUR} сообщений в час. Попробуйте позже.</div>`}
       <div class="row" style="margin-top:12px"><button class="btn primary" id="fbgo" ${left > 0 && !sending ? "" : "disabled"}>${sending ? "Отправляю…" : "Отправить"}</button></div>`;
     $$("[data-o]", root).forEach(b => b.onclick = () => { f.type = b.dataset.v; f.text = $("#fbt", root).value; redraw(); });

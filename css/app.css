@@ -5,13 +5,15 @@
   /* текст на светлых плашках «верно/неверно/внимание» - темнее, для контраста не ниже 4,5:1 */
   --ok-text:#0b7a4b; --bad-text:#c0282d; --warn-text:#8a5800;
   --t1:#e0332f; --t2:#1f9a4a; --t3:#2563eb; --t4:#8b3fc4;
+  --in-t:#0e7490; --in-p:#be185d; --in-d:#b45309;
   --radius:14px; --shadow:0 2px 10px rgba(30,34,53,.07);
 }
 @media (prefers-color-scheme: dark){
   :root{--bg:#0f1220;--panel:#1a1e30;--text:#eceefa;--muted:#9aa0bd;--line:#2b3048;
   --accent:#7d8bff;--accent-soft:#232a52;--ok:#3ccf8e;--ok-soft:#173528;--bad:#ff6b6f;--bad-soft:#3a1d22;--warn:#f0b443;--warn-soft:#3a2f17;--hw:#e99a84;
   --ok-text:var(--ok);--bad-text:var(--bad);--warn-text:var(--warn);
-  --t1:#ff6b66;--t2:#4fd17f;--t3:#6ea2ff;--t4:#c58af2;--shadow:none}
+  --t1:#ff6b66;--t2:#4fd17f;--t3:#6ea2ff;--t4:#c58af2;--shadow:none;
+  --in-t:#3fc6e0;--in-p:#f477b4;--in-d:#f6a04d}
 }
 *{box-sizing:border-box}
 html,body{margin:0;overflow-x:clip;overscroll-behavior-x:none}
@@ -23,6 +25,7 @@ header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px
 .logo{font-weight:700;font-size:19px;color:var(--text);display:flex;align-items:center;gap:8px}
 .logo i{display:inline-block;width:22px;height:18px;border-radius:4px;background:var(--accent);box-shadow:-5px 4px 0 #aab4ff}
 header .sp{flex:1}
+#hdr{flex-wrap:nowrap;gap:6px}.hbtn .hic{display:none}.hbtn{display:inline-flex;align-items:center;justify-content:center}
 header .who{color:var(--muted);font-size:14px;max-width:32vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 main{max-width:860px;margin:0 auto;padding:18px 16px 90px}
 h1{font-size:26px;margin:4px 0 14px}
@@ -189,6 +192,14 @@ td .hz,.opt .hz,.reveal-card .hz,.sres .hz{justify-content:flex-start}
 .opt .ot{flex:1;min-width:0}
 .question{font-size:clamp(20px,4.2vw,26px);padding:26px 20px;text-align:center;word-break:break-word;position:relative}
 .answer-in{font-size:20px;padding:14px 16px;margin-top:14px}
+/* вид ввода: метка над полем и рамка своего цвета (иероглиф/слово, пиньинь/транскрипция, перевод/определение) */
+.inlab{margin-top:14px;font-size:16px;font-weight:800;letter-spacing:.08em;line-height:1.2;overflow-wrap:anywhere}
+.inlab+.answer-in{margin-top:6px}
+.phset{gap:10px;align-items:center;margin:0;padding:7px 0;flex-wrap:nowrap;font-weight:400}.phset input{width:22px;height:22px;flex:none;margin:0}
+.phst{min-width:0;overflow-wrap:anywhere}.phsh{margin-top:8px}
+.inlab.in-t{color:var(--in-t)}.inlab.in-p{color:var(--in-p)}.inlab.in-d{color:var(--in-d)}
+.answer-in.in-t{border:2px solid var(--in-t)}.answer-in.in-p{border:2px solid var(--in-p)}.answer-in.in-d{border:2px solid var(--in-d)}
+.answer-in.in-t:focus{outline-color:var(--in-t)}.answer-in.in-p:focus{outline-color:var(--in-p)}.answer-in.in-d:focus{outline-color:var(--in-d)}
 .answer-in.right{border-color:var(--ok);background:var(--ok-soft)}
 .answer-in.wrong{border-color:var(--bad);background:var(--bad-soft)}
 .fb{margin-top:12px;padding:12px 14px;border-radius:10px;font-size:16px}
@@ -273,6 +284,7 @@ html.sheet-open{overflow:hidden}
   .study-btns .nav{display:none}
   .seg button{padding:8px 11px;font-size:14px}
   header .who{display:none}
+  .hbtn .htx{display:none}.hbtn .hic{display:block}.hbtn{min-width:40px;min-height:40px;padding:6px}
   .match{grid-template-columns:repeat(3,1fr);gap:8px}
   #nxw,#af .row{justify-content:flex-end}
   #nxw #nx,#af #chk{order:2;min-width:52%}
@@ -419,3 +431,9 @@ mark.hl{background:var(--warn-soft);color:inherit;border-radius:3px;box-shadow:0
 .phwz .hz{flex-wrap:nowrap;column-gap:.3em}
 .phwz .hw{font-size:.9em}
 @media (max-width:520px){ .phwz .hz{flex-direction:column;align-items:flex-start;row-gap:0} .phwz .hw{font-size:.8em;line-height:1.1} }
+/* плашка «Произошла ошибка» (errors.js): внизу, не закрывает кнопки ответа целиком */
+#errbar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:60;max-width:560px;margin:0 auto;
+  background:var(--panel);border:1px solid var(--bad);border-radius:12px;box-shadow:0 6px 24px rgba(15,18,32,.18);padding:8px 8px 8px 12px;
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+#errbar .errbar-t{flex:1 1 180px;min-width:0;overflow-wrap:anywhere;color:var(--bad)}
+#errbar .errbar-b{gap:4px;flex-wrap:nowrap}
