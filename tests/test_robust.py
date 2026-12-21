@@ -12,7 +12,7 @@
 
     python tests/test_robust.py
 """
-import asyncio, json, re, sys, time
+import asyncio, datetime, json, re, sys, time
 from playwright.async_api import async_playwright
 from helpers import DEMO_CONFIG, OVERFLOW, PROG_KEY, Checks, launch, put_set, server
 from smoke_test import STUB
@@ -44,12 +44,14 @@ FAKE_SPEECH = """(()=>{ const s=new EventTarget(); Object.assign(s,{speaking:fal
 QINFO = "(()=>{const e=document.querySelector('#qp');if(!e||!e.__q)return null;const q=e.__q;return {c:q.card.id,kind:q.kind,ans:String(q.ans),opts:(q.options||[]).map(String)}})()"
 
 
-async def iphone(p, browser, url, dark=False):
-    """«iPhone» в WebKit: демо-режим, заглушка озвучки, service worker выключен."""
-    ctx = await browser.new_context(**p.devices["iPhone 13"], service_workers="block", color_scheme="dark" if dark else "light")
+async def iphone(p, browser, url, dark=False, tz=None, at=None):
+    """«iPhone» в WebKit: демо-режим, заглушка озвучки, service worker выключен; tz - часовой пояс, at - время на часах (ISO с поясом)."""
+    ctx = await browser.new_context(**p.devices["iPhone 13"], service_workers="block", color_scheme="dark" if dark else "light", **({"timezone_id": tz} if tz else {}))
     await ctx.route("**/config.js", lambda r: r.fulfill(content_type="application/javascript", body=DEMO_CONFIG))
     pg = await ctx.new_page(); await pg.add_init_script(FAKE_SPEECH + STUB)
-    pg.errs = []
+    if at: await pg.clock.set_system_time(datetime.datetime.fromisoformat(at))
+    pg.errs = []; pg.warns = []
+    pg.on("console", lambda m: m.type == "warning" and "FSRS" in m.text and pg.warns.append(m.text))
     pg.on("pageerror", lambda e: pg.errs.append("JS: " + str(e)))
     pg.on("console", lambda m: m.type == "error" and pg.errs.append("console: " + m.text))
     pg.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
@@ -314,6 +316,64 @@ async def part_phrases(p, wk, url):
         await ctx.close()
 
 
+async def part_morning(p, wk, url):
+    """Перенос истории SM-2 в FSRS ставил дату последнего повторения на полдень дня ответа. ts-fsrs считает дни по датам UTC,
+    и к востоку от UTC утром (UTC+10 - до 10:00, Москва - до 03:00) полдень сегодняшнего дня - уже следующая дата UTC:
+    «Invalid delta_t "-1"», в 2.6 ответ «замерзал». Здесь - то же утро: история не теряется, даты не позже «сейчас»."""
+    NOW_JS = "Date.now()"
+    async def fs_ok(pg, where, min_reps):
+        await pg.evaluate("new Promise(r=>setTimeout(r,1500))")   # изменения прогресса пишутся с задержкой
+        prog = json.loads(await pg.evaluate(f"localStorage.getItem('{PROG_KEY}')") or "{}").get("s1", {})
+        now = await pg.evaluate(NOW_JS); fs = prog.get("fsrs", {})
+        bad = {k: v for k, v in fs.items() if not v.get("last") or v["last"] > now or v["reps"] < min_reps}
+        check(fs and not bad and not pg.warns and not pg.errs,
+              f"{where}: FSRS посчитан без сброса, последнее повторение не позже «сейчас» ({len(fs)} карточек, не так: {bad}, {pg.warns[:1]}{pg.errs[:1]})")
+    zones = [("Asia/Vladivostok", "2026-12-21T07:00:00+10:00", "Владивосток, 07:00"), ("Europe/Moscow", "2026-12-21T00:30:00+03:00", "Москва, 00:30"),
+             ("Asia/Shanghai", "2026-12-21T06:00:00+08:00", "Пекин, 06:00"), ("America/New_York", "2026-12-20T23:30:00-05:00", "Нью-Йорк, 23:30")]
+    for tz, at, name in zones:
+        ctx, pg = await iphone(p, wk, url, tz=tz, at=at)
+        td = await pg.evaluate("import('./js/util.js').then(m=>m.today())")
+        # перенос из SM-2: карточка, на которую ответили сегодня («Повторение» или ежедневный тест)
+        last = await pg.evaluate(f"import('./js/srs.js').then(m=>[m.fsFromSm2({{reps:1,int:1,ease:2.5,lapses:0,due:{td}+1}}).last, m.fsFromSm2({{reps:0,int:0,ease:2.3,lapses:1,due:{td}}}).last, Date.now()])")
+        check(last[0] <= last[2] and last[1] <= last[2], f"[{name}] перенос из SM-2: дата последнего повторения не позже «сейчас»")
+        for beta in (False, True):
+            srs = {c["id"]: {"reps": 1, "int": 1, "ease": 2.5, "lapses": 0, "due": td + 1} for c in CARDS}
+            await setup(pg, url, {"known": [], "srs": srs}, beta)
+            pg.warns.clear(); pg.errs.clear()
+            n, stuck = await run30(pg, url, "test")
+            check(n >= 30 and not stuck, f"[{name}] «Тест» ({'научный' if beta else 'обычный'} режим) после ответов SM-2 этим утром: 30 ответов, «Далее» каждый раз")
+            await fs_ok(pg, f"[{name}] «Тест» ({'научный' if beta else 'обычный'})", 2)
+        if tz != "Asia/Vladivostok": await ctx.close(); continue
+        # ежедневный тест: первый ответ пишет SM-2, затем тот же ответ - FSRS (перенос из только что записанного SM-2)
+        await setup(pg, url, {"known": []}); pg.warns.clear(); pg.errs.clear()
+        await nav(pg, "#/daily", "#go"); await pg.tap("#go"); await pg.wait_for_timeout(300)
+        for _ in range(8):
+            if not await answer(pg, True): break
+            await pg.wait_for_selector("#nx"); await pg.tap("#nx"); await pg.wait_for_timeout(40)
+        await pg.wait_for_timeout(1200)
+        await fs_ok(pg, f"[{name}] ежедневный тест, новые карточки", 1)
+        # «Повторение»: оценки «Не помню» и «Легко» (короткий шаг) в научном и обычном режиме
+        for beta in (False, True):
+            await setup(pg, url, {"known": []}, beta); pg.warns.clear(); pg.errs.clear()
+            await nav(pg, "#/study/s1/review"); await pg.wait_for_timeout(700)
+            if await pg.query_selector("#go"): await pg.tap("#go"); await pg.wait_for_timeout(300)
+            for k in range(6):
+                if not await pg.query_selector("#sh"): break
+                await pg.tap("#sh"); await pg.wait_for_selector("[data-g]"); await pg.tap(f"[data-g='{0 if k % 2 else 3}']"); await pg.wait_for_timeout(120)
+            await pg.wait_for_timeout(1200)
+            await fs_ok(pg, f"[{name}] «Повторение», «Не помню» и «Легко» ({'научный' if beta else 'обычный'})", 1)
+        # запись: даты «из будущего» не сохраняются ни изменением, ни восстановлением целого прогресса
+        res = await pg.evaluate(f"""(async()=>{{ const {{store}}=await import('./js/state.js'); const now=Date.now(), fut=now+5*864e5;
+            store.saveProgress('s1',{{fsrs:{{zr:{{due:fut,stab:2,diff:5,reps:2,lapses:0,state:2,last:fut,step:0}}}},missAt:{{zr:{td}+3}}}});
+            const a=JSON.parse(localStorage.getItem('{PROG_KEY}')).s1;
+            await store.resetProgress('s2',{{known:[],srs:{{}},fsrs:{{nr:{{due:fut,stab:2,diff:5,reps:2,lapses:0,state:2,last:fut+864e5,step:0}}}},miss:{{}},missAt:{{nr:{td}+9}},starred:[]}});
+            const b=JSON.parse(localStorage.getItem('{PROG_KEY}')).s2;
+            return [a.fsrs.zr.last<=Date.now(), a.missAt.zr<={td}, b.fsrs.nr.last<=Date.now(), b.missAt.nr<={td}, a.fsrs.zr.due===fut]; }})()""")
+        check(all(res[:4]), f"[{name}] запись прогресса: дата повторения и дата ошибки не позже «сейчас» (изменение и целый прогресс) {res}")
+        check(res[4], f"[{name}] запись прогресса: срок повторения в будущем не трогается")
+        await ctx.close()
+
+
 async def main():
     from fakefb import fake_site
     async with async_playwright() as p:
@@ -324,6 +384,7 @@ async def main():
             print("--- 4. Метка вида ввода"); await part_input(p, wk, url)
             print("--- 5. Кнопка озвучки"); await part_voice(p, wk, url)
             print("--- 6. «Предложения»: наборы"); await part_phrases(p, wk, url)
+            print("--- 7. Утро к востоку от UTC: перенос из SM-2 и даты не позже «сейчас»"); await part_morning(p, wk, url)
         await wk.close()
         with fake_site() as url_fb:
             print("--- 3. «Проверить прогресс» (поддельный Firebase)"); await part_admin(p, url_fb)

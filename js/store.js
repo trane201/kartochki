@@ -1,4 +1,4 @@
-import { normProg, checkProg, dupIds } from "./progfix.js";
+import { capPatch, normProg, checkProg, dupIds } from "./progfix.js";
 import { store, user } from "./state.js";
 import { ADMIN_EMAIL, FB_VERSION, LS, errText, hash, rid, sleep, toast } from "./util.js";
 
@@ -69,8 +69,8 @@ export function demoStore(){
       all[id]={...s,id,ownerId:u.uid,createdAt:s.createdAt||Date.now(),updatedAt:Date.now()}; LS.set(K,all); return id; },
     async deleteSet(id){ const all=LS.get(K,{}); delete all[id]; LS.set(K,all); localProg.remove(id); },
     async getProgress(id){ return localProg.get(id); },
-    saveProgress(id,p){ localProg.set(id,p); },
-    async resetProgress(id,p){ localProg.reset(id,p); },
+    saveProgress(id,p){ localProg.set(id,capPatch(p)); },
+    async resetProgress(id,p){ localProg.reset(id,capPatch(p)); },
     async studying(){ return localProg.list(); },
     async sharedSets(){ return []; },
     async removeStudying(id){ localProg.remove(id); },
@@ -218,6 +218,7 @@ export async function firebaseStore(cfg){
       return p?{known:[],...structuredClone(p)}:{known:[]};   // копия: колода меняет свои объекты до записи
     },
     saveProgress(id,patch){
+      capPatch(patch);   // даты «из будущего» не записываются (progfix.js)
       if(!me) return localProg.set(id,patch);
       // добавления и удаления в одном поле нельзя записать одной операцией - поэтому две записи в одном пакете
       const a={}, b={}, has=o=>o&&Object.keys(o).length;
@@ -233,7 +234,7 @@ export async function firebaseStore(cfg){
       if(patch.opened!=null) a.opened=patch.opened;
       const w=F.writeBatch(db); w.set(progDoc(id),a,{merge:true}); if(has(b)) w.set(progDoc(id),b,{merge:true}); bg(w.commit());
     },
-    async resetProgress(id,p){ if(!me) return localProg.reset(id,p); bg(F.setDoc(progDoc(id),p)); },
+    async resetProgress(id,p){ capPatch(p); if(!me) return localProg.reset(id,p); bg(F.setDoc(progDoc(id),p)); },
     async sharedSets(){ const l=await val("shared",true); return l?l.slice():[]; },
     async studying(){
       if(!me) return localProg.list();

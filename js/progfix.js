@@ -81,6 +81,15 @@ export function normProg(raw,id){
   if(id!=null){ if(issues.length) PROG_ISSUES.set(id,issues); else PROG_ISSUES.delete(id); }
   return p;
 }
+/* Запись прогресса (store.saveProgress, оба хранилища): дата последнего повторения FSRS не позже текущего момента,
+   дата ошибки missAt (номер дня) не позже сегодняшнего. Меняет и возвращает patch. */
+export function capPatch(patch,now=Date.now()){
+  if(!obj(patch)) return patch;
+  if(obj(patch.fsrs)) for(const [id,x] of Object.entries(patch.fsrs)) if(obj(x)&&fin(x.last)&&num(x.last)>now) patch.fsrs[id]={...x,last:now};
+  if(obj(patch.missAt)){ const d=Math.floor((now-new Date(now).getTimezoneOffset()*6e4)/DAY);
+    for(const [id,v] of Object.entries(patch.missAt)) if(fin(v)&&num(v)>d) patch.missAt[id]=d; }
+  return patch;
+}
 // одинаковые id карточек в наборе (у таких карточек общий прогресс)
 export function dupIds(cards){
   const seen=new Map(), out=[];
