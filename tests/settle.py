@@ -1,0 +1,31 @@
+"""settle(pg) - ожидание условия вместо фиксированной паузы: страница загрузилась и перестала меняться."""
+import time
+
+# готово: нет «Загрузка…», анимации закончились, голоса-заглушки «установлены» (STUB отдаёт их через 300 мс),
+# и quiet мс подряд в разметке ничего не менялось
+JS = """([quiet,max])=>new Promise(done=>{
+  const t0=performance.now(); let last=t0;
+  const mo=new MutationObserver(()=>{ last=performance.now(); }); mo.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
+  const busy=()=>!!document.querySelector('#app.busy,.skel')||(window.__voiceLangs||[]).length>0&&!speechSynthesis.getVoices().length
+    ||document.getAnimations().some(a=>a.playState==='running'&&a.effect&&a.effect.getComputedTiming().endTime!==Infinity);
+  const look=()=>{ const n=performance.now(); if(busy()) last=n;
+    if(n-last>=quiet||n-t0>max){ mo.disconnect(); done(n-t0<=max); } else setTimeout(look,10); };
+  look(); })"""
+
+
+def _track(pg):
+    """Запросы страницы, которые ещё выполняются (модули страниц грузятся по требованию)."""
+    if not hasattr(pg, "_inflight"):
+        pg._inflight = set()
+        pg.on("request", lambda r: pg._inflight.add(r))
+        for e in ("requestfinished", "requestfailed"): pg.on(e, lambda r: pg._inflight.discard(r))
+    return pg._inflight
+
+
+async def settle(pg, quiet=70, limit=5):
+    """quiet - сколько мс разметка не должна меняться (больше - если действие отложено, как поиск); limit - предел, с."""
+    wait, end = _track(pg), time.time() + limit
+    while time.time() < end:
+        await pg.evaluate(JS, [quiet, int(limit * 1000)])
+        if not wait: return
+        await pg.wait_for_timeout(15)

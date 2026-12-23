@@ -6,6 +6,7 @@
 """
 import asyncio, datetime, json, sys, time
 from playwright.async_api import async_playwright
+from settle import settle
 from helpers import DESKTOP, Checks, answer_q, demo_page, launch, server
 from fakefb import ADMIN, device, fake_site, server_get, uid_of
 
@@ -450,7 +451,68 @@ async def part_refresh(b, url):
     await ctx.close()
 
 
-PARTS = {"id": part_id, "conflict": part_conflict, "size": part_size, "backup": part_backup, "dates": part_dates, "sync": part_sync, "local": part_local, "writes": part_writes, "ends": part_ends, "refresh": part_refresh}
+async def part_marks(b, url):
+    """«Знаю» и звёздочки с двух устройств складываются; «засчитать» - один ответ; прогресс гостя переходит в аккаунт целиком."""
+    P = f"users/{UA}/progress/s1"; base = {"sets/s1": fs_set(UA)}
+    # второе устройство ничего не знает об отметках первого (был без сети) и отмечает другие карточки
+    ctx, pg = await device(b, url, base, user=A); await open_page(pg, url, "#/", ".setcard"); await open_page(pg, url, "#/study/s1/cards", "#yes"); await ctx.set_offline(True)
+    await pg.click("#yes"); await pg.wait_for_timeout(400); await pg.click(".starb"); mine = (await pg.evaluate("import('./js/deck.js').then(()=>document.querySelector('.starb').classList.contains('on'))"))
+    await pg.evaluate("k=>window.__fakeRemote(k,{known:['c4','c5'],starred:['c5']})", P); await ctx.set_offline(False); await pg.evaluate("location.hash='#/'")
+    sv = await wait_server(pg, lambda s: len(s.get(P, {}).get("known", [])) == 3 and len(s[P].get("starred", [])) == 2); p = sv.get(P, {})
+    check(mine and {"c4", "c5"} < set(p.get("known", [])) and len(p["known"]) == 3 and "c5" in p.get("starred", []) and len(p["starred"]) == 2, f"«знаю» и ★ с двух устройств складываются {p.get('known')} {p.get('starred')}")
+    await ctx.close()
+
+    # «Я ответил верно - засчитать»: в статистике один ответ, и он верный; ошибка снята, у FSRS одна оценка
+    ctx, pg = await device(b, url, base, user=A); await open_page(pg, url, "#/", ".setcard"); await open_page(pg, url, "#/study/s1/write", "#go"); await pg.click("#go"); await pg.wait_for_selector("#ans")
+    c = await pg.get_attribute("#qp", "data-c"); await pg.fill("#ans", "zzz"); await pg.click("#chk"); await pg.click("#ovr"); await pg.evaluate("location.hash='#/'")
+    sv = await wait_server(pg, lambda s: s.get(f"users/{UA}/meta/stats", {}).get("days") and P in s); d = list(sv[f"users/{UA}/meta/stats"]["days"].values()); p = sv[P]
+    check(d == [{"n": 1, "ok": 1}] and not p.get("miss", {}).get(c) and p["fsrs"][c]["reps"] == 1 and p["fsrs"][c]["lapses"] == 0, f"«засчитать»: один верный ответ, а не два {d} {p.get('miss')}")
+    await ctx.close()
+
+    # гость занимался набором по ссылке, потом вошёл: в аккаунт переходит всё, более свежее в аккаунте не затирается
+    T = int(time.time() // 86400); now = int(time.time() * 1000); fs = lambda last: {"due": now, "stab": 3, "diff": 5, "reps": 2, "lapses": 0, "state": 2, "last": last, "step": 0}; sm = lambda r: {"reps": r, "int": r, "ease": 2.5, "lapses": 0, "due": T + r}
+    guest = {"known": ["c0", "c1"], "starred": ["c2"], "srs": {"c0": sm(3), "c1": sm(1)}, "miss": {"c3": 2}, "missAt": {"c3": T}, "fsrs": {"c0": fs(now - 1000), "c1": fs(now - 9 * 86400000)}, "title": "По ссылке", "opened": 5}
+    acc = {"known": ["c5"], "srs": {"c1": sm(4)}, "fsrs": {"c1": fs(now - 5000)}}; PL = f"users/{UA}/progress/lnk"
+    ctx, pg = await device(b, url, {"sets/lnk": fs_set("someone", "По ссылке", public=True), PL: acc}); await pg.goto(url + "#/help"); await pg.wait_for_selector("h1")
+    key = await pg.evaluate("async g=>{ const m=await import('./js/store.js'); m.localProg.set('lnk',{knownAdd:g.known,starAdd:g.starred,srs:g.srs,miss:g.miss,missAt:g.missAt,fsrs:g.fsrs,title:g.title,opened:g.opened}); return m.localProg.list().length; }", guest)
+    await pg.evaluate("m=>import('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js').then(a=>a.signInWithEmailAndPassword({},m))", A)
+    sv = await wait_server(pg, lambda s: "c0" in s.get(PL, {}).get("known", [])); p = sv[PL]; left = await pg.evaluate("import('./js/store.js').then(m=>m.localProg.list().length)")
+    check(key == 1 and left == 0 and set(p["known"]) == {"c0", "c1", "c5"} and p["starred"] == ["c2"] and p["srs"]["c0"]["reps"] == 3 and p["miss"] == {"c3": 2} and p["missAt"] == {"c3": T} and p["fsrs"]["c0"]["last"] == now - 1000, "гость вошёл: «знаю», ★, оба расписания и ошибки перешли в аккаунт")
+    check(p["srs"]["c1"]["reps"] == 4 and p["fsrs"]["c1"]["last"] == now - 5000, "гость вошёл: более свежее в аккаунте не затёрто")
+    await ctx.close()
+
+
+async def part_html(b, url):
+    """Разметка в полях набора (чужой набор по ссылке) нигде не исполняется и не превращается в элементы."""
+    X = lambda k: f"<img src=x onerror=window.__xss=1>\"'><b id=xss>{k}</b>"
+    cards = [{"id": f"x{k}", "t": X(f"t{k}"), "p": X(["shuǐ", "huǒ", "rén", "dà", "xiǎo", "mén"][k]), "d": X(f"d{k}"), "n": X(f"n{k}")} for k in range(6)]; bad = []
+    pr = {"known": [], "title": X("title"), "opened": 5, "starred": ["x1"]}
+    for lang, beta in (("en", True), ("zh", False)):
+        data = {"sets/s1": fs_set(UA, X("t"), cards=cards, lang=lang, folder=X("f"), description=X("o"), phrases=lang == "zh"), "sets/lnk": fs_set("someone", X("l"), cards=cards, lang=lang, public=True), f"users/{UA}/progress/lnk": pr, f"users/{UA}/progress/gone": pr, f"users/{UA}/meta/prefs": {"welcomeSeen": True, "seenVersion": "999"}}
+        ctx, pg = await device(b, url, data, user=A, settings={"beta": beta, "decomp": True, "hzInput": True}, viewport=DESKTOP); await open_page(pg, url, "#/", ".setcard")
+        async def look(where):
+            if await pg.evaluate("window.__xss||document.querySelectorAll('#xss,img[src=x]').length"): bad.append(where)
+        await look("главная"); await pg.fill("#q", "img"); await pg.wait_for_selector(".sres"); await look("поиск"); await pg.fill("#q", ""); await pg.click("#selmode"); await pg.wait_for_selector("#gogo"); await look("выбор")
+        for h in ("#/set/s1", "#/set/lnk", "#/edit/s1", "#/stats", "#/phrases", "#/admin"):
+            await pg.evaluate("h=>{location.hash=h}", h); await settle(pg); await look(h)
+            if h == "#/set/s1": await pg.click("[data-edit] >> nth=0"); await look("правка карточки")
+        await pg.evaluate("location.hash='#/import'"); await pg.wait_for_selector("#itx, textarea"); await pg.fill("textarea >> nth=0", "# " + X("i") + "\n" + X("a") + " - " + X("b")); await settle(pg, 400); await look("импорт")
+        for m in ("review", "cards", "test", "write", "exam", "endless", "match"):
+            await pg.evaluate("h=>{location.hash=h}", f"#/study/s1/{m}"); await settle(pg); await look(m)
+            if await pg.locator("#go").count(): await pg.click("#go"); await settle(pg)
+            await look(m + ": вопрос")
+            if m in ("test", "write", "exam", "endless"):
+                n = 0
+                while n < 8 and await answer_q(pg, lambda c: False): n += 1; await look(m + ": ответ")
+                if m == "endless": await pg.click("#stop")
+                await settle(pg); await look(m + ": итог")
+            elif m == "cards": await pg.click("#card"); await settle(pg); await look("оборот карточки")
+            elif m == "review" and await pg.locator("#show").count(): await pg.click("#show"); await settle(pg); await look("повторение: ответ")
+        await ctx.close()
+    check(not bad, f"разметка в названии, папке, описании и карточках нигде не исполняется {bad[:6]}")
+
+
+PARTS = {"id": part_id, "conflict": part_conflict, "size": part_size, "backup": part_backup, "dates": part_dates, "sync": part_sync, "local": part_local, "writes": part_writes, "ends": part_ends, "refresh": part_refresh, "marks": part_marks, "html": part_html}
 
 
 async def main():

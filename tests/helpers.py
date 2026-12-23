@@ -7,6 +7,7 @@ import asyncio, contextlib, json, os, socket, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from settle import settle
 from smoke_test import STUB, PRINTED   # заглушки озвучки и звука, текст без прописи
 
 DEMO_CONFIG = "window.FIREBASE_CONFIG={};"
@@ -74,21 +75,21 @@ async def demo_page(browser, viewport, mobile, sw=False, onb_seen=True):
     return ctx, pg
 
 
-async def goto(pg, url, h, wait=400):
+async def goto(pg, url, h, wait=None):
     """Переход по хэшу; на ту же страницу - через главную (иначе маршрут не перерисуется)."""
     if await pg.evaluate("location.hash") == h:
-        await pg.evaluate("location.hash='#/'"); await pg.wait_for_timeout(150)
+        await pg.evaluate("location.hash='#/'"); await settle(pg)
     if pg.url.split("#")[0] != url:
         await pg.goto(url + h)
     else:
         await pg.evaluate(f"location.hash={json.dumps(h)}")
-    await pg.wait_for_timeout(wait)
+    await (pg.wait_for_timeout(wait) if wait else settle(pg))
 
 
 async def make_set(pg, url, title, lines, cols=3):
     await goto(pg, url, "#/new")
     await pg.fill("#ti", title); await pg.click(f"#cols button[data-c='{cols}']")
-    await pg.fill("#tx", lines); await pg.click("#sv"); await pg.wait_for_timeout(500)
+    await pg.fill("#tx", lines); await pg.click("#sv"); await settle(pg)
     return (await pg.evaluate("location.hash")).split("/")[2]
 
 
@@ -124,7 +125,8 @@ async def answer_q(pg, decide, nxt=True):
     if info["kind"] == "recall":
         await pg.click("#rshow"); await pg.click(f"[data-rg='{2 if ok else 0}']")
     elif info["kind"] == "choice":
-        k = info["opts"].index(info["ans"]) if ok else next(j for j, o in enumerate(info["opts"]) if o != info["ans"])
+        k = info["opts"].index(info["ans"]) if ok else next((j for j, o in enumerate(info["opts"]) if o != info["ans"]), None)
+        assert k is not None, f"в вопросе один вариант: {info}"
         await pg.click(f".opt[data-k='{k}']")
     else:
         await pg.fill("#ans", info["ans"] if ok else "zzz"); await pg.click("#chk")

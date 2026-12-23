@@ -9,6 +9,7 @@
 """
 import asyncio, json, sys
 from playwright.async_api import async_playwright
+from settle import settle
 from helpers import (Checks, DESKTOP, IPHONE, OVERFLOW, PROG_KEY, SETS_KEY, answer_all, demo_page, goto, launch,
                      make_set, put_set, server)
 
@@ -42,7 +43,7 @@ async def run_trainer(pg, url, name, sid, mode):
     """От экрана «Начать» до итога; «Повторить» запускает тот же тренажёр; «Назад» - на страницу набора."""
     await goto(pg, url, f"#/study/{sid}/{mode}")
     await page_ok(pg, name, f"{mode}: начальный экран")
-    if await pg.query_selector("#go"): await pg.click("#go"); await pg.wait_for_timeout(250)
+    if await pg.query_selector("#go"): await pg.click("#go"); await settle(pg)
     if mode == "cards":
         for _ in range(12):
             if not await pg.query_selector("#no"): break
@@ -56,29 +57,29 @@ async def run_trainer(pg, url, name, sid, mode):
     elif mode == "endless":
         for _ in range(5):
             await answer_all(pg, 2)
-        await pg.click("#stop"); await pg.wait_for_timeout(250)
+        await pg.click("#stop"); await settle(pg)
     else:
         await answer_all(pg)
         if mode == "exam" and await pg.query_selector("#mg"):
-            await pg.click("#mg"); await pg.wait_for_timeout(250); await play_match(pg)
+            await pg.click("#mg"); await settle(pg); await play_match(pg)
     text = await pg.inner_text("main")
     check(any(w in text for w in ["Результат", "итог", "Итог", "Круг пройден", "Готово", "Отлично", "Время", "%"]), f"[{name}] {mode}: доходит до итога")
     await page_ok(pg, name, f"{mode}: итог")
     if mode != "review":
         check(await pg.query_selector("#ag") is not None, f"[{name}] {mode}: на итоге есть «Повторить»")
         if await pg.query_selector("#ag"):
-            await pg.click("#ag"); await pg.wait_for_timeout(300)
+            await pg.click("#ag"); await settle(pg)
             check(f"/{mode}" in await pg.evaluate("location.hash") and not await pg.query_selector("#ag"), f"[{name}] {mode}: «Повторить» - снова тот же тренажёр")
     back = await pg.query_selector(f"main a[href='#/set/{sid}']")
     check(back is not None, f"[{name}] {mode}: есть ссылка «Назад» к набору")
     if back:
-        await back.click(); await pg.wait_for_timeout(400)
+        await back.click(); await settle(pg)
         check(await pg.evaluate("location.hash") == f"#/set/{sid}" and await pg.query_selector(".mode") is not None, f"[{name}] {mode}: «Назад» ведёт на страницу набора")
 
 
 async def run(browser, url, name, viewport, mobile):
     ctx, pg = await demo_page(browser, viewport, mobile)
-    await pg.goto(url + "#/"); await pg.wait_for_timeout(500)
+    await pg.goto(url + "#/"); await settle(pg)
     await page_ok(pg, name, "главная (пусто)")
 
     # ---------- создание, правка, удаление набора и карточек ----------
@@ -89,28 +90,28 @@ async def run(browser, url, name, viewport, mobile):
     await page_ok(pg, name, "редактор")
     await pg.fill("#ti", "Полный (правка)")
     await pg.fill("#tx", await pg.input_value("#tx") + "\n天=tiān — небо")
-    await pg.click("#sv"); await pg.wait_for_timeout(500)
+    await pg.click("#sv"); await settle(pg)
     s = await pg.evaluate(f"JSON.parse(localStorage.getItem('{SETS_KEY}'))['{sid}']")
     check(s["title"] == "Полный (правка)" and len(s["cards"]) == 10, f"[{name}] правка набора: название и новая карточка ({len(s['cards'])})")
     # карточка на странице набора: добавить, изменить, удалить
     await goto(pg, url, f"#/set/{sid}")
-    await pg.click("#addc"); await pg.wait_for_timeout(150)
-    await pg.fill(".e-t", "雨"); await pg.fill(".e-p", "yǔ"); await pg.fill(".e-d", "дождь"); await pg.click(".e-save"); await pg.wait_for_timeout(400)
+    await pg.click("#addc"); await settle(pg)
+    await pg.fill(".e-t", "雨"); await pg.fill(".e-p", "yǔ"); await pg.fill(".e-d", "дождь"); await pg.click(".e-save"); await settle(pg)
     n1 = len((await pg.evaluate(f"JSON.parse(localStorage.getItem('{SETS_KEY}'))['{sid}']"))["cards"])
     check(n1 == 11, f"[{name}] карточка добавлена на странице набора ({n1})")
-    await pg.click("#ctab tr[data-cid]:last-child [data-edit]"); await pg.wait_for_timeout(150)
-    await pg.fill(".e-d", "дождь (ливень)"); await pg.click(".e-save"); await pg.wait_for_timeout(400)
+    await pg.click("#ctab tr[data-cid]:last-child [data-edit]"); await settle(pg)
+    await pg.fill(".e-d", "дождь (ливень)"); await pg.click(".e-save"); await settle(pg)
     cards = (await pg.evaluate(f"JSON.parse(localStorage.getItem('{SETS_KEY}'))['{sid}']"))["cards"]
     check(any(c["d"] == "дождь (ливень)" for c in cards), f"[{name}] карточка изменена")
-    await pg.click("#ctab tr[data-cid]:last-child [data-edit]"); await pg.wait_for_timeout(150)
-    await pg.click(".e-del"); await pg.wait_for_timeout(400)
+    await pg.click("#ctab tr[data-cid]:last-child [data-edit]"); await settle(pg)
+    await pg.click(".e-del"); await settle(pg)
     cards = (await pg.evaluate(f"JSON.parse(localStorage.getItem('{SETS_KEY}'))['{sid}']"))["cards"]
     check(len(cards) == 10 and not any(c["t"] == "雨" for c in cards), f"[{name}] карточка удалена")
     await page_ok(pg, name, "правка карточек")
     # удаление набора
     tmp = await make_set(pg, url, "Удалить меня", "一=yī — один\n二=èr — два")
     await goto(pg, url, f"#/set/{tmp}")
-    await pg.click("#dl"); await pg.wait_for_timeout(500)
+    await pg.click("#dl"); await settle(pg)
     check(await pg.evaluate("location.hash") in ("#/", "") and tmp not in await pg.evaluate(f"localStorage.getItem('{SETS_KEY}')"), f"[{name}] набор удалён")
     check("Удалить меня" not in await pg.inner_text("main"), f"[{name}] удалённого набора нет на главной")
 
@@ -118,7 +119,7 @@ async def run(browser, url, name, viewport, mobile):
     await goto(pg, url, "#/new")
     await pg.click("#cols button[data-c='3']")
     await pg.fill("#tx", "﻿书=shū — книга\nбез разделителя\n\n笔=bǐ — ручка\n — только перевод\n纸=zhǐ — бумага")
-    await pg.wait_for_timeout(150)
+    await settle(pg)
     ph, pv = await pg.inner_text("#ph"), await pg.inner_text("#pv")
     check("3 карточки" in ph, f"[{name}] вставка: распознаны 3 карточки из 5 строк ({ph})")
     check("Не распознаны строки: 2, 5" in pv, f"[{name}] вставка: плохие строки перечислены ({pv[:80]})")
@@ -142,13 +143,13 @@ async def run(browser, url, name, viewport, mobile):
     ph = await pg.inner_text("#ph")
     check("3 карточки" in ph, f"[{name}] импорт Excel: пустые строки пропущены, число в ячейке принято ({ph})")
     await page_ok(pg, name, "импорт")
-    await pg.fill("#ti", "Импорт"); await pg.click("#sv"); await pg.wait_for_timeout(500)
+    await pg.fill("#ti", "Импорт"); await pg.click("#sv"); await settle(pg)
     sid_imp = (await pg.evaluate("location.hash")).split("/")[2]
 
     # ---------- экспорт CSV: формулы не выполняются ----------
     await goto(pg, url, "#/new")
     await pg.fill("#ti", "Формулы"); await pg.click("#cols button[data-c='2']"); await pg.select_option("#sp", "tab")
-    await pg.fill("#tx", "=1+1\t=SUM(A1)\n@x\t+7 человек"); await pg.click("#sv"); await pg.wait_for_timeout(500)
+    await pg.fill("#tx", "=1+1\t=SUM(A1)\n@x\t+7 человек"); await pg.click("#sv"); await settle(pg)
     async with pg.expect_download() as dl:
         await pg.click("#xc")
     data = open(await (await dl.value).path(), encoding="utf-8-sig").read()
@@ -177,7 +178,7 @@ async def run(browser, url, name, viewport, mobile):
     # сброс прогресса очищает и FSRS, и даты ошибок, звёздочки остаются
     if new:
         await goto(pg, url, f"#/set/{new[0]}")
-        await pg.click("#rp"); await pg.wait_for_timeout(600)
+        await pg.click("#rp"); await settle(pg)
         rp = (await pg.evaluate(f"JSON.parse(localStorage.getItem('{PROG_KEY}'))")).get(new[0], {})
         check(not rp.get("fsrs") and not rp.get("missAt") and not rp.get("srs") and not rp.get("known") and rp.get("starred") == prog["starred"],
               f"[{name}] «Сбросить прогресс» очищает srs, fsrs, даты ошибок; звёздочки остаются")
@@ -199,7 +200,7 @@ async def run(browser, url, name, viewport, mobile):
     check(rows == 3, f"[{name}] кривой набор: карточки без иероглифа или перевода отброшены ({rows})")
     await goto(pg, url, "#/")
     await pg.fill("#q", "кошка") if await pg.query_selector("#q") else None
-    await pg.wait_for_timeout(300)
+    await settle(pg)
     await page_ok(pg, name, "поиск по кривому набору")
 
     # ---------- все тренажёры: от начала до итога, «Повторить», «Назад» ----------
@@ -213,11 +214,11 @@ async def run(browser, url, name, viewport, mobile):
 
     # ---------- статистика поверх занятия ----------
     await goto(pg, url, f"#/study/{sid}/test")
-    await pg.click("#go"); await pg.wait_for_timeout(250)
+    await pg.click("#go"); await settle(pg)
     h0 = await pg.evaluate("location.hash")
-    await pg.click("#hstats"); await pg.wait_for_timeout(500)
+    await pg.click("#hstats"); await settle(pg)
     check(await pg.query_selector("#sheet") is not None and await pg.evaluate("location.hash") == h0, f"[{name}] статистика открывается поверх занятия, маршрут не меняется")
-    await pg.keyboard.press("Escape"); await pg.wait_for_timeout(200)
+    await pg.keyboard.press("Escape"); await settle(pg)
     check(await pg.query_selector("#qp") is not None, f"[{name}] после статистики занятие продолжается")
     await page_ok(pg, name, "статистика поверх занятия")
 
@@ -229,7 +230,7 @@ async def run(browser, url, name, viewport, mobile):
         check("Загрузка…" not in await pg.inner_text("main"), f"[{name}] {h}: страница загрузилась")
     for m in ["build", "read", "choice"]:
         await goto(pg, url, f"#/numbers/{m}")
-        if await pg.query_selector("#go"): await pg.click("#go"); await pg.wait_for_timeout(200)
+        if await pg.query_selector("#go"): await pg.click("#go"); await settle(pg)
         await answer_all(pg)
         check(await pg.query_selector("#ag") is not None, f"[{name}] числа {m}: доходит до итога с «Повторить»")
         await page_ok(pg, name, f"числа {m}: итог")
@@ -237,9 +238,9 @@ async def run(browser, url, name, viewport, mobile):
     # ---------- ежедневный тест: обычный и бета ----------
     for beta in [False, True]:
         await pg.evaluate(f"localStorage.setItem('kartochki_settings', JSON.stringify({{...JSON.parse(localStorage.getItem('kartochki_settings')||'{{}}'), beta:{str(beta).lower()}}}))")
-        await pg.reload(); await pg.wait_for_timeout(300)
+        await pg.reload(); await settle(pg)
         await goto(pg, url, "#/daily", 700)
-        await pg.click("#go"); await pg.wait_for_timeout(250)
+        await pg.click("#go"); await settle(pg)
         await answer_all(pg, 800)   # ошибки возвращаются (до 3 раз) - вопросов может быть много
         text = await pg.inner_text("main")
         check("Ежедневный тест" in text and "%" in text, f"[{name}] ежедневный тест ({'бета' if beta else 'обычный'}): доходит до итога")
@@ -251,11 +252,11 @@ async def run(browser, url, name, viewport, mobile):
     await pg.click("[data-o='nOpts'][data-v='8']"); await pg.wait_for_timeout(100)
     await pg.click("[data-o='hwMode'][data-v='swap']") if await pg.query_selector("[data-o='hwMode'][data-v='swap']") else None
     await pg.wait_for_timeout(100)
-    await pg.reload(); await pg.wait_for_timeout(600)
+    await pg.reload(); await settle(pg)
     st = await pg.evaluate("JSON.parse(localStorage.getItem('kartochki_settings'))")
     on = await pg.evaluate("[...document.querySelectorAll('[data-o=nOpts].on')].map(b=>b.dataset.v)")
     check(st.get("nOpts") in (8, "8") and on == ["8"], f"[{name}] настройка «вариантов: 8» сохраняется после перезагрузки")
-    await pg.click("#go"); await pg.wait_for_timeout(250)
+    await pg.click("#go"); await settle(pg)
     check(await pg.evaluate("document.querySelectorAll('.opt').length") == 8, f"[{name}] после перезагрузки в вопросе 8 вариантов")
 
     await ctx.close()

@@ -12,6 +12,7 @@
 import asyncio, json, os
 from collections import Counter
 from playwright.async_api import async_playwright
+from settle import settle
 from helpers import IPHONE, OVERFLOW, ROOT, Checks, demo_page, goto, launch, put_set, server
 
 check = Checks()
@@ -180,7 +181,7 @@ async def main():
         async with async_playwright() as p:
             b = await launch(p)
             ctx, pg = await demo_page(b, IPHONE[1], True)
-            await pg.goto(url + "#/"); await pg.wait_for_timeout(300)
+            await pg.goto(url + "#/"); await settle(pg)
             await pg.evaluate(put_set("z1", CARDS, "Слова урока", lang="zh"))
 
             # --- известные слова (модуль напрямую) ---
@@ -381,8 +382,8 @@ async def main():
 
             # --- свой набор фраз ---
             await goto(pg, url, "#/new", 600)
-            await pg.fill("#ti", "Мои фразы"); await pg.click("#kd [data-v='phr']"); await pg.wait_for_timeout(400)
-            await pg.fill("#tx", PHR_LINES); await pg.wait_for_timeout(500)
+            await pg.fill("#ti", "Мои фразы"); await pg.click("#kd [data-v='phr']"); await settle(pg)
+            await pg.fill("#tx", PHR_LINES); await settle(pg)
             pv = await pg.inner_text("#pv")
             check("我 · 叫 · 萨沙" in pv and "他 · 是 · 我 · 同屋" in pv, "редактор фраз: разбивка на слова в предпросмотре (авто и пробелами)")
             check("Не распознаны" not in pv, "редактор фраз: все строки распознаны")
@@ -436,7 +437,7 @@ async def main():
             await goto(pg, url, "#/daily", 1500)
             info = await pg.inner_text(".panel")
             check("Предложения: 5" in info, "ежедневный тест: до 5 заданий «Предложений» в составе")
-            await pg.click("#go"); await pg.wait_for_timeout(300)
+            await pg.click("#go"); await settle(pg)
             total = int((await pg.inner_text("#qcnt")).split("/")[1].split()[0])
             n_ph, n = 0, 0
             while n < 120:

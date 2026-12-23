@@ -9,6 +9,7 @@ iPhone 390 px (и предпросмотр на ширине компьютер�
 """
 import asyncio, base64, json, os, sqlite3, sys, tempfile, zipfile
 from playwright.async_api import async_playwright
+from settle import settle
 from helpers import (DESKTOP, IPHONE, OVERFLOW, SETS_KEY, Checks, demo_page, goto, launch, put_set, server)
 
 check = Checks()
@@ -144,7 +145,7 @@ def by_title(sets, title, folder=None):
 
 async def run(browser, url):
     ctx, pg = await demo_page(browser, IPHONE[1], True)
-    await pg.goto(url + "#/"); await pg.wait_for_timeout(500)
+    await pg.goto(url + "#/"); await settle(pg)
 
     # ---------- кнопка на главной ----------
     check(await pg.query_selector("#impbtn") is not None, "главная: кнопка «Импорт наборов»")
@@ -164,8 +165,8 @@ async def run(browser, url):
     check(it[2]["title"] == "Имена собственные" and it[2]["folder"] == "Учебник", f"папка из «Папка / Название» ({it[2]['folder']} / {it[2]['title']})")
     check(it[3]["kind"] == "en" and it[3]["n"] == 2, f"английский набор определён ({it[3]['kind']})")
     check(not await pg.evaluate(OVERFLOW), "предпросмотр текста на 390 px не шире экрана")
-    await pg.fill(".impset >> nth=0 >> [data-f=title]", "Разное"); await pg.wait_for_timeout(200)
-    await pg.fill(".impset >> nth=3 >> [data-f=folder]", "Языки"); await pg.select_option(".impset >> nth=3 >> [data-f=kind]", "none"); await pg.wait_for_timeout(200)
+    await pg.fill(".impset >> nth=0 >> [data-f=title]", "Разное"); await settle(pg)
+    await pg.fill(".impset >> nth=3 >> [data-f=folder]", "Языки"); await pg.select_option(".impset >> nth=3 >> [data-f=kind]", "none"); await settle(pg)
     check("Будет создано 4 набора" in await pg.inner_text("#isum"), "итог: будет создано 4 набора")
     sets = await do_import(pg)
     check(len(sets) == 4, f"создано 4 набора ({len(sets)})")
@@ -197,7 +198,7 @@ async def run(browser, url):
     titles = [i["title"] for i in it]
     check(titles == ["Урок 1", "Урок 2", "Мой список", "Тема 1", "Тема 2"], f"несколько файлов: листы, файл без заголовков - по имени файла, заголовки ({titles})")
     check(len(await pg.query_selector_all(".impfile")) == 3, "список выбранных файлов")
-    await pg.click(".impfile >> nth=0 >> [data-rm]"); await pg.wait_for_timeout(300)
+    await pg.click(".impfile >> nth=0 >> [data-rm]"); await settle(pg)
     check(len(await items(pg)) == 3, "файл можно убрать из списка")
     sets = await do_import(pg)
     check(sorted(s["title"] for s in sets) == ["Мой список", "Тема 1", "Тема 2"], "наборы из файлов созданы")
@@ -211,7 +212,7 @@ async def run(browser, url):
     check([i["n"] for i in it] == [3, 2] and it[0]["cards"][0][-1] == "hello", f"Quizlet, запятая и точка с запятой, 2 набора ({[i['n'] for i in it]})")
     check(await pg.evaluate("[...document.querySelectorAll('[data-sep].on')].map(b=>b.dataset.v).join()") == "comma,semi", "определено: запятая, точка с запятой")
     check(await pg.evaluate("document.querySelector('.impopt').open"), "выбор разделителей открыт, когда они не обычные")
-    await pg.click("[data-sep=card][data-v=nl]"); await pg.wait_for_timeout(300)
+    await pg.click("[data-sep=card][data-v=nl]"); await settle(pg)
     check((await items(pg))[0]["n"] == 1, "ручной выбор «Новая строка» меняет разбор")
     it = await paste(pg, "# Свой\nкот::cat|пёс::dog\n")
     if not await pg.evaluate("document.querySelector('.impopt').open"): await pg.click(".impopt summary")
@@ -231,10 +232,10 @@ async def run(browser, url):
     check(it[1]["cards"][0][2] == "до свидания", f"Anki: &nbsp;, картинка и звук убраны ({it[1]['cards']})")
     check(await pg.evaluate("document.querySelectorAll('.impmap').length") == 1, "выбор полей - для типа заметок с 4 полями, не для двух полей")
     check(await pg.evaluate("[...document.querySelectorAll('.impmap select')].map(s=>s.value).join()") == "t,p,d", "поля по умолчанию: термин, пиньинь, перевод (поле только со звуком не показано)")
-    await pg.select_option(".impmap select >> nth=1", "n"); await pg.wait_for_timeout(300)
+    await pg.select_option(".impmap select >> nth=1", "n"); await settle(pg)
     it = await items(pg)
     check("nǐ hǎo" not in it[0]["cards"][0][1] and "nǐ hǎo" in it[0]["cards"][0][2], f"смена поля на «Заметка» действует на все колоды файла ({it[0]['cards'][0]}, {it[1]['cards'][0]})")
-    await pg.select_option(".impmap select >> nth=1", "p"); await pg.wait_for_timeout(300)
+    await pg.select_option(".impmap select >> nth=1", "p"); await settle(pg)
 
     # ---------- Anki .apkg ----------
     await reset(pg, url)
@@ -255,7 +256,7 @@ async def run(browser, url):
         if dup == "add":
             check("уже есть" in it[0]["dyn"] and await pg.input_value("[data-f=dup]") == "add", "совпадение названия: по умолчанию «добавить новые карточки»")
             check("повторов пропущено: 1" in it[0]["dyn"], f"видно, сколько повторов пропущено ({it[0]['dyn'][-80:]})")
-        await pg.select_option("[data-f=dup]", dup); await pg.wait_for_timeout(200)
+        await pg.select_option("[data-f=dup]", dup); await settle(pg)
         if dup == "skip":
             check(await pg.is_disabled("#igo") and "Будет создано 0 наборов, добавлено в существующие 0" in await pg.inner_text("#isum"),
                   "«пропустить»: импортировать нечего")
@@ -289,9 +290,9 @@ async def run(browser, url):
 
     # ---------- подсказка в редакторе ----------
     await goto(pg, url, "#/new")
-    await pg.fill("#tx", "a - а\nb - б"); await pg.wait_for_timeout(300)
+    await pg.fill("#tx", "a - а\nb - б"); await settle(pg)
     check(await pg.query_selector("#tomulti") is None, "редактор: без «#» подсказки нет")
-    await pg.fill("#tx", TEXT3); await pg.wait_for_timeout(300)
+    await pg.fill("#tx", TEXT3); await settle(pg)
     check("Похоже, здесь несколько наборов" in await pg.inner_text("#multi"), "редактор: подсказка при вставке текста с «#»")
     await pg.click("#tomulti"); await pg.wait_for_timeout(900)
     check((await pg.evaluate("location.hash")) == "#/import" and len(await items(pg)) == 4, "«Открыть импорт наборов» переносит текст на экран импорта")
@@ -301,7 +302,7 @@ async def run(browser, url):
 
     # ---------- компьютер: предпросмотр не шире экрана ----------
     ctx, pg = await demo_page(browser, DESKTOP[1], False)
-    await pg.goto(url + "#/import"); await pg.wait_for_timeout(700)
+    await pg.goto(url + "#/import"); await settle(pg)
     it = await paste(pg, TEXT3)
     await files(pg, [os.path.join(TMP, "anki.txt")])
     check(len(await items(pg)) == 7 and not await pg.evaluate(OVERFLOW), "компьютер: текст и файл вместе, не шире экрана")

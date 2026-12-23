@@ -5,6 +5,7 @@
 """
 import asyncio, json, random, sys, time
 from playwright.async_api import async_playwright
+from settle import settle
 from helpers import IPHONE, OVERFLOW, Checks, answer_all, answer_q, demo_page, launch, put_set, server
 
 check = Checks()
@@ -29,7 +30,7 @@ async def go(pg, url, h, sel=None):
     elif await pg.evaluate("location.hash") == h: await pg.reload()
     else: await pg.evaluate(f"location.hash={json.dumps(h)}")
     if sel: await pg.wait_for_selector(sel, timeout=10000)
-    await pg.wait_for_timeout(300)
+    await settle(pg)
 
 
 async def run_collect(pg, limit=60):
@@ -62,7 +63,7 @@ async def hz_input_tests(browser, url):
     b = await pg.query_selector("[data-o='dir'][data-v='wdt']")
     check(b is not None and await b.is_disabled(), "«Ввод»: кнопка «перевод → иероглиф» неактивна")
     check(await pg.query_selector("[data-hzgo]") is not None and await pg.query_selector("#hzin") is not None, "«Ввод»: подсказка «включите ввод иероглифов в настройках» и сама настройка")
-    await pg.click("[data-hzgo]"); await pg.wait_for_timeout(500)
+    await pg.click("[data-hzgo]"); await settle(pg)
     check(await pg.evaluate("document.querySelector('#hzin').getBoundingClientRect().top<innerHeight"), "подсказка: ссылка ведёт к настройке")
     check(not await pg.evaluate(OVERFLOW), "390 px: «Ввод» не вылезает за край")
     await pg.click("#go"); await pg.wait_for_selector("#qp")
@@ -71,14 +72,14 @@ async def hz_input_tests(browser, url):
     # экзамен и бесконечный
     await go(pg, url, "#/study/zh/exam", "#go")
     check("Ввод: иероглиф" not in await pg.inner_text(".panel") and await pg.query_selector("[data-hzgo]") is not None, "экзамен: без «Ввод: иероглиф», есть подсказка")
-    await pg.click("[data-o='n'][data-v='all']"); await pg.wait_for_timeout(200)
+    await pg.click("[data-o='n'][data-v='all']"); await settle(pg)
     await pg.click("#go"); await pg.wait_for_selector("#qp")
     qts = await run_collect(pg, 200)
     check(qts and "wdt" not in qts, f"экзамен: нет ввода иероглифа ({len(qts)} вопросов)")
     await go(pg, url, "#/study/zh/endless", "#go")
     b = await pg.query_selector("[data-m='wdt']")
     check(b is not None and await b.is_disabled(), "бесконечный: «ввод иероглифа» неактивен")
-    await pg.click("[data-mg='write']"); await pg.wait_for_timeout(200)
+    await pg.click("[data-mg='write']"); await settle(pg)
     on = await pg.evaluate("[...document.querySelectorAll('[data-m].on')].map(b=>b.dataset.m)")
     check("wdt" not in on, f"бесконечный: «выбрать все» не включает ввод иероглифа {on}")
     # английский набор: «ввод слова» доступен всегда
@@ -87,10 +88,10 @@ async def hz_input_tests(browser, url):
     check(b is not None and not await b.is_disabled() and await pg.query_selector("#hzin") is None, "английский набор: ввод слова доступен, настройки ввода иероглифов нет")
     # включение настройкой
     await go(pg, url, "#/study/zh/write", "#go")
-    await pg.click("#hzin [data-v='true']"); await pg.wait_for_timeout(200)
+    await pg.click("#hzin [data-v='true']"); await settle(pg)
     b = await pg.query_selector("[data-o='dir'][data-v='wdt']")
     check(not await b.is_disabled() and await pg.query_selector("[data-hzgo]") is None, "включили - «перевод → иероглиф» доступен")
-    await b.click(); await pg.wait_for_timeout(200); await pg.click("#go"); await pg.wait_for_selector("#qp")
+    await b.click(); await settle(pg); await pg.click("#go"); await pg.wait_for_selector("#qp")
     qts = await run_collect(pg)
     check(qts and set(qts) == {"wdt"}, f"включено: вопросы с вводом иероглифа {sorted(set(qts))}")
     check(not pg.errs, f"ввод иероглифов: нет ошибок {pg.errs[:2]}")
@@ -120,13 +121,13 @@ async def beta_toggle_tests(browser, url):
     check(bb["width"] >= 32 and bb["height"] >= 32, f"переключатель: зона нажатия не меньше 32×32 ({bb['width']:.0f}×{bb['height']:.0f})")
     check(await pg.query_selector(".betatog .tipb[data-tip='beta']") is not None and "бета" in await pg.inner_text(".betatog"), "переключатель: подпись, метка «бета» и «?»")
     check(not await pg.evaluate(OVERFLOW), "390 px: главная с переключателем не вылезает за край")
-    await sw.click(); await pg.wait_for_timeout(600)
+    await sw.click(); await settle(pg)
     check(await pg.evaluate("JSON.parse(localStorage.getItem('kartochki_settings')).beta===true") and await pg.get_attribute(".betatog .sw", "aria-checked") == "true", "переключатель включает научный режим")
     await go(pg, url, "#/set/zh", ".mode")
     check(await pg.get_attribute(".betatog .sw", "aria-checked") == "true" and "Сегодня к повторению" in await pg.inner_text("main"), "страница набора: переключатель включён (общий параметр), видно расписание FSRS")
     pos = await pg.evaluate("(()=>{const b=document.querySelector('.betatog').getBoundingClientRect(),m=document.querySelector('.modes').getBoundingClientRect(),h=document.querySelector('h1').getBoundingClientRect();return [b.top>=h.bottom-1,b.bottom<=m.top+1,b.right<=innerWidth]})()")
     check(all(pos), f"страница набора: переключатель под заголовком, над тренажёрами, в пределах экрана {pos}")
-    await pg.click(".betatog .betal"); await pg.wait_for_timeout(600)
+    await pg.click(".betatog .betal"); await pg.wait_for_function("!document.querySelector('main').innerText.includes('Сегодня к повторению')", timeout=2000); await settle(pg)
     check("Сегодня к повторению" not in await pg.inner_text("main") and await pg.get_attribute(".betatog .sw", "aria-checked") == "false", "страница набора: выключение сразу видно на странице")
     check(not await pg.evaluate(OVERFLOW), "390 px: страница набора с переключателем не вылезает за край")
     await go(pg, url, "#/stats", ".tile")
@@ -152,9 +153,9 @@ async def beta_page(browser, on):
 
 async def reset_prog(pg):
     """Возвращает исходный прогресс (тренажёры выше его меняют)."""
-    await pg.evaluate("location.hash='#/'"); await pg.wait_for_timeout(300)   # сначала уходим из занятия - оно дописывает прогресс
+    await pg.evaluate("location.hash='#/'"); await settle(pg)   # сначала уходим из занятия - оно дописывает прогресс
     await pg.evaluate(f"localStorage.setItem('kartochki_progress_v1',{json.dumps(json.dumps(PROG))})")
-    await pg.reload(); await pg.wait_for_timeout(300)
+    await pg.reload(); await settle(pg)
 
 
 async def quiz_run(pg, decide, limit=80):
@@ -208,7 +209,7 @@ async def beta_trainer_tests(browser, url):
     check(len(log) == len(ZH) + 1, f"научный режим: {len(ZH)} вопросов + 1 возврат ({len(log)})")
     res = await pg.inner_text("main")
     check("Правильно 7 из 8" in res and await pg.query_selector("#lch") is not None, "научный режим: итог по первым ответам и «Разобрать трудные»")
-    await pg.click("#lch"); await pg.wait_for_timeout(300)
+    await pg.click("#lch"); await settle(pg)
     check("Трудные карточки" in await pg.inner_text("main") and "大" not in await pg.inner_text(".panel"), "«Разобрать трудные»: показывает трудную карточку")
     # возвраты - не больше 3
     await reset_prog(pg)
@@ -244,7 +245,7 @@ async def beta_trainer_tests(browser, url):
     ids = [c for c, _ in log]
     back = [k for k, c in enumerate(ids) if c == first]
     check(first in ("z0", "z1", "z3", "z4", "z5", "z6", "z7") and len(back) >= 2 and 4 <= back[1] <= 6, f"бесконечный в научном режиме: ошибка вернулась через 3-5 вопросов {ids}")
-    await pg.click("#stop"); await pg.wait_for_timeout(200)
+    await pg.click("#stop"); await settle(pg)
     check(not pg.errs, f"научный режим в тренажёрах: нет ошибок {pg.errs[:2]}")
     await ctx.close()
 
@@ -310,7 +311,7 @@ async def numbers_settings_tests(browser, url):
         check(not await pg.evaluate(OVERFLOW), f"390 px: настройки «Числа» {m} не вылезают за край")
     # общие значения: направление в «Выборе» - то же в «Бесконечном»
     await go(pg, url, "#/numbers/choice", "#go")
-    await pg.click("[data-o='dir'][data-v='zc']"); await pg.wait_for_timeout(150)
+    await pg.click("[data-o='dir'][data-v='zc']"); await settle(pg)
     await go(pg, url, "#/numbers/endless", "#go")
     check(await pg.get_attribute("#nform [data-o='dir'][data-v='zc']", "class") == "on", "«Числа»: настройка из «Выбора» видна в «Бесконечном» (значения общие)")
     # шестерёнка во время занятия: те же настройки без количества, действуют со следующего задания
@@ -319,8 +320,8 @@ async def numbers_settings_tests(browser, url):
     await pg.click("#gear"); await pg.wait_for_selector("#sheet [data-o='dir']")
     t = await pg.inner_text("#sheet")
     check("Направление" in t and "Количество заданий" not in t, "шестерёнка в «Числах»: настройки режима без количества заданий")
-    await pg.click("#sheet [data-o='dir'][data-v='cz']"); await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
-    await pg.click(".opt >> nth=0"); await pg.click("#nx"); await pg.wait_for_timeout(200)
+    await pg.click("#sheet [data-o='dir'][data-v='cz']"); await pg.keyboard.press("Escape"); await settle(pg)
+    await pg.click(".opt >> nth=0"); await pg.click("#nx"); await settle(pg)
     check(await pg.query_selector("#qp .numbig") is not None, "шестерёнка: изменение действует со следующего задания")
     await go(pg, url, "#/numbers/endless", "#go"); await pg.click("#go"); await pg.wait_for_selector("#qp")
     await pg.click("#gear"); await pg.wait_for_selector("#sheet [data-nm='modes']")
@@ -353,7 +354,7 @@ async def numbers_build_tests(browser, url):
     await go(pg, url, "#/numbers/build", "#go"); await pg.click("#go")
     orders = await build_run(pg, 3)
     check(len(set(orders)) == 1 and not any(o.startswith("WRONG") for o in orders), f"сборка: по умолчанию кнопки не перемешиваются {set(orders)}")
-    await pg.wait_for_selector("[data-nk]"); await pg.click("[data-nk='百']"); await pg.click("#chk"); await pg.wait_for_timeout(200)
+    await pg.wait_for_selector("[data-nk]"); await pg.click("[data-nk='百']"); await pg.click("#chk"); await settle(pg)
     said = await pg.evaluate("window.__said.length")
     check(await pg.query_selector("#fb .spk") is not None, "сборка: после ответа - кнопка озвучки правильного числа")
     check(said == 0, f"сборка: без автоозвучки ответ сам не озвучивается ({said})")
@@ -380,7 +381,7 @@ async def numbers_build_tests(browser, url):
     await pg.click("#go")
     orders = await build_run(pg, 4)
     check(len(set(orders)) >= 3 and await pg.query_selector("[data-nk]") is not None, "бесконечный «Чисел»: сборка с перемешанными кнопками")
-    await pg.click("[data-nk='百']"); await pg.click("#chk"); await pg.wait_for_timeout(150)
+    await pg.click("[data-nk='百']"); await pg.click("#chk"); await settle(pg)
     check(await pg.query_selector("#fb .spk") is not None, "бесконечный «Чисел»: кнопка озвучки после сборки")
     check(not pg.errs, f"сборка: нет ошибок {pg.errs[:2]}")
     await ctx.close()
@@ -391,8 +392,8 @@ async def numbers_build_tests(browser, url):
         await go(pg, url, f"#/numbers/{mode}", "#go"); await pg.click("#go")
         async def gear(v):
             await pg.click("#gear"); await pg.wait_for_selector("[data-o='shuffleKeys']")
-            await pg.click(f"[data-o='shuffleKeys'][data-v='{v}']"); await pg.wait_for_timeout(150)
-            await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
+            await pg.click(f"[data-o='shuffleKeys'][data-v='{v}']"); await settle(pg)
+            await pg.keyboard.press("Escape"); await settle(pg)
         async def builds(k):
             """Порядок кнопок в следующих k заданиях сборки (остальные виды заданий бесконечного пропускаются)."""
             got = []
@@ -440,7 +441,7 @@ async def beta_artificial_tests(browser, url):
           f"научный режим: колода без fsrsState - карточки новые, без ошибок {r}")
     check(r["on"] and not r["off"], "научный режим: колода с noBeta в нём не участвует")
     # «Числа»: все режимы до итога
-    await go(pg, url, "#/numbers/cards"); await pg.wait_for_timeout(500)
+    await go(pg, url, "#/numbers/cards"); await settle(pg)
     check(await pg.query_selector("#card") is not None, f"«Числа» → «Карточки 0-10» открываются в научном режиме {pg.errs[:1]}")
     check(await pg.query_selector("[data-cg]") is None and await pg.query_selector("#yes") is not None,
           "«Числа» → «Карточки 0-10» в научном режиме: обычные «Знаю / Не знаю», без 4 оценок")
@@ -449,15 +450,15 @@ async def beta_artificial_tests(browser, url):
         await pg.click("#yes"); await pg.wait_for_timeout(60)
     check(await at_result(pg), "«Числа» → «Карточки 0-10»: пройдены до итога")
     for mode in ("build", "read", "choice"):
-        await go(pg, url, f"#/numbers/{mode}", "#go"); await pg.click("#go"); await pg.wait_for_timeout(200)
+        await go(pg, url, f"#/numbers/{mode}", "#go"); await pg.click("#go"); await settle(pg)
         await answer_all(pg)
         check(await at_result(pg), f"«Числа» → {mode} в научном режиме: пройден до итога")
-    await go(pg, url, "#/numbers/endless", "#go"); await pg.click("#go"); await pg.wait_for_timeout(200)
+    await go(pg, url, "#/numbers/endless", "#go"); await pg.click("#go"); await settle(pg)
     for _ in range(12):
         if await pg.query_selector(".nbuild"):   # сборка числа: одна кнопка и «Проверить» (ошибка - возвращается)
             await pg.click("#af .keypad button >> nth=0"); await pg.click("#chk"); await pg.wait_for_timeout(40); await pg.click("#nx"); await pg.wait_for_timeout(40)
         elif not await answer_q(pg, lambda c: random.random() < 0.7): break
-    await pg.click("#stop"); await pg.wait_for_timeout(300)
+    await pg.click("#stop"); await settle(pg)
     check(await at_result(pg), "«Числа» → «Бесконечный» в научном режиме: «Стоп» и итог")
     # «Предложения»: каждый вид задания до итога (ошибки возвращаются - научный режим)
     for t in ("build", "tr", "listen", "reply"):
@@ -474,7 +475,7 @@ async def beta_artificial_tests(browser, url):
     fs = {x["id"]: {"due": 0, "stab": 1, "diff": 8, "reps": 10, "lapses": 7, "state": 2, "last": 0, "step": 0} for x in PH_BANK["items"]}
     await pg.evaluate(f"localStorage.setItem('kartochki_progress_v1',{json.dumps(json.dumps({'_phrases': {'known': [], 'srs': {}, 'fsrs': fs, 'miss': {}, 'starred': []}}))})")
     await pg.evaluate("localStorage.setItem('kartochki_phrases_opts',JSON.stringify({types:['tr'],n:'5'}))")
-    await pg.reload(); await pg.wait_for_timeout(800)
+    await pg.reload(); await settle(pg)
     await go(pg, url, "#/phrases/go"); await pg.wait_for_timeout(900)
     for _ in range(20):
         if not await ph_qinfo(pg): break
@@ -482,7 +483,7 @@ async def beta_artificial_tests(browser, url):
     lch = await pg.query_selector("#lch")
     check(lch is not None, "«Предложения»: в итоге «Разобрать трудные»")
     if lch:
-        await lch.click(); await pg.wait_for_timeout(400); await pg.click("#rc"); await pg.wait_for_timeout(300)
+        await lch.click(); await settle(pg); await pg.click("#rc"); await settle(pg)
         for _ in range(12):
             if await pg.query_selector("#rshow"): await pg.click("#rshow"); await pg.click("[data-rg='2']"); await pg.wait_for_timeout(40)
             if await pg.query_selector("#nx"): await pg.click("#nx"); await pg.wait_for_timeout(40)
@@ -514,12 +515,12 @@ async def layout_tests(browser, url):
         ctx, pg = await demo_page(browser, {"width": w, "height": h}, mob)
         await ctx.add_init_script("localStorage.setItem('kartochki_endless_opts',JSON.stringify({ts:['dt']}));"
                                   "localStorage.setItem('kartochki_settings',JSON.stringify({showPron:true,sayAsk:false,nOpts:6}));")
-        await pg.goto(url + "#/"); await pg.wait_for_timeout(300)
+        await pg.goto(url + "#/"); await settle(pg)
         await pg.evaluate(put_set("lt", cards, LONG_TITLE, lang="zh"))
         for route in ("endless", "test", "cards", "review"):
             await go(pg, url, f"#/study/lt/{route}")
-            if await pg.query_selector("#go"): await pg.click("#go"); await pg.wait_for_timeout(300)
-            await pg.wait_for_selector(".study-top"); await pg.wait_for_timeout(300)
+            if await pg.query_selector("#go"): await pg.click("#go"); await settle(pg)
+            await pg.wait_for_selector(".study-top"); await settle(pg)
             top = await pg.evaluate(TOP_JS)
             check(top and top["same"] and top["inside"], f"{w}px {route}: {'«Стоп», ' if top and top['stop'] else ''}☆, счётчик и ⚙ на одной строке при длинном названии ({top})")
             if route == "endless": check(top["stop"], f"{w}px: в бесконечном режиме есть «Стоп»")
