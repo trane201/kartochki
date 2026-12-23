@@ -260,16 +260,17 @@ async def part_dates(b, url):
     for _ in range(2): await answer_q(pg, lambda c: True)
     await set_clock(pg, "2026-05-11T00:01:00+03:00")
     while await answer_q(pg, lambda c: True): pass
-    await pg.evaluate("location.hash='#/'"); sv = await wait_server(pg, lambda s: sum(d["n"] for d in s.get(f"users/{UA}/meta/stats", {}).get("days", {}).values()) == 6)
+    await pg.evaluate("location.hash='#/'"); sv = await wait_server(pg, lambda s: sum(d["n"] for d in s.get(f"users/{UA}/meta/stats", {}).get("days", {}).values()) == 6 and len(s.get(P, {}).get("fsrs", {})) == 6)
     d = sv.get(f"users/{UA}/meta/stats", {}).get("days", {})
     check(d.get("2026-05-10") == {"n": 2, "ok": 2} and d.get("2026-05-11") == {"n": 4, "ok": 4}, f"полночь во время занятия: ответы разнесены по дням {d}")
     check(len(sv[P]["fsrs"]) == 6 and not pg.errs, f"полночь во время занятия: прогресс по всем карточкам, ошибок нет {pg.errs[:1]}")
     # часы переведены назад на два дня: занятие идёт, дата последнего повторения не в будущем
     await set_clock(pg, "2026-05-09T12:00:00+03:00"); await pg.reload(); await start(pg, url, "#/study/s1/test")
     while await answer_q(pg, lambda c: True): pass
-    await pg.evaluate("location.hash='#/'"); sv = await wait_server(pg, lambda s: s[f"users/{UA}/meta/stats"]["days"].get("2026-05-09", {}).get("n") == 6)
-    lim = datetime.datetime.fromisoformat("2026-05-09T12:10:00+03:00").timestamp() * 1000
-    check(sv[f"users/{UA}/meta/stats"]["days"].get("2026-05-09", {}).get("n") == 6 and all(x["last"] <= lim for x in sv[P]["fsrs"].values()) and not pg.errs, f"часы переведены назад: ответы приняты, даты не в будущем {pg.errs[:1]}")
+    lim = datetime.datetime.fromisoformat("2026-05-09T12:10:00+03:00").timestamp() * 1000; await pg.evaluate("location.hash='#/'")
+    # статистика и прогресс - две записи, ждём обе
+    sv = await wait_server(pg, lambda s: s[f"users/{UA}/meta/stats"]["days"].get("2026-05-09", {}).get("n") == 6 and all(x["last"] <= lim for x in s[P]["fsrs"].values()))
+    check(sv[f"users/{UA}/meta/stats"]["days"].get("2026-05-09", {}).get("n") == 6 and all(x["last"] <= lim for x in sv[P]["fsrs"].values()) and not pg.errs, f"часы переведены назад: ответы приняты, даты не в будущем {sv[f'users/{UA}/meta/stats']['days']} {[x['last'] - lim for x in sv[P]['fsrs'].values() if x['last'] > lim]} {pg.errs[:1]}")
     await ctx.close()
     # крайние пояса и переход на летнее и зимнее время: «Повторение» сегодня - завтра карточки ждут
     for tz, at, nxt in [("Pacific/Honolulu", "2026-03-10T23:30:00-10:00", "2026-03-11T08:00:00-10:00"), ("Pacific/Tongatapu", "2026-03-10T00:20:00+13:00", "2026-03-11T00:10:00+13:00"),
@@ -420,9 +421,10 @@ async def part_ends(b, url):
             old = int(time.time() * 1000) - 10 * 86400000
             small[P] = {"known": [], "fsrs": {c: {"due": old + 86400000, "stab": 5, "diff": 5, "reps": 2, "lapses": 0, "state": 2, "last": old, "step": 0} for c in six}}
         ctx, pg = await fresh("#/study/s1/test")
+        new = lambda s: sum(f["last"] > time.time() * 1000 - 3600000 for f in s.get(P, {}).get("fsrs", {}).values())   # карточек с новым ответом
         for _ in range(3): await answer_q(pg, lambda c: True)
-        before = total(await server_get(pg)); await pg.evaluate(f"()=>{{ {js} }}"); sv = await wait_server(pg, lambda s: total(s) == 3 and len(s.get(P, {}).get("fsrs", {})) >= 3, 2)
-        check(before == 0 and total(sv) == 3 and sum(f["last"] > time.time() * 1000 - 3600000 for f in sv.get(P, {}).get("fsrs", {}).values()) == 3, f"{what}: три ответа сохранены сразу")
+        before = total(await server_get(pg)); await pg.evaluate(f"()=>{{ {js} }}"); sv = await wait_server(pg, lambda s: total(s) == 3 and new(s) == 3, 2)
+        check(before == 0 and total(sv) == 3 and new(sv) == 3, f"{what}: три ответа сохранены сразу")
         if "главную" in what:
             await pg.wait_for_selector(".setcard"); t = " ".join((await pg.inner_text(".setcard[data-id='s1']")).split())
             check("3 к повторению" in t or "повторить 3" in t.lower() or "повторению: 3" in t, f"счётчик набора на главной сразу верен: {t}")

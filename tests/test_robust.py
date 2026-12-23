@@ -14,6 +14,7 @@
 """
 import asyncio, datetime, json, re, sys, time
 from playwright.async_api import async_playwright
+from test_help import APP_VERSION
 from helpers import DEMO_CONFIG, OVERFLOW, PROG_KEY, Checks, launch, put_set, server
 from smoke_test import STUB
 
@@ -147,7 +148,7 @@ async def part_errbar(p, wk, url):
     check("(3)" in t, f"глобальная ошибка и unhandledrejection - на плашке, счётчик ({t[:80]})")
     await pg.tap("#errsend"); await pg.wait_for_selector("#fbt", timeout=5000)
     txt = await pg.input_value("#fbt")
-    check(all(x in txt for x in ["Ошибка", "Карточка", info["c"], "Прогресс", "Вопрос", "2.7"]) and len(txt) <= 2000,
+    check(all(x in txt for x in ["Ошибка", "Карточка", info["c"], "Прогресс", "Вопрос", APP_VERSION]) and len(txt) <= 2000,
           f"«Отправить разработчику»: в тексте ошибка, карточка, вид вопроса, прогресс, версия ({len(txt)} знаков)")
     await pg.keyboard.press("Escape"); await pg.wait_for_timeout(400)
     await pg.tap("#nx"); await pg.wait_for_timeout(200)
@@ -322,7 +323,7 @@ async def part_morning(p, wk, url):
     «Invalid delta_t "-1"», в 2.6 ответ «замерзал». Здесь - то же утро: история не теряется, даты не позже «сейчас»."""
     NOW_JS = "Date.now()"
     async def fs_ok(pg, where, min_reps):
-        await pg.evaluate("new Promise(r=>setTimeout(r,1500))")   # изменения прогресса пишутся с задержкой
+        await pg.evaluate("import('./js/saver.js').then(m=>m.flushSaves())")   # изменения прогресса пишутся с задержкой - не ждём её
         prog = json.loads(await pg.evaluate(f"localStorage.getItem('{PROG_KEY}')") or "{}").get("s1", {})
         now = await pg.evaluate(NOW_JS); fs = prog.get("fsrs", {})
         bad = {k: v for k, v in fs.items() if not v.get("last") or v["last"] > now or v["reps"] < min_reps}
