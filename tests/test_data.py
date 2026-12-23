@@ -440,6 +440,13 @@ async def part_refresh(b, url):
     await pg.evaluate("s=>window.__fakeRemote('sets/s1',s)", fs_set(UA, "Переименован", cards=cards, updatedAt=99)); await pg.wait_for_function("document.querySelector('h1').textContent==='Переименован'", timeout=5000); await pg.wait_for_timeout(500)
     y2, dim = await pg.evaluate("[scrollY,window.__dim]")
     check(y > 5000 and abs(y - y2) < 60 and dim == 0 and not pg.errs, f"тихое обновление длинного набора: прокрутка на месте ({y} → {y2}), страница не тускнеет ({dim}) {pg.errs[:1]}")
+    # форма новой карточки не теряется, если список ещё дорисовывается; переход во время тихого обновления его отменяет
+    await pg.evaluate("location.hash='#/'"); await pg.wait_for_selector(".setcard"); await pg.evaluate("location.hash='#/set/s1'"); await pg.click("#addc"); await pg.fill(".e-t", "新")
+    for _ in range(12): await pg.evaluate("scrollTo(0,1e7)"); await pg.wait_for_timeout(60)
+    last = await pg.evaluate("(()=>{const r=[...document.querySelectorAll('#app tr')];return [r.length,r.at(-1).querySelector('.e-t')?.value]})()")
+    check(last[0] > 150 and last[1] == "新", f"«Добавить карточку» остаётся в конце, пока список дорисовывается {last}")
+    quiet = await pg.evaluate("(async()=>{const {loading}=await import('./js/ui.js'); loading.quiet=true; location.hash='#/stats'; await new Promise(r=>setTimeout(r,400)); return loading.quiet})()")
+    check(quiet is False, "новый переход снимает «тихий» режим загрузки")
     await ctx.close()
 
 

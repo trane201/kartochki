@@ -70,38 +70,50 @@ document.addEventListener("click",e=>{
 },true);
 // страница перезагружается или закрывается: прерванная загрузка модуля страницы - не ошибка
 let unloading=false; window.addEventListener("pagehide",()=>{ unloading=true; }); window.addEventListener("pageshow",()=>{ unloading=false; });
-export async function route(){
+// несохранённые изменения (редактор, импорт): true - пользователь решил остаться
+function stays(){
   const lg=leaveGuard&&location.hash!==curHash&&leaveGuard();
-  if(lg&&!confirm(typeof lg==="string"?lg:"Изменения в наборе не сохранены. Уйти без сохранения?")){
-    history.replaceState(null,"",curHash||"#/"); return; }   // остаёмся в редакторе
-  const prevHash=curHash;
-  leaveGuard=null; curHash=location.hash;
-  closeSheet(); clearTimeout(scrollT); const onb=document.getElementById("onb"); if(onb){ onb.remove(); document.documentElement.classList.remove("sheet-open"); }
-  const hstate=hs(), savedScroll=hstate.scroll;
+  if(!lg||confirm(typeof lg==="string"?lg:"Изменения в наборе не сохранены. Уйти без сохранения?")) return false;
+  history.replaceState(null,"",curHash||"#/"); return true;
+}
+// закрыть всё, что осталось от прежней страницы: панель, приветствие, обработчики, несохранённые ответы
+function leavePage(){
+  leaveGuard=null; closeSheet(); clearTimeout(scrollT);
+  const onb=document.getElementById("onb"); if(onb){ onb.remove(); document.documentElement.classList.remove("sheet-open"); }
+  routeId++; loading.quiet=false; runCleanup();
+}
+// прокрутка «как было»: длинный список дорисовывается частями - повторяем, пока страница не станет достаточно длинной
+function restoreScroll(y,live){
+  if(!(y>0)) return; let n=0;
+  const f=()=>{ if(!live()) return; window.scrollTo(0,y); if(Math.abs(scrollY-y)>2&&++n<30) setTimeout(f,50); };
+  requestAnimationFrame(f);
+}
+/* Адрес → страница: [показать(части адреса), кому, {scroll:true}]. Кому: "all" - без входа, "auth" - после входа (иначе - страница входа).
+   scroll - при «назад» вернуть прокрутку. Пустой или незнакомый адрес - главная. */
+const PAGES={
+  login:[()=>viewLogin(),"all"], help:[p=>viewHelp(p[1]),"all"],
+  feedback:[()=>location.replace("#/admin/feedback"),"all"],   // старый адрес - вкладка «Отзывы» панели
+  admin:[p=>viewAdmin(p[1]||"users",p[2]&&decodeURIComponent(p[2])),"auth"],
+  new:[()=>viewEditor(null),"auth"], edit:[p=>viewEditor(p[1]),"auth"], import:[()=>viewImport(),"auth"],
+  stats:[()=>viewStats(),"all",{scroll:()=>true}], numbers:[p=>viewNumbers(p[1]),"all",{scroll:()=>true}],
+  phrases:[p=>viewPhrases(p[1]),"auth",{scroll:p=>!p[1]}], daily:[()=>viewDaily(),"auth"],
+  set:[p=>p[2]?location.replace(`#/study/${p[1]}/${p[2]}`):viewSet(p[1]),"all",{scroll:p=>!p[2]}],
+  study:[p=>viewStudy(decodeURIComponent(p[1]),p[2]||"cards",p[3]==="star"),"all"]
+};
+const HOME=[async()=>{ await viewHome(true); prefetchLater(); },"all",{scroll:()=>true}];
+const pageFor=p=>(p[0]==="set"||p[0]==="study")&&!p[1]?HOME:Object.hasOwn(PAGES,p[0]||"")?PAGES[p[0]]:HOME;
+export async function route(){
+  if(stays()) return;   // остаёмся в редакторе
+  const prevHash=curHash; curHash=location.hash;
+  leavePage();
+  const hstate=hs(), live=alive();
   if(!hstate.v) setHs({v:1,from:prevHash!==location.hash?prevHash:(hstate.from||null)});   // новая запись: помним, откуда пришли
-  routeId++; loading.quiet=false;
-  runCleanup();
-  const p=(location.hash.slice(1)||"/").split("/").filter(Boolean), live=alive();
   window.scrollTo(0,0);
-  // прокрутка «как было»: длинный список дорисовывается частями - повторяем, пока страница не станет достаточно длинной
-  const restoreScroll=()=>{ if(!(savedScroll>0)) return; let n=0;
-    const f=()=>{ if(!live()) return; window.scrollTo(0,savedScroll); if(Math.abs(scrollY-savedScroll)>2&&++n<30) setTimeout(f,50); };
-    requestAnimationFrame(f); };
+  const p=(location.hash.slice(1)||"/").split("/").filter(Boolean), [show,who,o={}]=pageFor(p);
   try{
-    if(p[0]==="login") return await viewLogin();
-    if(p[0]==="help") return await viewHelp(p[1]);   // без входа
-    if(p[0]==="feedback") return location.replace("#/admin/feedback");   // старый адрес - вкладка «Отзывы» панели
-    if(p[0]==="admin") return needAuth()&&await viewAdmin(p[1]||"users",p[2]&&decodeURIComponent(p[2]));
-    if(p[0]==="new") return needAuth()&&await viewEditor(null);
-    if(p[0]==="import") return needAuth()&&await viewImport();
-    if(p[0]==="edit") return needAuth()&&await viewEditor(p[1]);
-    if(p[0]==="stats"){ await viewStats(); return restoreScroll(); }
-    if(p[0]==="numbers"){ await viewNumbers(p[1]); return restoreScroll(); }
-    if(p[0]==="phrases"){ if(!user) return needAuth(); await viewPhrases(p[1]); return p[1]?undefined:restoreScroll(); }
-    if(p[0]==="daily"){ if(!user) return needAuth(); return await viewDaily(); }
-    if(p[0]==="set"&&p[1]){ if(p[2]) return location.replace(`#/study/${p[1]}/${p[2]}`); await viewSet(p[1]); return restoreScroll(); }
-    if(p[0]==="study"&&p[1]) return await viewStudy(decodeURIComponent(p[1]), p[2]||"cards", p[3]==="star");
-    await viewHome(true); prefetchLater(); return restoreScroll();
+    if(who==="auth"&&!needAuth()) return;
+    await show(p);
+    if(o.scroll&&o.scroll(p)) restoreScroll(hstate.scroll,live);
   }catch(e){
     if(!live()||unloading) return;   // страница уже сменилась или перезагружается (загрузка модуля прервана) - не ошибка
     console.error(e);
