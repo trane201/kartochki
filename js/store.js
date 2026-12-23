@@ -34,7 +34,7 @@ export const localProg = {
   get(id){ return normProg(this.all()[id] || { known: [] }, id); },   // битые записи по карточкам сбрасываются (progfix.js)
   set(id, p){ const a=this.all(); a[id]=applyPatch(a[id]||{known:[]},p); LS.set(this.K,a); },
   reset(id, p){ const a=this.all(); a[id]=p; LS.set(this.K,a); },
-  list(){ return Object.entries(this.all()).filter(([id])=>!isSvcProg(id)).map(([id,v])=>({id,...normProg(v,id)})); },
+  list(){ return Object.entries(this.all()).filter(([id])=>!isSvcProg(id)).map(([id,v])=>({...normProg(v,id),id})); },
   remove(id){ const a=this.all(); delete a[id]; LS.set(this.K,a); }
 };
 export const localStats = { get(){ return LS.get("kartochki_stats_v1",{days:{}}); },
@@ -105,7 +105,7 @@ export async function firebaseStore(cfg){
   const bg=p=>{ p.catch(e=>{ console.error(e); if(Date.now()-bgToast<5000) return; bgToast=Date.now();
     toast(e.code==="permission-denied"?"Нет прав на сохранение":`Изменения не сохранились: ${errText(e)}`,4000); }); };
   const get=async ref=>{ try{ return await F.getDoc(ref); }catch(e){ if(e.code==="permission-denied") throw e; return await F.getDocFromCache(ref); } };
-  const toSet=d=>normalizeSet({id:d.id,...d.data()});
+  const toSet=d=>normalizeSet({...d.data(),id:d.id});   // id документа главнее поля id в данных: по нему пишется прогресс
   const ms=v=>v&&v.toMillis?v.toMillis():typeof v==="number"?v:null;
   const writeMany=async ops=>{ for(let k=0;k<ops.length;k+=400){ const w=F.writeBatch(db); ops.slice(k,k+400).forEach(f=>f(w)); await w.commit(); } };
   /* Живые данные пользователя: подписки onSnapshot держат копию в памяти. Первый снимок - из кэша на устройстве
@@ -241,7 +241,7 @@ export async function firebaseStore(cfg){
       const m=await val("prog",true); if(!m) return [];
       if(!isAdm()&&L) await L.shared.ready;
       const rev=L&&L.shared.revoked||new Set();
-      return [...m].filter(([id])=>!rev.has(id)&&!isSvcProg(id)).map(([id,v])=>({id,...v}));
+      return [...m].filter(([id])=>!rev.has(id)&&!isSvcProg(id)).map(([id,v])=>({...v,id}));
     },
     async removeStudying(id){ if(!me) return localProg.remove(id); bg(F.deleteDoc(progDoc(id))); },
     async getStats(){ if(!me) return localStats.get(); const s=await val("stats"); return {days:{},...structuredClone(s||{})}; },
