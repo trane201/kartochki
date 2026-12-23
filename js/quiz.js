@@ -5,6 +5,7 @@ import { inLang, labels } from "./kinds.js";
 import { NUM_KEYS_D, NUM_PY, buildHtml, joinPy, makeNumQ } from "./numbers.js";
 import { answerMatches, enMatch, isPinyin, normAns, pHtml, pinyinKey, toneHtml, toneOptions, toneable } from "./pinyin.js";
 import { alive } from "./router.js";
+import { flushSaves } from "./saver.js";
 import { settings } from "./settings.js";
 import { sfx } from "./sfx.js";
 import { fsRating } from "./srs.js";
@@ -260,7 +261,7 @@ export function runQuiz(deck,cfg){
     });
   }
   function next(){ if(!answered) return; i++; show(); }
-  function finish(){ if(done) return; done=true; setErrCtx(null); if(quizKey){ document.removeEventListener("keydown",quizKey); quizKey=null; } cfg.onFinish({right,total:log.length,wrong,log}); }
+  function finish(){ if(done) return; done=true; setErrCtx(null); if(quizKey){ document.removeEventListener("keydown",quizKey); quizKey=null; } flushSaves(); cfg.onFinish({right,total:log.length,wrong,log}); }
   if(quizKey) document.removeEventListener("keydown",quizKey);
   quizKey=e=>{
     if(!q||done||sheetOpen()||e.target.matches("textarea,select")) return;

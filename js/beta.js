@@ -63,7 +63,6 @@ export async function runBetaQuiz(deck,cards,ask,o){
       return null;
     },
     onFinish:res=>{
-      deck.flushAll&&deck.flushAll();
       const right=[...first.values()].filter(Boolean).length, wrongCards=new Set(cards.filter(c=>first.get(c)===false));
       const wrong=[...new Map(res.wrong.filter(w=>wrongCards.has(w.card)).map(w=>[w.card,w])).values()];
       renderResult(deck,{right,total:first.size,wrong,log:res.log},{...o.act,leeches:[...leeches],

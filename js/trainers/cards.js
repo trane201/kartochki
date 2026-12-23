@@ -4,6 +4,7 @@ import { HANZI, decompHtml, hasPron, hwBtn, hz, loadHanzi, pronHtml, termCls, zh
 import { pHtml } from "../pinyin.js";
 import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
+import { flushSaves } from "../saver.js";
 import { setCleanup } from "../state.js";
 import { safely } from "../errors.js";
 import { recordAnswer } from "../stats.js";
@@ -123,7 +124,7 @@ export function viewCards(deck){
         ${unknown.length?`<button class="btn primary" id="ag">Повторить невыученные (${unknown.length})</button>`:""}
         <button class="btn" id="re">Начать сначала</button><a class="btn" href="${deck.testHref||`#/study/${deck.idsStr}/test${deck.q}`}">Пройти тест</a>${B?leechBtn([...leeches]):""}</div></div>`;
     if(B) wireLeech(deck,[...leeches]);
-    deck.flushAll&&deck.flushAll();
+    flushSaves();
     const ag=$("#ag"); if(ag) ag.onclick=()=>start(arrange(unknown));
     $("#re").onclick=()=>start();
   }

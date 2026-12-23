@@ -4,6 +4,7 @@ import { HANZI, decompHtml, hasPron, hwBtn, hz, loadHanzi, pronHtml, termCls, zh
 import { pHtml } from "../pinyin.js";
 import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
+import { flushSaves } from "../saver.js";
 import { FSL, fsDay, fsRetr, fsToCard, fsrsApi, ivLabel, nextSrs } from "../srs.js";
 import { setCleanup } from "../state.js";
 import { safely } from "../errors.js";
@@ -86,7 +87,7 @@ export function viewReview(deck){
     show();
   }
   function finish(){
-    deck.flushAll();
+    flushSaves();
     const nd=nextDueDay(deck,true);
     app.innerHTML=`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p>
       <div class="panel center" style="padding:30px 20px"><h1>Готово!</h1>

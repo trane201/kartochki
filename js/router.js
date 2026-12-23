@@ -2,7 +2,7 @@ import { loadDeck } from "./deck.js";
 import { cleanup, setAfterLogin, setCleanup, store, user } from "./state.js";
 import { settings } from "./settings.js";
 import { loadFSRS } from "./srs.js";
-import { flushStats } from "./stats.js";
+import { flushSaves } from "./saver.js";
 import { setCache } from "./store.js";
 import { closeSheet, loading, openSheet, sheetOpen } from "./ui.js";
 import { $, PREFETCH_DELAY_MS, SOFT_REFRESH_MS, app, errText, esc, toast } from "./util.js";
@@ -41,7 +41,7 @@ export function renderHeader(){
   const hst=$("#hstats"); if(hst) hst.onclick=e=>{ if(!inSession()) return; e.preventDefault(); e.stopPropagation(); openStats(); };
   const o=$("#out"); if(o) o.onclick=async()=>{
     runCleanup();   // дописываем прогресс и статистику, пока пользователь ещё вошёл
-    flushStats(); o.disabled=true;
+    o.disabled=true;
     try{ if(await store.signOut()===false){ o.disabled=false; return; } }catch(e){ o.disabled=false; return toast(`Не удалось выйти: ${errText(e)}`); }
     setCache.clear(); location.hash="#/"; };
 }
@@ -49,7 +49,7 @@ window.addEventListener("online",()=>{ renderHeader(); toast("Снова онл�
 window.addEventListener("offline",()=>{ renderHeader(); toast("Нет интернета - можно заниматься дальше, прогресс сохранится позже"); });
 /* ---------- Маршруты ---------- */
 // уход со страницы: снять обработчики, дописать прогресс; ошибка здесь не должна мешать переходу, но в журнал попадает
-export function runCleanup(){ const f=cleanup; setCleanup(null); if(f) try{ f(); }catch(e){ console.error("уход со страницы",e); } }
+export function runCleanup(){ const f=cleanup; setCleanup(null); if(f) try{ f(); }catch(e){ console.error("уход со страницы",e); } flushSaves(); }
 export let routeId=0;
 export const alive=()=>{ const r=routeId; return ()=>r===routeId; };   // отложенные действия выполняются, только если страница не сменилась
 export let leaveGuard=null, curHash=location.hash;   // leaveGuard() -> true (или текст вопроса), если на странице есть несохранённые изменения
@@ -116,6 +116,7 @@ export function softRefresh(){ clearTimeout(softT); softT=setTimeout(async()=>{
   const p=(location.hash.slice(1)||"/").split("/").filter(Boolean), ae=document.activeElement;
   if(inSession()||leaveGuard||sheetOpen()||app.querySelector(".cedit")||(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&app.contains(ae))) return;
   if(p.length&&!(p[0]==="set"&&p[1]&&!p[2])&&p[0]!=="stats") return;
+  flushSaves();   // звёздочки, отмеченные на этой странице, - до перерисовки из общей копии данных
   const y=scrollY, live=alive(); loading.quiet=true;
   let r; try{ r=p[0]==="set"?viewSet(p[1]):p[0]==="stats"?viewStats():viewHome(); }finally{ loading.quiet=false; }
   try{ await r; }catch(e){ console.error(e); }
@@ -137,12 +138,6 @@ export async function viewStudy(ids, mode, star){
   const [deck,run]=await Promise.all([loadDeck(ids, star),loadTrainer(mode),loadFSRS()]); if(!lv()||!deck) return;
   if(settings.beta){ await (await import("./beta.js")).betaDeck(deck); if(!lv()) return; }   // научный режим: похожие варианты ответов
   if(!deck.cards.length){ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">В наборе нет карточек - сначала добавьте их.</div>`; return; }
-  const prev=cleanup;
   run(deck);
-  const inner=cleanup;
-  const onHide=()=>{ deck.flushAll(); flushStats(); };
-  // свернули приложение или закрыли страницу - сразу дописываем прогресс (обычно он копится PROGRESS_SAVE_MS)
-  document.addEventListener("visibilitychange",onHide); window.addEventListener("pagehide",onHide);
-  setCleanup(()=>{ inner&&inner(); prev&&prev(); onHide(); document.removeEventListener("visibilitychange",onHide); window.removeEventListener("pagehide",onHide); });
 }
 

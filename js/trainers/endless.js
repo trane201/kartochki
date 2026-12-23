@@ -84,7 +84,7 @@ export function viewEndless(deck){
         q.retN=retN; if(B&&isLeech(deck,c)){ leeches.add(c); q.badge=LEECH_BADGE; }
         return q;
       },
-      onFinish:res=>{ deck.flushAll&&deck.flushAll(); renderResult(deck,res,{title:"Бесконечный режим - итог",again:start,setup,redo:null,leeches:[...leeches]}); }});
+      onFinish:res=>{ renderResult(deck,res,{title:"Бесконечный режим - итог",again:start,setup,redo:null,leeches:[...leeches]}); }});
   };
   setup();
 }

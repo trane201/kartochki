@@ -4,8 +4,6 @@ import { isPhraseSet } from "../kinds.js";
 import { renderResult, runQuiz } from "../quiz.js";
 import { alive } from "../router.js";
 import { loadFSRS } from "../srs.js";
-import { cleanup, setCleanup } from "../state.js";
-import { flushStats } from "../stats.js";
 import { SB, bindSeg, groupSettings, loading, seg, soundSeg, tipBtn } from "../ui.js";
 import { $, $$, app, esc, plural, toast } from "../util.js";
 
@@ -97,11 +95,7 @@ async function start(d){
   const run=l=>{
     if(beta(deck)) return runBetaQuiz(deck,l,c=>mk(c),{settings:settingsPanel,showType:true,act:{...act,again:()=>start(d)}});
     runQuiz(deck,{total:l.length,settings:settingsPanel,showType:true,next:i=>i<l.length?mk(l[i]):null,
-      onFinish:res=>{ deck.flushAll(); renderResult(deck,res,{...act,redo:res.wrong.length?()=>run([...new Map(res.wrong.map(w=>[w.card.id,w.card])).values()]):null}); }});
+      onFinish:res=>{ renderResult(deck,res,{...act,redo:res.wrong.length?()=>run([...new Map(res.wrong.map(w=>[w.card.id,w.card])).values()]):null}); }});
   };
   run(list);
-  // свернули приложение или ушли со страницы - сразу дописываем прогресс
-  const prev=cleanup, onHide=()=>{ deck.flushAll(); flushStats(); };
-  document.addEventListener("visibilitychange",onHide); window.addEventListener("pagehide",onHide);
-  setCleanup(()=>{ prev&&prev(); onHide(); document.removeEventListener("visibilitychange",onHide); window.removeEventListener("pagehide",onHide); });
 }

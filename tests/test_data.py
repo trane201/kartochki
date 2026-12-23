@@ -348,7 +348,87 @@ async def part_local(b, url):
     await ctx.close()
 
 
-PARTS = {"id": part_id, "conflict": part_conflict, "size": part_size, "backup": part_backup, "dates": part_dates, "sync": part_sync, "local": part_local}
+def writes(log): return sum(len(x["target"].split(",")) for x in log if x["op"] == "write")
+
+
+async def paced(pg, tempo, n, decide=lambda c: True):
+    """n ответов подряд в заданном темпе (мс на ответ, по часам страницы); возвращает, сколько получилось."""
+    done = 0; t = await pg.evaluate("Date.now()")
+    for _ in range(n):
+        if not await answer_q(pg, decide): break
+        done += 1; t += tempo; rest = t - await pg.evaluate("Date.now()")
+        if rest > 0: await pg.clock.fast_forward(int(rest))
+    return done
+
+
+async def part_writes(b, url):
+    """Записи в базу: не больше 1 на 5 ответов при темпе 2-3 с, запись наступает и без пауз, на итоге и при уходе всё сохранено, счётчики на главной верны."""
+    cards = [{"id": f"w{k}", "t": chr(0x4E00 + 37 * k), "p": ["mā", "má", "mǎ", "mà"][k % 4], "d": f"слово {k}"} for k in range(200)]
+    P = f"users/{UA}/progress/s1"; ST = f"users/{UA}/meta/stats"; data = {"sets/s1": fs_set(UA, cards=cards), f"users/{UA}/meta/prefs": {"beta": True, "welcomeSeen": True, "seenVersion": "999"}}
+    total = lambda s: sum(d["n"] for d in s.get(ST, {}).get("days", {}).values())
+    for tempo in (2000, 3000):
+        ctx, pg = await device(b, url, data, user=A); await pg.clock.install()
+        await open_page(pg, url, "#/", ".setcard"); await start(pg, url, "#/study/s1/endless"); await pg.evaluate("window.__fsLog.length=0")
+        n = await paced(pg, tempo, 60); await pg.wait_for_timeout(100)
+        w = writes(await pg.evaluate("window.__fsLog")); sv = await server_get(pg)
+        check(n == 60 and w <= 12, f"темп {tempo / 1000:g} с: {w} записей на {n} ответов (не больше 1 на 5)")
+        got = sum(f["reps"] for f in sv.get(P, {}).get("fsrs", {}).values())
+        check(got >= n - 9, f"темп {tempo / 1000:g} с: запись не откладывается бесконечно - на сервере {got} из {n} ответов ещё во время занятия")
+        await pg.evaluate("window.dispatchEvent(new Event('pagehide'))"); reps = lambda s: sum(f["reps"] for f in s.get(P, {}).get("fsrs", {}).values()); sv = await wait_server(pg, lambda s: total(s) == n == reps(s))
+        check(total(sv) == n and reps(sv) == n, f"страница закрыта: сохранены все ответы ({total(sv)} из {n})")
+        await ctx.close()
+
+    # «Предложения»: та же запись с предельным сроком и сразу при уходе
+    ph = [{"id": f"p{k}", "t": t, "p": p, "d": d} for k, (t, p, d) in enumerate([("我 喝 水", "wǒ hē shuǐ", "я пью воду"), ("他 喝 茶", "tā hē chá", "он пьёт чай"), ("我 看 书", "wǒ kàn shū", "я читаю книгу"),
+        ("她 看 山", "tā kàn shān", "она смотрит на гору"), ("我 有 猫", "wǒ yǒu māo", "у меня есть кошка"), ("他 有 狗", "tā yǒu gǒu", "у него есть собака"), ("我 去 学校", "wǒ qù xuéxiào", "я иду в школу"), ("她 去 商店", "tā qù shāngdiàn", "она идёт в магазин")])]
+    PP = f"users/{UA}/progress/_phrases"
+    ctx, pg = await device(b, url, {"sets/f1": fs_set(UA, "Фразы", cards=ph, phrases=True)}, user=A); await pg.clock.install(); await open_page(pg, url, "#/", ".setcard")
+    await pg.evaluate("localStorage.setItem('kartochki_phrases_opts',JSON.stringify({src:'sets',types:['tr'],n:10}))"); await pg.reload(); await pg.wait_for_selector(".setcard")
+    await pg.evaluate("location.hash='#/phrases/go'"); await pg.wait_for_selector("#qp", timeout=8000); await pg.evaluate("window.__fsLog.length=0")
+    n = await paced(pg, 3000, 7); w = writes(await pg.evaluate("window.__fsLog")); sv = await server_get(pg); k = len(sv.get(PP, {}).get("fsrs", {}))
+    await pg.evaluate("location.hash='#/phrases'"); sv = await wait_server(pg, lambda s: total(s) == 7 and len(s.get(PP, {}).get("fsrs", {})) == 7, 2)
+    check(n == 7 and w == 1 and k >= 5 and len(sv[PP]["fsrs"]) == 7 and total(sv) == 7, f"«Предложения»: {n} ответов - {w} запись за время занятия, при уходе сохранено всё ({len(sv[PP]['fsrs'])})")
+    await ctx.close()
+
+
+async def part_ends(b, url):
+    """Прогресс и статистика на сервере сразу: на итоге каждого тренажёра, при сворачивании и уходе."""
+    P = f"users/{UA}/progress/s1"; ST = f"users/{UA}/meta/stats"; data = {f"users/{UA}/meta/prefs": {"beta": True, "welcomeSeen": True, "seenVersion": "999"}}
+    total = lambda s: sum(d["n"] for d in s.get(ST, {}).get("days", {}).values())
+    # короткие занятия: итог, уход, сворачивание - всё на сервере сразу, без ожидания срока; главная показывает верное число
+    small = {**data, "sets/s1": fs_set(UA)}; six = {f"c{k}" for k in range(6)}
+    async def fresh(h, sel="#go"):
+        ctx, pg = await device(b, url, small, user=A); await open_page(pg, url, "#/", ".setcard"); await open_page(pg, url, h, sel)
+        if sel == "#go": await pg.click(sel); await pg.wait_for_timeout(100)
+        return ctx, pg
+    done = lambda s: set(s.get(P, {}).get("fsrs", {})) == six and total(s) >= 6
+    for mode in ("test", "write", "tones", "exam", "review", "cards", "match"):
+        ctx, pg = await fresh(f"#/study/s1/{mode}", {"cards": "#card", "match": ".mt"}.get(mode, "#go"))
+        if mode == "review":
+            for _ in range(6): await pg.click("#sh"); await pg.click("[data-g='2']"); await pg.wait_for_timeout(40)
+        elif mode == "cards":
+            for _ in range(6): await pg.click("#card"); await pg.click("[data-cg='3']"); await pg.wait_for_timeout(450)
+        elif mode == "match":
+            await pg.evaluate("""()=>{ const T=window.__pairs=%s; const all=[...document.querySelectorAll('.mt')]; for(const c of T){ const f=x=>all.find(b=>b.innerText.split('\\n').some(l=>l.trim()===x)); f(c[0]).click(); f(c[1]).click(); } }""" % json.dumps([[c["t"], c["d"]] for c in small["sets/s1"]["cards"]]))
+        else:
+            while await answer_q(pg, lambda c: True): pass
+        sv = await wait_server(pg, done, 2); check(done(sv), f"{mode}: на итоге всё уже сохранено ({len(sv.get(P, {}).get('fsrs', {}))} карточек, {total(sv)} ответов) {pg.errs[:1]}")
+        await ctx.close()
+    for what, js in (("свернули приложение", "Object.defineProperty(document,'hidden',{get:()=>true}); document.dispatchEvent(new Event('visibilitychange'))"), ("ушли на главную", "location.hash='#/'")):
+        if "главную" in what:   # все 6 карточек к повторению: после трёх верных ответов должно остаться 3
+            old = int(time.time() * 1000) - 10 * 86400000
+            small[P] = {"known": [], "fsrs": {c: {"due": old + 86400000, "stab": 5, "diff": 5, "reps": 2, "lapses": 0, "state": 2, "last": old, "step": 0} for c in six}}
+        ctx, pg = await fresh("#/study/s1/test")
+        for _ in range(3): await answer_q(pg, lambda c: True)
+        before = total(await server_get(pg)); await pg.evaluate(f"()=>{{ {js} }}"); sv = await wait_server(pg, lambda s: total(s) == 3 and len(s.get(P, {}).get("fsrs", {})) >= 3, 2)
+        check(before == 0 and total(sv) == 3 and sum(f["last"] > time.time() * 1000 - 3600000 for f in sv.get(P, {}).get("fsrs", {}).values()) == 3, f"{what}: три ответа сохранены сразу")
+        if "главную" in what:
+            await pg.wait_for_selector(".setcard"); t = " ".join((await pg.inner_text(".setcard[data-id='s1']")).split())
+            check("3 к повторению" in t or "повторить 3" in t.lower() or "повторению: 3" in t, f"счётчик набора на главной сразу верен: {t}")
+        await ctx.close()
+
+
+PARTS = {"id": part_id, "conflict": part_conflict, "size": part_size, "backup": part_backup, "dates": part_dates, "sync": part_sync, "local": part_local, "writes": part_writes, "ends": part_ends}
 
 
 async def main():

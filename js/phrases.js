@@ -9,6 +9,7 @@ import { store, user } from "./state.js";
 import { PH_PROG, mySetsC, saveProgressAs, sharedSetsC } from "./store.js";
 export { PH_PROG };   // запись прогресса (не набор: в списках наборов её нет, isSvcProg)
 import { canSpeak, spkBtn, voiceOk } from "./tts.js";
+import { saveSoon } from "./saver.js";
 import { LS, PROGRESS_SAVE_MS, esc, shuffle, today, toast } from "./util.js";
 
 /* ---------- «Предложения»: банк, известные слова, прогресс, задания ----------
@@ -224,15 +225,14 @@ export async function phDeck(){
   const uid=user?user.uid:null, p=await store.getProgress(PH_PROG);
   const pr={known:new Set(p.known||[]),srs:p.srs||{},fsrs:p.fsrs||{},miss:p.miss||{},missAt:p.missAt||{}};
   const dirty={known:new Set(),srs:new Set(),fsrs:new Set(),miss:new Set()}, first=new Set();
-  let timer=null;
-  const flush=()=>{ clearTimeout(timer); timer=null; const patch={};
+  const flush=()=>{ const patch={};
     if(dirty.known.size) patch.knownAdd=[...dirty.known];
     if(dirty.srs.size) patch.srs=Object.fromEntries([...dirty.srs].map(x=>[x,pr.srs[x]]));
     if(dirty.fsrs.size) patch.fsrs=Object.fromEntries([...dirty.fsrs].map(x=>[x,pr.fsrs[x]]));
     if(dirty.miss.size){ patch.miss=Object.fromEntries([...dirty.miss].map(x=>[x,pr.miss[x]||0])); patch.missAt=Object.fromEntries([...dirty.miss].filter(x=>pr.missAt[x]!=null).map(x=>[x,pr.missAt[x]])); }
     Object.values(dirty).forEach(s=>s.clear());
     if(Object.keys(patch).length) saveProgressAs(uid,PH_PROG,patch); };
-  const mark=(k,id)=>{ dirty[k].add(id); clearTimeout(timer); timer=setTimeout(flush,PROGRESS_SAVE_MS); };
+  const mark=(k,id)=>{ dirty[k].add(id); saveSoon(flush,PROGRESS_SAVE_MS); };
   return {title:"Предложения",back:"#/phrases",backLabel:"К предложениям",cards:[],progs:{},noStar:true,kind:"zh",hasZh:true,phrases:true,pr,
     isStar:()=>false,toggleStar:()=>false,isKnown:c=>pr.known.has(c.id),setKnown(){},
     srs:c=>pr.srs[c.id],setSrs(c,s){ pr.srs[c.id]=s; mark("srs",c.id); },
@@ -248,7 +248,7 @@ export async function phDeck(){
     miss(c){ pr.miss[c.id]=(pr.miss[c.id]||0)+1; pr.missAt[c.id]=today(); mark("miss",c.id); },
     unmiss(c){ if(pr.miss[c.id]){ pr.miss[c.id]--; mark("miss",c.id); } },
     missN:c=>pr.miss[c.id]||0,
-    save(){}, flushAll:flush};
+    flushAll:flush};
 }
 // сколько предложений ждёт повторения (по расписанию, выбранному переключателем научного режима) - для плитки на главной
 export function phDue(p){ if(!p) return 0; const t=today(); const ids=new Set([...Object.keys(p.srs||{}),...Object.keys(p.fsrs||{})]);
