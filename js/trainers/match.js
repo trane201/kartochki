@@ -2,10 +2,10 @@ import { beta, fsOrder } from "../beta.js";
 import { labels } from "../kinds.js";
 import { hwBtn, hz } from "../hanzi.js";
 import { sayLang } from "../quiz.js";
-import { alive } from "../router.js";
 import { settings } from "../settings.js";
+import { flushSaves } from "../saver.js";
 import { sfx } from "../sfx.js";
-import { cleanup, setCleanup } from "../state.js";
+import { cleanup, setCleanup, alive } from "../state.js";
 import { safely } from "../errors.js";
 import { recordAnswer } from "../stats.js";
 import { speak } from "../tts.js";
@@ -43,7 +43,7 @@ export function matchGame(deck,o){
     if(sel===k){ sel=null; b.classList.remove("sel"); return; }
     const y=tiles[sel], bs=$(`.mt[data-k="${sel}"]`);
     if(y.c===x.c&&y.type!==x.type){ b.classList.add("done"); bs.classList.add("done"); bs.classList.remove("sel"); sel=null; safely("учёт ответа",()=>{ recordAnswer(true); if(deck.fsrsReview) deck.fsrsReview(x.c,3); }); if(!o.exam) safely("звук",()=>sfx(true));
-      if(--left===0){ clearInterval(matchTimer); const time=Date.now()-t0+miss*1000; setTimeout(()=>{ if(live()) o.onDone({pairs:pick.length,miss,time}); },350); } }
+      if(--left===0){ clearInterval(matchTimer); const time=Date.now()-t0+miss*1000; flushSaves(); setTimeout(()=>{ if(live()) o.onDone({pairs:pick.length,miss,time}); },350); } }
     else if(y.type===x.type){ bs.classList.remove("sel"); sel=k; b.classList.add("sel"); }
     else { miss++; safely("учёт ответа",()=>{ recordAnswer(false); deck.miss(x.type==="t"?x.c:y.c); if(deck.fsrsReview) deck.fsrsReview(x.type==="t"?x.c:y.c,1); }); if(!o.exam) safely("звук",()=>sfx(false)); b.classList.add("bad"); bs.classList.add("bad"); bs.classList.remove("sel"); sel=null;
       setTimeout(()=>{ b.classList.remove("bad"); bs.classList.remove("bad"); },400); }

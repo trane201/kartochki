@@ -21,7 +21,6 @@ export const KINDS=[["zh","Китайский"],["en","Английский"],["
 // набор фраз (китайский): lang "zh" и phrases:true - в обычных тренажёрах это карточки «фраза → перевод», в «Предложениях» - задания
 export const isPhraseSet=s=>!!s&&s.phrases===true;
 export const setLabel=s=>isPhraseSet(s)?"Фразы (китайский)":kindName(setKind(s));
-export const isLangKind=k=>!!k&&k!=="none";
 export const isOther=k=>!!k&&k!=="zh"&&k!=="en"&&k!=="none"&&k!=="mix";
 // название типа: «Китайский», «Немецкий», «Не язык»
 export const kindName=k=>k==="zh"?"Китайский":k==="en"?"Английский":k==="none"?"Не язык":k==="mix"?"Разные":(LANG_MAP[k]?LANG_MAP[k][1]:"Другой язык");
@@ -64,7 +63,7 @@ export function detectKind(terms){
   if(share(RX.cyr)>=.3) return share(RX.ukr)>=.15?"uk":"none";   // русские термины - скорее понятия, чем язык
   if(share(PINYIN)>=.5) return "zh";
   // латиница: слова (буквы, пробелы, апостроф, дефис) - язык; цифры, формулы, знаки - «не язык»
-  const words=ts.filter(t=>/^[\p{L}\s'’.,!?()\-]+$/u.test(t)&&/[a-z]/i.test(t)).length/n;
+  const words=ts.filter(t=>/^[\p{L}\s'’.,!?()-]+$/u.test(t)&&/[a-z]/i.test(t)).length/n;
   if(words<.7) return "none";
   let best=null, bestN=0;
   for(const [code,letters,stop] of LATIN){
@@ -93,6 +92,6 @@ export function setKind(s){
 export const setVoice=s=>!!s&&s.voice!==false&&String(s.lang||"").toLowerCase()!=="off";
 
 /* ---------- Вывод транскрипции ---------- */
-export const enBrackets=v=>{ const s=String(v).trim().replace(/^[\[\/]+|[\]\/]+$/g,"").trim(); return s?`[${s}]`:""; };
+export const enBrackets=v=>{ const s=String(v).trim().replace(/^[[/]+|[\]/]+$/g,"").trim(); return s?`[${s}]`:""; };
 // у английского - в квадратных скобках; у остальных языков - как записано (пиньинь раскрашивается в pinyin.js)
 export const plainPron=(k,v)=>k==="en"?esc(enBrackets(v)):esc(v);

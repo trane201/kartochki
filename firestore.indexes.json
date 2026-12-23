@@ -1,0 +1,11 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    { "collectionGroup": "progress", "fieldPath": "srs", "indexes": [] },
+    { "collectionGroup": "progress", "fieldPath": "fsrs", "indexes": [] },
+    { "collectionGroup": "progress", "fieldPath": "miss", "indexes": [] },
+    { "collectionGroup": "progress", "fieldPath": "missAt", "indexes": [] },
+    { "collectionGroup": "meta", "fieldPath": "days", "indexes": [] },
+    { "collectionGroup": "meta", "fieldPath": "daily", "indexes": [] }
+  ]
+}

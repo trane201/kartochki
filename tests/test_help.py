@@ -7,6 +7,7 @@
 """
 import asyncio, json, os, re, shutil, sys
 from playwright.async_api import async_playwright
+from settle import settle
 from helpers import OVERFLOW, STUB, Checks, IPHONE, demo_page, launch, put_set, server
 import test_perf_fb as pf
 
@@ -26,7 +27,7 @@ async def page(browser, seed=False, extra=""):
 
 
 async def open_home(pg, url):
-    await pg.goto(url + "#/"); await pg.wait_for_timeout(900)
+    await pg.goto(url + "#/"); await settle(pg)
 
 
 async def no_overflow(pg, what):
@@ -45,11 +46,11 @@ async def welcome_tests(browser, url):
     check(await pg.query_selector("#onbnew") is not None and await pg.query_selector("#onbmine") is None, "приветствие: на последнем экране «Создать первый набор»")
     check(await pg.query_selector("#onbskip") is None and await pg.query_selector("#onbprev") is not None, "приветствие: на последнем экране нет «Пропустить», есть «Назад»")
     await no_overflow(pg, "последний экран приветствия")
-    await pg.click("#onbnew"); await pg.wait_for_timeout(600)
+    await pg.click("#onbnew"); await settle(pg)
     check((await pg.evaluate("location.hash")).startswith("#/new") and await pg.query_selector("#onb") is None, "приветствие: «Создать первый набор» открывает редактор")
     pr = await pg.evaluate(PREFS)
     check(pr.get("welcomeSeen") is True and pr.get("seenVersion") == APP_VERSION, f"приветствие: отметка в профиле {pr}")
-    await open_home(pg, url); await pg.reload(); await pg.wait_for_timeout(900)
+    await open_home(pg, url); await pg.reload(); await settle(pg)
     check(await pg.query_selector("#onb") is None, "приветствие: второй раз не показывается, «Что нового» после него тоже нет")
     check(not pg.errs, f"приветствие: нет ошибок {pg.errs[:2]}")
     await ctx.close()
@@ -63,9 +64,9 @@ async def welcome_tests(browser, url):
     await pg.keyboard.press("ArrowLeft"); await pg.wait_for_timeout(80)
     check(await pg.query_selector("#onbmine") is None, "приветствие: стрелка ← возвращает назад")
     await pg.keyboard.press("ArrowRight"); await pg.wait_for_timeout(80)
-    await pg.click("#onbmine"); await pg.wait_for_timeout(300)
+    await pg.click("#onbmine"); await settle(pg)
     check(await pg.query_selector("#onb") is None and "Мой набор" in await pg.inner_text("main"), "приветствие: «К моим наборам» закрывает его")
-    await pg.reload(); await pg.wait_for_timeout(900)
+    await pg.reload(); await settle(pg)
     check(await pg.query_selector("#onb") is None, "приветствие: после перезагрузки не появляется, «Что нового» тоже")
     await ctx.close()
 
@@ -78,7 +79,7 @@ async def welcome_tests(browser, url):
       c.dispatchEvent(new TouchEvent('touchend',{touches:[],changedTouches:[t(x1)],bubbles:true})); }""", box)
     await pg.wait_for_timeout(100)
     check(await pg.query_selector(".onb-dots button.on[data-dot='1']") is not None, "приветствие: смахивание влево - следующий экран")
-    await pg.click("#onbskip"); await pg.wait_for_timeout(200)
+    await pg.click("#onbskip"); await settle(pg)
     pr = await pg.evaluate(PREFS)
     check(await pg.query_selector("#onb") is None and pr.get("welcomeSeen") is True and pr.get("seenVersion") == APP_VERSION, "приветствие: «Пропустить» ставит отметку")
     await ctx.close()
@@ -96,7 +97,7 @@ async def whatsnew_tests(browser, url):
           "«Что нового»: на главной - пункты всех непросмотренных версий")
     check(await pg.query_selector("#onbnext") is None, "«Что нового»: не вместе с приветствием")
     await no_overflow(pg, "«Что нового»")
-    await pg.click("#wnok"); await pg.wait_for_timeout(200)
+    await pg.click("#wnok"); await settle(pg)
     check(await pg.query_selector("#onb") is None and (await pg.evaluate(PREFS)).get("seenVersion") == APP_VERSION, "«Что нового»: «Понятно» закрывает и запоминает версию")
     await pg.reload(); await pg.wait_for_timeout(1000)
     check(await pg.query_selector("#onb") is None, "«Что нового»: показывается один раз")
@@ -117,23 +118,23 @@ async def help_tests(browser, url):
     check(all(x in secs for x in need), f"помощь: все разделы {[x for x in need if x not in secs]}")
     links = await pg.evaluate("[...document.querySelectorAll('nav.toc a')].map(a=>a.getAttribute('href').split('/')[2])")
     check(all(("h-" + l) in secs for l in links), "помощь: ссылки оглавления ведут на разделы")
-    await pg.click("nav.toc a[href='#/help/faq']"); await pg.wait_for_timeout(500)
+    await pg.click("nav.toc a[href='#/help/faq']"); await settle(pg)
     top = await pg.eval_on_selector("#h-faq", "e=>e.getBoundingClientRect().top")
     check(0 <= top < 200, f"помощь: ссылка оглавления прокручивает к разделу ({top:.0f})")
     await pg.wait_for_function("document.querySelector('#chlog .wn-v')", timeout=5000)
     check(f"Версия {APP_VERSION}" in await pg.inner_text("#chlog"), "помощь: история изменений из changelog.json")
     check(await pg.query_selector("#rewelcome") is not None, "помощь: кнопка «Показать приветствие снова»")
-    await pg.fill("#hq", "пиньинь"); await pg.wait_for_timeout(400)
+    await pg.fill("#hq", "пиньинь"); await pg.wait_for_function("document.querySelector('#hqn').innerText.includes('Найдено')")   # поиск - через 150 мс после ввода
     n = await pg.evaluate("document.querySelectorAll('#helpbody mark.hl').length")
     check(n > 0 and "Найдено" in await pg.inner_text("#hqn"), f"помощь: поиск подсвечивает совпадения ({n})")
-    await pg.fill("#hq", "щщщщ"); await pg.wait_for_timeout(400)
+    await pg.fill("#hq", "щщщщ"); await pg.wait_for_function("document.querySelector('#hqn').innerText.includes('Ничего')")
     check("Ничего не найдено" in await pg.inner_text("#hqn") and not await pg.query_selector("#helpbody mark.hl"), "помощь: поиск без совпадений")
-    await pg.fill("#hq", ""); await pg.wait_for_timeout(300)
+    await pg.fill("#hq", ""); await settle(pg)
     await no_overflow(pg, "страница помощи")
     check(await pg.query_selector("#fbadmin, #helpbody ~ .row a[href='#/feedback']") is None, "ссылки на #/feedback нет у обычного пользователя (помощь)")
-    await pg.click("#rewelcome"); await pg.wait_for_timeout(300)
+    await pg.click("#rewelcome"); await settle(pg)
     check(await pg.query_selector("#onb") is not None, "помощь: приветствие можно открыть снова")
-    await pg.keyboard.press("Escape"); await pg.wait_for_timeout(200)
+    await pg.keyboard.press("Escape"); await settle(pg)
 
     # «?» у режима на странице набора: открывается по нажатию, закрывается нажатием мимо, «Подробнее» ведёт в раздел
     await pg.evaluate("location.hash='#/set/s1'"); await pg.wait_for_selector(".mode")
@@ -141,16 +142,16 @@ async def help_tests(browser, url):
     check(tb is not None and len(await pg.query_selector_all(".mode .tipb")) >= 8, "«?»: у каждого режима на странице набора")
     sz = await tb.bounding_box()
     check(sz["width"] >= 32 and sz["height"] >= 32, f"«?»: зона нажатия не меньше 32×32 ({sz['width']:.0f}×{sz['height']:.0f})")
-    await tb.tap(); await pg.wait_for_timeout(150)
+    await tb.tap(); await settle(pg)
     pop = await pg.query_selector("#tippop")
     b = pop and await pop.bounding_box()
     check(b is not None and b["x"] >= 0 and b["x"] + b["width"] <= 390, f"«?»: подсказка открылась и не выходит за край ({b and round(b['x'])})")
     check(pop and "Подробнее" in await pop.inner_text(), "«?»: в подсказке ссылка «Подробнее»")
     check(await pg.evaluate("location.hash") == "#/set/s1", "«?»: нажатие не открывает тренажёр")
     await no_overflow(pg, "подсказка «?»")
-    await pg.tap("h1"); await pg.wait_for_timeout(150)
+    await pg.tap("h1"); await settle(pg)
     check(await pg.query_selector("#tippop") is None, "«?»: закрывается нажатием мимо")
-    await tb.tap(); await pg.wait_for_timeout(150)
+    await tb.tap(); await settle(pg)
     await pg.tap("#tippop a"); await pg.wait_for_timeout(700)
     h = await pg.evaluate("location.hash")
     top = await pg.eval_on_selector("#h-tr-test", "e=>e.getBoundingClientRect().top") if await pg.query_selector("#h-tr-test") else -1
@@ -172,17 +173,17 @@ async def help_tests(browser, url):
         await pg.keyboard.press("Escape"); await pg.wait_for_timeout(60)
     check(not covered, f"«?»: подсказки настроек не закрывают «Начать» и не выходят за край {covered}")
     check(await pg.query_selector("#tippop") is None, "«?»: Esc закрывает")
-    await pg.click("#go"); await pg.wait_for_timeout(400)
+    await pg.click("#go"); await settle(pg)
     check(await pg.query_selector("#qp") is not None, "«?»: «Начать» работает")
-    await pg.click("#gear"); await pg.wait_for_timeout(300)
+    await pg.click("#gear"); await settle(pg)
     gt = await pg.query_selector("#sheet .tipb[data-tipl]")
     check(gt is not None, "«?»: у настроек в шестерёнке во время занятия")
     if gt:
-        await gt.tap(); await pg.wait_for_timeout(150)
+        await gt.tap(); await settle(pg)
         zp = await pg.evaluate("(()=>{const p=document.querySelector('#tippop'),s=document.querySelector('#sheet .sheet');return p&&s?[+getComputedStyle(p).zIndex,+getComputedStyle(s).zIndex]:null})()")
         check(zp and zp[0] > zp[1], f"«?»: подсказка поверх панели {zp}")
         check(await pg.query_selector("#sheet") is not None, "«?»: нажатие на «?» не закрывает панель")
-    await pg.keyboard.press("Escape"); await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
+    await pg.keyboard.press("Escape"); await pg.keyboard.press("Escape"); await settle(pg)
 
     # «?» в «Числах» и в редакторе
     await pg.evaluate("location.hash='#/numbers'"); await pg.wait_for_timeout(700)
@@ -212,7 +213,7 @@ async def feedback_tests(browser, url):
             check(dis is not None and await pg.query_selector("#sheet .err") is not None, "обратная связь: не больше 5 сообщений в час - кнопка выключена")
             await pg.keyboard.press("Escape"); break
         await pg.fill("#fbt", f"Сообщение {k}")
-        await pg.click("#fbgo"); await pg.wait_for_timeout(400)
+        await pg.click("#fbgo"); await settle(pg)
         if k == 0:
             check("демо-режиме не отправляется" in await pg.inner_text("#toast"), "обратная связь: в демо - «не отправляется»")
             check(await pg.query_selector("#sheet") is None, "обратная связь: форма закрылась")
@@ -225,16 +226,16 @@ async def feedback_tests(browser, url):
     # страница администратора (в демо открыта - показывает сохранённое в браузере)
     await pg.evaluate("location.hash='#/feedback'"); await pg.wait_for_timeout(700)
     check(len(await pg.query_selector_all(".fbitem")) == 5, "#/feedback: список сообщений, фильтр «Новое»")
-    await pg.click(".fbitem >> nth=0 >> [data-o='st'][data-v='work']"); await pg.wait_for_timeout(200)
+    await pg.click(".fbitem >> nth=0 >> [data-o='st'][data-v='work']"); await settle(pg)
     check(len(await pg.query_selector_all(".fbitem")) == 4, "#/feedback: смена статуса убирает из «Новое»")
-    await pg.click("[data-o='s'][data-v='work']"); await pg.wait_for_timeout(200)
+    await pg.click("[data-o='s'][data-v='work']"); await settle(pg)
     check(len(await pg.query_selector_all(".fbitem")) == 1, "#/feedback: фильтр «В работе»")
-    await pg.click("[data-o='s'][data-v='all']"); await pg.wait_for_timeout(200)
+    await pg.click("[data-o='s'][data-v='all']"); await settle(pg)
     if await pg.query_selector(".fbitem [data-shot]"):
-        await pg.click(".fbitem [data-shot] >> nth=0"); await pg.wait_for_timeout(300)
+        await pg.click(".fbitem [data-shot] >> nth=0"); await settle(pg)
         check(await pg.query_selector("#sheet img") is not None, "#/feedback: скриншот открывается")
-        await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
-    await pg.click(".fbitem >> nth=0 >> [data-del]"); await pg.wait_for_timeout(300)
+        await pg.keyboard.press("Escape"); await settle(pg)
+    await pg.click(".fbitem >> nth=0 >> [data-del]"); await settle(pg)
     check(len(await pg.query_selector_all(".fbitem")) == 4, "#/feedback: удаление")
     await no_overflow(pg, "#/feedback")
     check(not pg.errs, f"обратная связь: нет ошибок {pg.errs[:2]}")
@@ -281,11 +282,11 @@ async def firebase_tests(browser):
             check(await pg.evaluate("location.hash") == "#/help" and await pg.query_selector("nav.toc") is not None, "без входа: помощь открывается")
             check(await pg.query_selector("#rewelcome") is None, "без входа: в помощи нет кнопки приветствия")
             await pg.evaluate("location.hash='#/login'"); await pg.wait_for_selector("#em")
-            await pg.click("a[href='#/help']:below(#em)"); await pg.wait_for_timeout(600)
+            await pg.click("a[href='#/help']:below(#em)"); await settle(pg)
             check(await pg.evaluate("location.hash") == "#/help", "со страницы входа: ссылка «Как пользоваться»")
-            await pg.click("#hfb"); await pg.wait_for_timeout(300)
+            await pg.click("#hfb"); await settle(pg)
             check("войдите" in await pg.inner_text("#sheet"), "без входа: обратная связь просит войти")
-            await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
+            await pg.keyboard.press("Escape"); await settle(pg)
 
             await login(pg, "new@example.com")
             await pg.evaluate("location.hash='#/'"); await pg.wait_for_timeout(1500)
@@ -304,7 +305,7 @@ async def firebase_tests(browser):
             await ctx.close()
 
             ctx, pg = await device(server_data)   # другое устройство: кэша и локальной отметки нет
-            await pg.goto(url + "#/"); await pg.wait_for_timeout(600)
+            await pg.goto(url + "#/"); await settle(pg)
             await login(pg, "new@example.com")
             await pg.evaluate("location.hash='#/'"); await pg.wait_for_timeout(1500)
             check(await pg.query_selector("#onb") is None, "Firebase: на другом устройстве приветствия нет (отметка с сервера)")

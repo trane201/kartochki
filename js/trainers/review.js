@@ -2,15 +2,15 @@ import { labels } from "../kinds.js";
 import { betaOn, fsOf, isDue, nextDueDay } from "../deck.js";
 import { HANZI, decompHtml, hasPron, hwBtn, hz, loadHanzi, pronHtml, termCls, zhHan } from "../hanzi.js";
 import { pHtml } from "../pinyin.js";
-import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
+import { flushSaves } from "../saver.js";
 import { FSL, fsDay, fsRetr, fsToCard, fsrsApi, ivLabel, nextSrs } from "../srs.js";
-import { setCleanup } from "../state.js";
+import { setCleanup, alive } from "../state.js";
 import { safely } from "../errors.js";
 import { recordAnswer, streak } from "../stats.js";
 import { autoSay, canSpeak, langFor, speak, spkBtn } from "../tts.js";
-import { SB, bindSeg, fitTop, gearBtn, groupSettings, hasCJK, noteHtml, openSheet, seg, sheetOpen, starHtml, topLink, wireStar } from "../ui.js";
-import { $, $$, NEW_PER_SESSION, app, esc, fmtDay, plural, shuffle, today } from "../util.js";
+import { SB, bindSeg, fitTop, gearBtn, groupSettings, hasCJK, noteHtml, openSheet, seg, starHtml, topLink, wireStar } from "../ui.js";
+import { $, $$, NEW_PER_SESSION, app, esc, fmtDay, plural, shuffle, today, sheetOpen } from "../util.js";
 
 /* ---------- Режим «Повторение» (интервальное) ---------- */
 export function viewReview(deck){
@@ -86,7 +86,7 @@ export function viewReview(deck){
     show();
   }
   function finish(){
-    deck.flushAll();
+    flushSaves();
     const nd=nextDueDay(deck,true);
     app.innerHTML=`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p>
       <div class="panel center" style="padding:30px 20px"><h1>Готово!</h1>

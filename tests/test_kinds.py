@@ -6,6 +6,7 @@
 """
 import asyncio, json, re, sys
 from playwright.async_api import async_playwright
+from settle import settle
 from helpers import (DESKTOP, IPHONE, OVERFLOW, SETS_KEY, Checks, demo_page, goto, launch, put_set, server)
 
 check = Checks()
@@ -26,18 +27,18 @@ async def create(pg, url, name, title, text, want_kind, want_lang, accept=True, 
     await goto(pg, url, "#/new")
     await pg.fill("#ti", title)
     if text.count(" - ") > text.count("\n") * 1.5: await pg.click("#cols button[data-c='3']")   # три столбца
-    await pg.fill("#tx", text); await pg.wait_for_timeout(200)
+    await pg.fill("#tx", text); await settle(pg)
     sug = await pg.inner_text("#sug")
     check(want_kind in sug, f"[{name}] {title}: подсказка типа «{want_kind}» ({sug.strip()[:60]})")
     check(not await pg.evaluate(OVERFLOW), f"[{name}] {title}: редактор с подсказкой не шире экрана")
     if accept:
-        await pg.click("#sugy"); await pg.wait_for_timeout(150)
+        await pg.click("#sugy"); await settle(pg)
         check(not await pg.inner_text("#sug"), f"[{name}] {title}: после «Выбрать» подсказка скрыта")
     else:
-        await pg.click("#sugn"); await pg.wait_for_timeout(150)
+        await pg.click("#sugn"); await settle(pg)
         check(not await pg.inner_text("#sug"), f"[{name}] {title}: подсказку можно отклонить")
-        await pg.click(f"#kd [data-v='{choose}']"); await pg.wait_for_timeout(150)
-    await pg.click("#sv"); await pg.wait_for_timeout(500)
+        await pg.click(f"#kd [data-v='{choose}']"); await settle(pg)
+    await pg.click("#sv"); await settle(pg)
     sid = (await pg.evaluate("location.hash")).split("/")[2]
     s = await stored(pg, sid)
     check(s["lang"] == want_lang, f"[{name}] {title}: сохранён тип lang={s['lang']} (нужно {want_lang})")
@@ -51,9 +52,9 @@ async def text_of(pg, sel):
 
 async def run(browser, url, name, viewport, mobile):
     ctx, pg = await demo_page(browser, viewport, mobile)
-    await pg.goto(url + "#/"); await pg.wait_for_timeout(300)
+    await pg.goto(url + "#/"); await settle(pg)
     await pg.evaluate("sessionStorage.setItem('__voiceLangs', JSON.stringify(['zh-CN','en-US','en-GB','ru-RU']))")
-    await pg.reload(); await pg.wait_for_timeout(600)
+    await pg.reload(); await settle(pg)
 
     # ---------- главная без китайских наборов: нейтральные тексты, без «Чисел по-китайски» ----------
     sid_en = await create(pg, url, name, "Английский", EN, "Английский", "en")
@@ -64,10 +65,10 @@ async def run(browser, url, name, viewport, mobile):
     check(not HAN.search(home) and "иероглиф" not in home.lower() and "пиньин" not in home.lower(),
           f"[{name}] главная: нет китайских подсказок, пока нет китайских наборов")
     check("Английский" in home, f"[{name}] главная: метка типа на плитке набора")
-    await pg.click("#selmode"); await pg.wait_for_timeout(200)
+    await pg.click("#selmode"); await settle(pg)
     modes = await pg.evaluate("[...document.querySelectorAll('#gm option')].map(o=>o.value)")
     check("tones" not in modes, f"[{name}] главная: в выборе режимов нет «Тонов» без китайских наборов")
-    await pg.click("#selmode"); await pg.wait_for_timeout(200)
+    await pg.click("#selmode"); await settle(pg)
 
     # ---------- создание наборов остальных типов ----------
     sid_zh = await create(pg, url, name, "Китайский", ZH, "Китайский", "zh")
@@ -109,22 +110,22 @@ async def run(browser, url, name, viewport, mobile):
           f"[{name}] английский набор: без «Тонов», разбора и прописи")
     check("Аудирование" in t, f"[{name}] английский набор: есть аудирование")
     check(await pg.evaluate("document.querySelectorAll('#ctab .hw').length") == 0, f"[{name}] английский набор: без прописи")
-    await pg.click("#addc"); await pg.wait_for_timeout(150)
+    await pg.click("#addc"); await settle(pg)
     ph = await pg.evaluate("[...document.querySelectorAll('.cedit input')].map(i=>i.placeholder)")
     check(ph[0] == "Слово" and ph[1].startswith("Транскрипция") and ph[2] == "Перевод", f"[{name}] английский набор: поля карточки ({ph})")
     check(not await pg.evaluate(OVERFLOW), f"[{name}] английский набор: не шире экрана")
     # озвучка английским голосом; британский вариант - по настройке
     await goto(pg, url, f"#/set/{sid_en}", 700)
-    await pg.evaluate("window.__said=[]"); await pg.click("#ctab .spk >> nth=0"); await pg.wait_for_timeout(300)
+    await pg.evaluate("window.__said=[]"); await pg.click("#ctab .spk >> nth=0"); await settle(pg)
     said = await pg.evaluate("window.__said")
     check(len(said) == 1 and said[0]["voice"] == "en-US", f"[{name}] озвучка английского - en-US ({said})")
     await pg.click("#envo [data-v='en-GB']"); await pg.wait_for_timeout(100)
-    await pg.evaluate("window.__said=[]"); await pg.click("#ctab .spk >> nth=0"); await pg.wait_for_timeout(300)
+    await pg.evaluate("window.__said=[]"); await pg.click("#ctab .spk >> nth=0"); await settle(pg)
     said = await pg.evaluate("window.__said")
     check(len(said) == 1 and said[0]["voice"] == "en-GB", f"[{name}] озвучка английского - можно выбрать en-GB ({said})")
     await pg.click("#envo [data-v='en-US']"); await pg.wait_for_timeout(100)
     await goto(pg, url, f"#/set/{sid_zh}", 700)
-    await pg.evaluate("window.__said=[]"); await pg.click("#ctab .spk >> nth=0"); await pg.wait_for_timeout(300)
+    await pg.evaluate("window.__said=[]"); await pg.click("#ctab .spk >> nth=0"); await settle(pg)
     said = await pg.evaluate("window.__said")
     check(len(said) == 1 and said[0]["voice"] == "zh-CN", f"[{name}] озвучка китайского - zh-CN ({said})")
     # немецкий: голоса нет - кнопки скрыты, подсказка
@@ -137,7 +138,7 @@ async def run(browser, url, name, viewport, mobile):
     t = await pg.inner_text("#app")
     check("Не язык" in t and "Аудирование" not in t and "Тоны" not in t and await pg.evaluate("document.querySelectorAll('.spk').length") == 0,
           f"[{name}] «не язык»: без озвучки, аудирования и тонов")
-    await pg.click("#addc"); await pg.wait_for_timeout(150)
+    await pg.click("#addc"); await settle(pg)
     ph = await pg.evaluate("[...document.querySelectorAll('.cedit input')].map(i=>i.placeholder)")
     check(ph == ["Термин", "Определение"], f"[{name}] «не язык»: поля карточки ({ph})")
 
@@ -148,7 +149,7 @@ async def run(browser, url, name, viewport, mobile):
     check("Слово → перевод" in segs and "Перевод → слово" in segs, f"[{name}] тест английского: подписи ({segs})")
     form = await pg.inner_text("#app")
     check("пропись" not in form.lower() and "Иероглиф" not in form, f"[{name}] тест английского: нет настроек прописи")
-    await pg.click("#go"); await pg.wait_for_timeout(200)
+    await pg.click("#go"); await settle(pg)
     head = await text_of(pg, "#qp .muted.small")
     check(head == "Слово" and "Выберите перевод" in await pg.inner_text("#app"), f"[{name}] вопрос английского: «Слово», «Выберите перевод» ({head})")
     check(not await pg.query_selector("#qp .hwb, #qp .hw"), f"[{name}] вопрос английского: без кнопки прописи")
@@ -165,12 +166,12 @@ async def run(browser, url, name, viewport, mobile):
     await goto(pg, url, f"#/study/{sid_none}/listen")
     check(not await pg.query_selector("#go"), f"[{name}] аудирование для «не языка» недоступно")
     # шестерёнка «Карточек»: без китайских настроек у английского
-    await goto(pg, url, f"#/study/{sid_en}/cards"); await pg.click("#gear"); await pg.wait_for_timeout(200)
+    await goto(pg, url, f"#/study/{sid_en}/cards"); await pg.click("#gear"); await settle(pg)
     sh = await pg.inner_text("#sheet")
     check("Цвета тонов" not in sh and "пропись" not in sh.lower() and "Разбор" not in sh and "Английское произношение" in sh,
           f"[{name}] карточки английского: без китайских настроек, есть выбор произношения")
     await pg.keyboard.press("Escape")
-    await goto(pg, url, f"#/study/{sid_zh}/cards"); await pg.click("#gear"); await pg.wait_for_timeout(200)
+    await goto(pg, url, f"#/study/{sid_zh}/cards"); await pg.click("#gear"); await settle(pg)
     sh = await pg.inner_text("#sheet")
     check("Цвета тонов" in sh and "Разбор иероглифов" in sh, f"[{name}] карточки китайского: китайские настройки на месте")
     await pg.keyboard.press("Escape")
@@ -181,7 +182,7 @@ async def run(browser, url, name, viewport, mobile):
 
     # ---------- нестрогий английский ввод ----------
     await pg.evaluate("localStorage.setItem('kartochki_write_opts2', JSON.stringify({n:'all',dir:'wdt',tonesReq:true}))")
-    await goto(pg, url, f"#/study/{sid_en}/write"); await pg.click("#go"); await pg.wait_for_timeout(150)
+    await goto(pg, url, f"#/study/{sid_en}/write"); await pg.click("#go"); await settle(pg)
     tr = {"яблоко": "The  APPLE", "дом": "a house", "бегать": "run", "вода": "watr", "огонь": " Fire"}
     oks, notes = [], []
     for _ in range(5):
@@ -202,7 +203,7 @@ async def run(browser, url, name, viewport, mobile):
 
     # ---------- смешанное занятие: китайский + английский, варианты не смешиваются ----------
     await pg.evaluate("localStorage.setItem('kartochki_test_opts', JSON.stringify({n:'all',dir:'dt'}))")
-    await goto(pg, url, f"#/study/{sid_zh},{sid_en}/test"); await pg.click("#go"); await pg.wait_for_timeout(150)
+    await goto(pg, url, f"#/study/{sid_zh},{sid_en}/test"); await pg.click("#go"); await settle(pg)
     mixed_ok, n = True, 0
     for _ in range(10):
         opts = await pg.evaluate("[...document.querySelectorAll('.opt .ot')].map(o=>o.textContent)")
@@ -216,7 +217,7 @@ async def run(browser, url, name, viewport, mobile):
     # ежедневный тест со всеми типами - вопросы строятся без ошибок
     await goto(pg, url, "#/daily", 600)
     if await pg.query_selector("#go"):
-        await pg.click("#go"); await pg.wait_for_timeout(200)
+        await pg.click("#go"); await settle(pg)
         heads = []
         for _ in range(12):
             if await pg.query_selector(".opt:not([disabled])"):
@@ -236,7 +237,7 @@ async def run(browser, url, name, viewport, mobile):
     await goto(pg, url, "#/set/oldzh", 700)
     t = await pg.inner_text("#app")
     check("Китайский" in t and "Тоны" in t and await pg.query_selector("#hwc"), f"[{name}] старый набор без lang с иероглифами - китайский, всё как раньше")
-    await pg.evaluate("window.__said=[]"); await pg.click("#ctab .spk >> nth=0"); await pg.wait_for_timeout(300)
+    await pg.evaluate("window.__said=[]"); await pg.click("#ctab .spk >> nth=0"); await settle(pg)
     check((await pg.evaluate("window.__said"))[0]["voice"] == "zh-CN", f"[{name}] старый китайский набор: озвучка китайским голосом")
     await goto(pg, url, "#/set/oldoff", 700)
     t = await pg.inner_text("#app")
@@ -249,7 +250,7 @@ async def run(browser, url, name, viewport, mobile):
     # старый «без озвучки» сохраняется с типом и voice:false
     await goto(pg, url, "#/edit/oldoff")
     check(await pg.evaluate("document.querySelector('#vo')&&!document.querySelector('#vo').checked"), f"[{name}] редактор: у старого «без озвучки» флажок озвучки снят")
-    await pg.click("#sv"); await pg.wait_for_timeout(400)
+    await pg.click("#sv"); await settle(pg)
     s = await stored(pg, "oldoff")
     check(s["lang"] == "en" and s.get("voice") is False, f"[{name}] сохранение: lang=en и voice:false ({s['lang']}, {s.get('voice')})")
 

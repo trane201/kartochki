@@ -6,7 +6,7 @@
    checkProg(raw, cardIds) - то же с перечнем найденного (панель администратора «Проверить прогресс»): с cardIds убираются и
    записи по карточкам, которых в наборе больше нет. Модуль без зависимостей, кроме util.js. */
 export const FS_STEPS_N=1;   // шагов изучения FSRS (FSRS_STEPS в srs.js)
-const DAY=864e5, MIN_MS=0, MAX_MS=1e14;   // даты FSRS - мс (до 5138 г.)
+const DAY=864e5, MIN_MS=0, MAX_MS=1e14, MAX_DAY=MAX_MS/DAY;   // даты FSRS - мс, SM-2 - номер дня (до 5138 г.)
 const obj=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
 const num=v=>typeof v==="number"?v:typeof v==="string"&&v.trim()&&!isNaN(+v)?+v:NaN;
 const fin=v=>Number.isFinite(num(v));
@@ -19,6 +19,8 @@ function fixSm2(r,bad){
   let due=num(r.due);
   if(!Number.isFinite(due)) return bad("нет даты повторения (due: "+show(r.due)+")");
   if(due>1e9){ due=Math.floor(due/DAY); }   // дата в мс вместо номера дня
+  if(due<0||due>MAX_DAY) return bad("неверная дата повторения (due: "+show(r.due)+")");
+  if(cnt(r.int)>36500) return bad("неверный интервал (int: "+show(r.int)+")");   // больше 100 лет: следующий ответ отложил бы карточку навсегда
   const ease=num(r.ease), out={reps:cnt(r.reps),int:cnt(r.int),ease:Number.isFinite(ease)&&ease>=1.3&&ease<=5?ease:2.5,lapses:cnt(r.lapses),due:Math.floor(due)};
   return out;
 }
@@ -71,7 +73,8 @@ export function checkProg(raw,cardIds,now=Date.now()){
   map("fsrs",(x,bad,id)=>{ const y=fixFs(x,bad,now); if(!y) return y; if(sameFs(x,y)) return x;
     add("fsrs",id,(fin(x.last)&&num(x.last)>now?"дата последнего повторения в будущем":"неверные поля")+" "+show(x),"fix"); return y; });
   map("miss",(x,bad)=>{ const n=num(x); if(!Number.isFinite(n)||n<0) return bad("не число: "+show(x)); return Math.floor(n); });
-  map("missAt",(x,bad)=>{ const n=num(x); if(!Number.isFinite(n)||n<0) return bad("не номер дня: "+show(x)); return Math.floor(n>1e9?n/DAY:n); });
+  map("missAt",(x,bad)=>{ const n=num(x); if(!Number.isFinite(n)||n<0) return bad("не номер дня: "+show(x));
+    const d=Math.floor(n>1e9?n/DAY:n); return d>MAX_DAY?bad("не номер дня: "+show(x)):d; });
   return {p,issues};
 }
 // нормализация при чтении: без отчёта; найденное запоминается по набору (для снимка в сообщении об ошибке)
@@ -96,3 +99,19 @@ export function dupIds(cards){
   (cards||[]).forEach(c=>{ if(!c) return; const o=seen.get(c.id); if(o) out.push({id:c.id,a:o.t,b:c.t}); else seen.set(c.id,c); });
   return out;
 }
+
+/* Прогресс из резервной копии (old) поверх нынешнего (cur): возвращает patch только с тем, чего нет или что свежее.
+   Свежесть карточки: FSRS - по дате последнего повторения, SM-2 - по дню последнего ответа (due - int), ошибки - по missAt.
+   «Знаю» дописывается, только если по карточке нет таких же или более новых данных; звёздочки - добавляются. */
+export function mergeProg(cur,old){
+  const c=normProg(cur), o=normProg(old), g=(p,f)=>p[f]||{}, smDay=r=>r?r.due-r.int:-Infinity, fsAt=x=>x?x.last||0:-Infinity;
+  const patch={knownAdd:[],starAdd:[],srs:{},fsrs:{},miss:{},missAt:{}};
+  for(const [k,v] of Object.entries(g(o,"srs"))) if(smDay(v)>smDay(g(c,"srs")[k])) patch.srs[k]=v;
+  for(const [k,v] of Object.entries(g(o,"fsrs"))) if(fsAt(v)>fsAt(g(c,"fsrs")[k])) patch.fsrs[k]=v;
+  for(const [k,v] of Object.entries(g(o,"miss"))) if(v>(g(c,"miss")[k]||0)&&(g(o,"missAt")[k]||0)>=(g(c,"missAt")[k]||0)) patch.miss[k]=v;
+  for(const [k,v] of Object.entries(g(o,"missAt"))) if(v>(g(c,"missAt")[k]||0)) patch.missAt[k]=v;
+  const known=new Set(c.known), star=new Set(c.starred||[]), touched=k=>!!(g(c,"srs")[k]&&!patch.srs[k]||g(c,"fsrs")[k]&&!patch.fsrs[k]);
+  patch.knownAdd=o.known.filter(k=>!known.has(k)&&!touched(k)); patch.starAdd=(o.starred||[]).filter(k=>!star.has(k));
+  return patch;
+}
+export const emptyPatch=p=>Object.values(p).every(v=>!(Array.isArray(v)?v.length:Object.keys(v).length));

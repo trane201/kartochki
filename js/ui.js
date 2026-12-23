@@ -5,12 +5,13 @@ import { toneable } from "./pinyin.js";
 import { saveSettings, settings } from "./settings.js";
 import { store } from "./state.js";
 import { canHear, canSpeak } from "./tts.js";
-import { $, $$, LOADING_SHOW_MS, app, esc, toast } from "./util.js";
+import { $, $$, LOADING_SHOW_MS, app, esc, onAttr, setOn, toast } from "./util.js";
 
 /* ---------- Звёздочки, заметки ---------- */
-export const starHtml = on => `<button class="starb ${on?"on":""}" title="${on?"Снять отметку":"Отметить как трудную"}" aria-label="Отметить">${on?"★":"☆"}</button>`;
-export function wireStar(b, deck, c){ if(!b) return; b.onclick=e=>{ e.preventDefault(); e.stopPropagation(); const on=deck.toggleStar(c);
-  b.classList.toggle("on",on); b.textContent=on?"★":"☆"; b.title=on?"Снять отметку":"Отметить как трудную"; toast(on?"Отмечено ★":"Отметка снята"); }; }
+export const starHtml = on => `<button class="starb ${on?"on":""}" aria-pressed="${!!on}" title="${on?"Снять отметку":"Отметить как трудную"}" aria-label="Отметить как трудную">${on?"★":"☆"}</button>`;
+export function switchStar(b, deck, c){ const on=deck.toggleStar(c);
+  setOn(b,on); b.textContent=on?"★":"☆"; b.title=on?"Снять отметку":"Отметить как трудную"; toast(on?"Отмечено ★":"Отметка снята"); }
+export function wireStar(b, deck, c){ if(b) b.onclick=e=>{ e.preventDefault(); e.stopPropagation(); switchStar(b,deck,c); }; }
 export const noteHtml = c => c.n ? `<div class="note-txt">${esc(c.n)}</div>` : "";
 export const hasCJK = cards => cards.some(c=>zhHan(c));
 export const ALL_MODES=[["review","Повторение"],["cards","Карточки"],["test","Тест"],["write","Ввод"],["listen","Аудирование"],["tones","Тоны"],["match","Подбор"],["exam","Экзамен"],["endless","Бесконечный"]];
@@ -31,12 +32,11 @@ export const loading=()=>{ if(loading.quiet) return; clearTimeout(loading.t);
 // новая страница нарисована - снимаем «загрузку»
 new MutationObserver(()=>{ const f=app.firstElementChild; if(f&&!f.classList.contains("skel")){ clearTimeout(loading.t); app.classList.remove("busy"); } }).observe(app,{childList:true});
 // vals: [значение, подпись, неактивна?] - неактивную кнопку нельзя выбрать (например, «ввод иероглифа» при выключенной настройке)
-export const seg=(obj,key,vals)=>`<span class="seg">${vals.map(([v,l,off])=>`<button data-o="${key}" data-v="${v}" class="${String(obj[key])===String(v)&&!off?"on":""}"${off?" disabled":""}>${l}</button>`).join("")}</span>`;
+export const seg=(obj,key,vals)=>`<span class="seg">${vals.map(([v,l,off])=>`<button data-o="${key}" data-v="${v}" ${onAttr(String(obj[key])===String(v)&&!off)}${off?" disabled":""}>${l}</button>`).join("")}</span>`;
 export const GLOBAL_KEYS=new Set(["hwMode","beta","hzInput","hand","front","pron","shuffle","onlyNew","revFront","nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp","enVoice"]);   // общие настройки хранятся в settings
 export const bindSeg=(obj,onChange,root=document)=>$$("[data-o]",root).forEach(b=>b.onclick=()=>{ const k=b.dataset.o, v=b.dataset.v, val=v==="true"?true:v==="false"?false:v;
   const target=GLOBAL_KEYS.has(k)?settings:obj; target[k]=val; if(target===settings) saveSettings(); onChange(k); });
 
-export const nOpts=()=>Math.max(2,+settings.nOpts||6);   // сколько вариантов показывать в вопросах с выбором
 export const optsSeg=()=>`<label>Вариантов ответа</label>${seg(settings,"nOpts",[["4","4"],["6","6"],["8","8"]])}`;
 /* Блоки настроек - общие для экранов «Начать», бесконечного режима и панели-шестерёнки во время занятия */
 const noZh=deck=>!!deck&&deck.hasZh===false;
@@ -90,9 +90,9 @@ export const gearBtn=()=>`<button class="iconb gearb" id="gear" title="Наст�
    горячие клавиши и автоозвучка не срабатывают, таймеры получают событие kartochki:pause / kartochki:resume. */
 export function openSheet(render, onClose, o={}){
   closeSheet();
-  const title=o.title||"Настройки", note=o.note===undefined?"Изменения действуют со следующего вопроса, счёт сохраняется.":o.note;
+  const from=document.activeElement, title=o.title||"Настройки", note=o.note===undefined?"Изменения действуют со следующего вопроса, счёт сохраняется.":o.note;
   const w=document.createElement("div"); w.id="sheet";
-  w.innerHTML=`<div class="sheet-bg"></div><div class="sheet ${o.wide?"wide":""}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+  w.innerHTML=`<div class="sheet-bg"></div><div class="sheet ${o.wide?"wide":""}" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(title)}">
     <div class="sheet-grip" aria-hidden="true"></div>
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><b style="font-size:18px">${esc(title)}</b>${o.x?`<button class="btn small ghost sheet-x" id="shok" aria-label="Закрыть" title="Закрыть">✕</button>`:`<button class="btn small primary" id="shok">Готово</button>`}</div>
     ${note?`<p class="muted small" style="margin:6px 0 0">${note}</p>`:""}<div id="shbody"></div></div>`;
@@ -109,12 +109,25 @@ export function openSheet(render, onClose, o={}){
     if(dy>0){ if(e.cancelable) e.preventDefault(); sh.style.transform=`translateY(${dy}px)`; } else { y0=null; sh.style.transform=""; } },{passive:false});
   sh.addEventListener("touchend",()=>{ if(y0==null) return; y0=null; sh.style.transition="";
     if(dy>90) close(); else sh.style.transform=""; });
-  closeSheet.cur=close;
+  closeSheet.cur=close; closeSheet.from=from&&from!==document.body?from:null;
+  if(!w.contains(document.activeElement)) sh.focus({preventScroll:true});
 }
 export function closeSheet(){ closeTip(); const w=$("#sheet"); if(!w) return; w.remove(); document.documentElement.classList.remove("sheet-open"); closeSheet.cur=null;
+  const f=closeSheet.from; closeSheet.from=null; if(f&&f.isConnected) f.focus({preventScroll:true});   // фокус - туда, откуда открыли панель
   document.dispatchEvent(new Event("kartochki:resume")); }
+/* Клавиатура: Tab не уходит из открытой панели или окна на страницу под ними */
+document.addEventListener("keydown",e=>{ if(e.key!=="Tab") return;
+  const box=$("#onb .onb-card")||$("#sheet .sheet"), at=document.activeElement, tip=$("#tippop"); if(!box||(tip&&tip.contains(at))) return;
+  const f=$$("a[href],button,input,select,textarea,summary,[tabindex='0']",box).filter(x=>!x.disabled&&x.offsetParent); if(!f.length) return;
+  const first=f[0], last=f[f.length-1], out=!box.contains(at)||at===box;
+  if(out||at===(e.shiftKey?first:last)){ e.preventDefault(); (e.shiftKey?last:first).focus(); } },true);
+/* После нажатия на переключатель настройки часто рисуются заново - фокус остаётся на той же кнопке */
+let kept=null;
+const segKey=b=>[...b.attributes].filter(a=>a.name.startsWith("data-")).map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join("");
+document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest(".seg button"); kept=b&&b===document.activeElement?[b,segKey(b)]:null; },true);
+document.addEventListener("click",()=>{ if(!kept) return; const [b,key]=kept; kept=null; if(b.isConnected||!key) return;
+  const n=$(".seg button"+key,$("#sheet")||app); if(n) n.focus({preventScroll:true}); });
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&closeSheet.cur){ e.preventDefault(); e.stopImmediatePropagation(); closeSheet.cur(); } },true);
-export function sheetOpen(){ return !!document.getElementById("sheet"); }
 /* Раскладывает подряд идущие настройки контейнера по группам .sgroup (линия между ними - в CSS).
    Новая группа - с подписи настройки (label), группы видов вопросов (.etype), заголовка (h3) или [data-sgroup];
    после заголовка h3 («Общие») всё до следующего заголовка - одна группа; подпись без своих кнопок

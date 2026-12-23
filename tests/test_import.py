@@ -9,6 +9,7 @@ iPhone 390 px (и предпросмотр на ширине компьютер�
 """
 import asyncio, base64, json, os, sqlite3, sys, tempfile, zipfile
 from playwright.async_api import async_playwright
+from settle import settle
 from helpers import (DESKTOP, IPHONE, OVERFLOW, SETS_KEY, Checks, demo_page, goto, launch, put_set, server)
 
 check = Checks()
@@ -77,6 +78,38 @@ async def xlsx(pg, sheets):
     return base64.b64decode(b64)
 
 
+async def xls(pg, sheets):
+    """Старый Excel (.xls, BIFF8) - полная сборка SheetJS из lib/."""
+    b64 = await pg.evaluate("""async sheets=>{ const X=await (await import('./js/files.js')).loadXLSXFull(), wb=X.utils.book_new();
+      for(const [n,rows] of Object.entries(sheets)) X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet(rows),n);
+      return X.write(wb,{type:'base64',bookType:'biff8'}); }""", sheets)
+    return base64.b64decode(b64)
+
+
+async def excel(browser, url):
+    """SheetJS: версия, старый .xls, первый лист в редакторе, .csv, экспорт в Excel и обратно."""
+    ctx, pg = await demo_page(browser, IPHONE[1], True); await pg.goto(url + "#/import"); await pg.wait_for_selector("#iff", state="attached")
+    v = await pg.evaluate("import('./js/files.js').then(m=>m.loadXLSX()).then(X=>X.version)")
+    check(v == "0.20.3", f"SheetJS для .xlsx - 0.20.3 (в 0.18.5 известные уязвимости): {v}")
+    two = {"Урок 1": [["Термин", "Транскрипция", "Перевод"], ["你好", "nǐ hǎo", "привет"], ["谢谢", "xièxie", "спасибо"]], "Урок 2": [["再见", "zàijiàn", "до свидания"]]}
+    old = await xls(pg, two); v = await pg.evaluate("window.XLSX.version")
+    check(v == "0.20.3" and old[:4] == b"\xd0\xcf\x11\xe0", f"SheetJS для .xls - 0.20.3: {v}")
+    await pg.reload(); await pg.wait_for_selector("#iff", state="attached")
+    it = await files(pg, [write("old.xls", old)])
+    check([(x["title"], x["n"]) for x in it] == [("Урок 1", 2), ("Урок 2", 1)] and it[0]["cards"][0][:3] == ["你好", "nǐ hǎo", "привет"], f"импорт .xls: листы - наборы {[(x['title'], x['n']) for x in it]}")
+    for name, data in (("old.xls", old), ("new.xlsx", await xlsx(pg, two)), ("t.csv", "\ufeffТермин,Перевод\n你好,\"привет, здравствуй\"\n谢谢,спасибо\n")):
+        await pg.evaluate("location.hash='#/'"); await pg.wait_for_selector("#sets"); await pg.evaluate("location.hash='#/new'"); await pg.wait_for_selector("#impf", state="attached")
+        await pg.set_input_files("#impf", [write(name, data)]); await pg.wait_for_function("document.querySelector('#impi').textContent.startsWith('Загружено')", timeout=8000)
+        t = await pg.input_value("#tx"); check("你好" in t and "谢谢" in t and "再见" not in t and "Термин" not in t, f"редактор, {name}: первый лист, без заголовка")
+    await pg.evaluate(put_set("ex1", [{"id": "a", "t": "你好", "p": "nǐ hǎo", "d": "привет", "n": "=1+1"}, {"id": "b", "t": "-5", "d": "минус пять"}], "Экспорт"))
+    await pg.evaluate("location.hash='#/'"); await pg.wait_for_selector("#sets"); await pg.evaluate("location.hash='#/set/ex1'"); await pg.wait_for_selector("#xx")
+    async with pg.expect_download() as dl: await pg.click("#xx")
+    path = await (await dl.value).path(); d = await dl.value
+    rows = await pg.evaluate("async b=>{ const X=await (await import('./js/files.js')).loadXLSX(); const wb=X.read(b,{type:'base64',cellFormula:true}); const ws=wb.Sheets[wb.SheetNames[0]]; return [X.utils.sheet_to_json(ws,{header:1,raw:false}), Object.values(ws).some(c=>c&&c.f)]; }", base64.b64encode(open(path, "rb").read()).decode())
+    check(d.suggested_filename == "Экспорт.xlsx" and rows[0][1][:4] == ["你好", "nǐ hǎo", "привет", "=1+1"] and not rows[1], f"экспорт в Excel читается обратно, «=…» - текст, а не формула {rows[0][1:]}")
+    check(not pg.errs, f"Excel: без ошибок в консоли {pg.errs[:3]}"); await ctx.close()
+
+
 async def reset(pg, url, sets=()):
     await pg.evaluate(f"localStorage.setItem('{SETS_KEY}','{{}}')")
     for s in sets: await pg.evaluate(s)
@@ -112,7 +145,7 @@ def by_title(sets, title, folder=None):
 
 async def run(browser, url):
     ctx, pg = await demo_page(browser, IPHONE[1], True)
-    await pg.goto(url + "#/"); await pg.wait_for_timeout(500)
+    await pg.goto(url + "#/"); await settle(pg)
 
     # ---------- кнопка на главной ----------
     check(await pg.query_selector("#impbtn") is not None, "главная: кнопка «Импорт наборов»")
@@ -132,8 +165,8 @@ async def run(browser, url):
     check(it[2]["title"] == "Имена собственные" and it[2]["folder"] == "Учебник", f"папка из «Папка / Название» ({it[2]['folder']} / {it[2]['title']})")
     check(it[3]["kind"] == "en" and it[3]["n"] == 2, f"английский набор определён ({it[3]['kind']})")
     check(not await pg.evaluate(OVERFLOW), "предпросмотр текста на 390 px не шире экрана")
-    await pg.fill(".impset >> nth=0 >> [data-f=title]", "Разное"); await pg.wait_for_timeout(200)
-    await pg.fill(".impset >> nth=3 >> [data-f=folder]", "Языки"); await pg.select_option(".impset >> nth=3 >> [data-f=kind]", "none"); await pg.wait_for_timeout(200)
+    await pg.fill(".impset >> nth=0 >> [data-f=title]", "Разное"); await settle(pg)
+    await pg.fill(".impset >> nth=3 >> [data-f=folder]", "Языки"); await pg.select_option(".impset >> nth=3 >> [data-f=kind]", "none"); await settle(pg)
     check("Будет создано 4 набора" in await pg.inner_text("#isum"), "итог: будет создано 4 набора")
     sets = await do_import(pg)
     check(len(sets) == 4, f"создано 4 набора ({len(sets)})")
@@ -165,7 +198,7 @@ async def run(browser, url):
     titles = [i["title"] for i in it]
     check(titles == ["Урок 1", "Урок 2", "Мой список", "Тема 1", "Тема 2"], f"несколько файлов: листы, файл без заголовков - по имени файла, заголовки ({titles})")
     check(len(await pg.query_selector_all(".impfile")) == 3, "список выбранных файлов")
-    await pg.click(".impfile >> nth=0 >> [data-rm]"); await pg.wait_for_timeout(300)
+    await pg.click(".impfile >> nth=0 >> [data-rm]"); await settle(pg)
     check(len(await items(pg)) == 3, "файл можно убрать из списка")
     sets = await do_import(pg)
     check(sorted(s["title"] for s in sets) == ["Мой список", "Тема 1", "Тема 2"], "наборы из файлов созданы")
@@ -179,7 +212,7 @@ async def run(browser, url):
     check([i["n"] for i in it] == [3, 2] and it[0]["cards"][0][-1] == "hello", f"Quizlet, запятая и точка с запятой, 2 набора ({[i['n'] for i in it]})")
     check(await pg.evaluate("[...document.querySelectorAll('[data-sep].on')].map(b=>b.dataset.v).join()") == "comma,semi", "определено: запятая, точка с запятой")
     check(await pg.evaluate("document.querySelector('.impopt').open"), "выбор разделителей открыт, когда они не обычные")
-    await pg.click("[data-sep=card][data-v=nl]"); await pg.wait_for_timeout(300)
+    await pg.click("[data-sep=card][data-v=nl]"); await settle(pg)
     check((await items(pg))[0]["n"] == 1, "ручной выбор «Новая строка» меняет разбор")
     it = await paste(pg, "# Свой\nкот::cat|пёс::dog\n")
     if not await pg.evaluate("document.querySelector('.impopt').open"): await pg.click(".impopt summary")
@@ -199,10 +232,10 @@ async def run(browser, url):
     check(it[1]["cards"][0][2] == "до свидания", f"Anki: &nbsp;, картинка и звук убраны ({it[1]['cards']})")
     check(await pg.evaluate("document.querySelectorAll('.impmap').length") == 1, "выбор полей - для типа заметок с 4 полями, не для двух полей")
     check(await pg.evaluate("[...document.querySelectorAll('.impmap select')].map(s=>s.value).join()") == "t,p,d", "поля по умолчанию: термин, пиньинь, перевод (поле только со звуком не показано)")
-    await pg.select_option(".impmap select >> nth=1", "n"); await pg.wait_for_timeout(300)
+    await pg.select_option(".impmap select >> nth=1", "n"); await settle(pg)
     it = await items(pg)
     check("nǐ hǎo" not in it[0]["cards"][0][1] and "nǐ hǎo" in it[0]["cards"][0][2], f"смена поля на «Заметка» действует на все колоды файла ({it[0]['cards'][0]}, {it[1]['cards'][0]})")
-    await pg.select_option(".impmap select >> nth=1", "p"); await pg.wait_for_timeout(300)
+    await pg.select_option(".impmap select >> nth=1", "p"); await settle(pg)
 
     # ---------- Anki .apkg ----------
     await reset(pg, url)
@@ -223,7 +256,7 @@ async def run(browser, url):
         if dup == "add":
             check("уже есть" in it[0]["dyn"] and await pg.input_value("[data-f=dup]") == "add", "совпадение названия: по умолчанию «добавить новые карточки»")
             check("повторов пропущено: 1" in it[0]["dyn"], f"видно, сколько повторов пропущено ({it[0]['dyn'][-80:]})")
-        await pg.select_option("[data-f=dup]", dup); await pg.wait_for_timeout(200)
+        await pg.select_option("[data-f=dup]", dup); await settle(pg)
         if dup == "skip":
             check(await pg.is_disabled("#igo") and "Будет создано 0 наборов, добавлено в существующие 0" in await pg.inner_text("#isum"),
                   "«пропустить»: импортировать нечего")
@@ -257,9 +290,9 @@ async def run(browser, url):
 
     # ---------- подсказка в редакторе ----------
     await goto(pg, url, "#/new")
-    await pg.fill("#tx", "a - а\nb - б"); await pg.wait_for_timeout(300)
+    await pg.fill("#tx", "a - а\nb - б"); await settle(pg)
     check(await pg.query_selector("#tomulti") is None, "редактор: без «#» подсказки нет")
-    await pg.fill("#tx", TEXT3); await pg.wait_for_timeout(300)
+    await pg.fill("#tx", TEXT3); await settle(pg)
     check("Похоже, здесь несколько наборов" in await pg.inner_text("#multi"), "редактор: подсказка при вставке текста с «#»")
     await pg.click("#tomulti"); await pg.wait_for_timeout(900)
     check((await pg.evaluate("location.hash")) == "#/import" and len(await items(pg)) == 4, "«Открыть импорт наборов» переносит текст на экран импорта")
@@ -269,7 +302,7 @@ async def run(browser, url):
 
     # ---------- компьютер: предпросмотр не шире экрана ----------
     ctx, pg = await demo_page(browser, DESKTOP[1], False)
-    await pg.goto(url + "#/import"); await pg.wait_for_timeout(700)
+    await pg.goto(url + "#/import"); await settle(pg)
     it = await paste(pg, TEXT3)
     await files(pg, [os.path.join(TMP, "anki.txt")])
     check(len(await items(pg)) == 7 and not await pg.evaluate(OVERFLOW), "компьютер: текст и файл вместе, не шире экрана")
@@ -281,6 +314,7 @@ async def main():
     with server() as url:
         async with async_playwright() as p:
             browser = await launch(p)
+            await excel(browser, url)
             await run(browser, url)
             await browser.close()
     sys.exit(check.finish("Импорт наборов"))

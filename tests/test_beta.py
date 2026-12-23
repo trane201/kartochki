@@ -82,8 +82,9 @@ async def scenario_daily(browser, url, beta):
     ctx, pg = await device(browser, url, seed(beta, due=0), EMAIL, {"beta": beta})
     await home(pg, url)
     await pg.evaluate("location.hash='#/daily'"); await pg.wait_for_selector("#go"); await pg.click("#go")
-    # отвечаем всегда первым вариантом - часть ответов неверна
-    await answer_all(pg, 200); await pg.wait_for_timeout(800)
+    # две карточки - каждый раз неверно (и на возвратах), остальные - верно
+    while await answer_q(pg, lambda c: c not in ("c0", "c1")): pass
+    await pg.wait_for_timeout(400)
     srv = await server_get(pg)
     miss = srv.get(f"users/{UID}/progress/s1", {}).get("miss", {})
     check(any(v > 0 for v in miss.values()), f"[{tag}] ежедневный тест: были ошибки ({sum(miss.values())})")

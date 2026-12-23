@@ -3,12 +3,11 @@ import { DAILY_RETURNS_MAX, DAILY_RETURN_MAX, DAILY_RETURN_MIN, DAILY_TYPES, dLa
 import { fsOf } from "../deck.js";
 import { HANZI, loadHanzi } from "../hanzi.js";
 import { PH_TYPES, makePhQ, phDaily, phOpt, phTypesFor } from "../phrases.js";
-import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz, wrongTable } from "../quiz.js";
-import { alive } from "../router.js";
+import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz, wrongTable, warmFeats } from "../quiz.js";
 import { saveSettings, settings } from "../settings.js";
 import { fsDay, nextSrs } from "../srs.js";
-import { cleanup, setCleanup, store } from "../state.js";
-import { flushStats, stats, statsReady } from "../stats.js";
+import { store, alive } from "../state.js";
+import { stats, statsReady } from "../stats.js";
 import { SB, bindSeg, groupSettings, loading } from "../ui.js";
 import { $, app, dayStr, esc, plural, today } from "../util.js";
 
@@ -21,7 +20,7 @@ export function viewDaily(){
     const beta=!!settings.beta;
     if(beta&&!HANZI&&deck.hasZh) await loadHanzi();   // похожие варианты и разбор иероглифов
     if(!lv()) return;
-    deck.similar=beta;
+    deck.similar=beta; // eslint-disable-line require-atomic-updates -- колода создана в этом же вызове
     const plan=beta?dailyPlanBeta(deck):dailyPlanNormal(deck);
     if(ph){ plan.ph=ph; plan.parts=[...plan.parts,["Предложения",ph.cards.length]]; }
     const total=plan.N+(ph?ph.cards.length:0);
@@ -34,10 +33,8 @@ export function viewDaily(){
       <div id="betabox" data-sgroup>${SB.beta()}</div></div>`;
     groupSettings($(".panel",app),{prefix:true});
     $("#go").onclick=()=>runDaily(deck,plan);
+    warmFeats(deck.cards);
     bindSeg(settings,()=>{ saveSettings(); viewDaily(); },$("#betabox"));
-    const prev=cleanup, onHide=()=>{ deck.flushAll(); flushStats(); };
-    document.addEventListener("visibilitychange",onHide); window.addEventListener("pagehide",onHide);
-    setCleanup(()=>{ prev&&prev(); onHide(); document.removeEventListener("visibilitychange",onHide); window.removeEventListener("pagehide",onHide); });
   });
 }
 // задание «Предложений»: вид - из включённых в тренажёре, не повторяя только что заданный и тот, на котором ошиблись
@@ -84,7 +81,6 @@ export function runDaily(deck,plan){
       rets++; return ask(others[Math.floor(Math.random()*others.length)],{ret:true,retN:DAILY_RETURNS_MAX});
     },
     onFinish:res=>{
-      deck.flushAll(); if(ph) ph.deck.flushAll();
       const acc=N?Math.round(right/N*100):0, d=dayStr(today()), run={mode:settings.beta?"beta":"normal",n:N,acc,retN,retOk,t:Date.now()};
       if(res.log.length>=N){ (stats.daily[d]||(stats.daily[d]={runs:[]})).runs.push(run); store.saveDaily(d,run); }   // засчитываем только законченный тест
       dailyResult(deck,res,{N,acc,right,beta,leeches:[...leeches],ph:ph&&{n:phN,right:phRight,env:ph.env},

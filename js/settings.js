@@ -5,6 +5,12 @@ import { LS } from "./util.js";
 export const settings = { beta:false, hzInput:false, hand:true, nOpts:"6", tones:true, autoSpeak:false, front:"t", revFront:"t", pron:"front", shuffle:false, onlyNew:false, decomp:false, sound:true, showPron:true, sayAsk:true, toneSound:false, enVoice:"en-US", ...LS.get("kartochki_settings",{}) };
 export const saveSettings = () => { settings.hand=settings.hwMode!=="print"; LS.set("kartochki_settings", settings); if(settings.hand) loadHandFont();
   if(saveSettings.beta!==settings.beta){ saveSettings.beta=settings.beta; if(typeof store!=="undefined"&&store&&user&&store.savePrefs) store.savePrefs({beta:!!settings.beta}); } };   // бета-режим - в профиле
+/* Значения, которые можно взять из файла резервной копии; у остальных настроек - только «да/нет». Файл мог прислать кто угодно */
+const SETTING_VALUES={hwMode:["both","swap","print","hand"],front:["t","d"],revFront:["t","d"],pron:["front","back"],nOpts:["4","6","8"],enVoice:["en-US","en-GB"]};
+export function applySettings(from){
+  for(const [k,v] of Object.entries(settings)){ if(!Object.hasOwn(from,k)) continue;
+    const x=SETTING_VALUES[k]?String(from[k]):from[k]; if(SETTING_VALUES[k]?SETTING_VALUES[k].includes(x):typeof x==="boolean"&&typeof v==="boolean") settings[k]=x; }
+  saveSettings(); }
 /* Рукописный вариант иероглифов: классический печатный кайшу 楷体 - AR PL KaitiM GB (Arphic Public License), fonts/kaiti/.
    Шрифт нарезан на 46 частей по unicode-range (tools/build_kaiti.py) - браузер скачивает только части с нужными знаками. */
 export const HAND_CSS="fonts/kaiti/kaiti.css";
@@ -22,4 +28,4 @@ if(typeof LS.get("kartochki_settings",{}).hzInput!=="boolean"){
   settings.hzInput=w.dir==="wdt"||(Array.isArray(e.ts)?e.ts.includes("wdt"):(e.sel||[]).includes("write"));
   LS.set("kartochki_settings",settings);
 }
-
+export const nOpts=()=>Math.max(2,+settings.nOpts||6);   // сколько вариантов показывать в вопросах с выбором

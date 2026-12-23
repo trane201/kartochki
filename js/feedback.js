@@ -68,9 +68,10 @@ export function openFeedback(pre = {}){
       try{
         const r = await store.sendFeedback(doc);
         LS.set(sentKey(), [...sentLastHour(), Date.now()]);
-        closeSheet();
+        if(root.isConnected) closeSheet();   // форму могли закрыть и открыть другую панель, пока сообщение отправлялось
         toast(store.demo ? "Сохранено в браузере - в демо-режиме не отправляется" : r === "later" ? "Сообщение отправится, когда появится интернет. Спасибо!" : "Спасибо! Сообщение отправлено", 4000);
-      }catch(x){ sending = false; redraw(); toast("Не удалось отправить: " + errText(x), 4000); }
+      }catch(x){ sending = false; // eslint-disable-line require-atomic-updates -- повторную отправку не пускает проверка sending выше
+        redraw(); toast("Не удалось отправить: " + errText(x), 4000); }
     };
   }, null, { title: "Сообщить об ошибке / предложить идею", note: "", x: true });
 }

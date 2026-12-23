@@ -2,15 +2,15 @@ import { LEECH_BADGE, beta, fsOrder, isLeech, leechBtn, wireLeech } from "../bet
 import { labels } from "../kinds.js";
 import { HANZI, decompHtml, hasPron, hwBtn, hz, loadHanzi, pronHtml, termCls, zhHan } from "../hanzi.js";
 import { pHtml } from "../pinyin.js";
-import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
-import { setCleanup } from "../state.js";
+import { flushSaves } from "../saver.js";
+import { setCleanup, alive } from "../state.js";
 import { safely } from "../errors.js";
 import { recordAnswer } from "../stats.js";
 import { autoSay, canSpeak, langFor, speak, spkBtn } from "../tts.js";
 import { RECALL_GRADES } from "../quiz.js";
-import { SB, bindSeg, fitTop, gearBtn, hasCJK, noteHtml, openSheet, seg, sheetOpen, starHtml, topLink, wireStar } from "../ui.js";
-import { $, app, esc, shuffle, toast } from "../util.js";
+import { SB, bindSeg, fitTop, gearBtn, hasCJK, noteHtml, openSheet, seg, starHtml, topLink, wireStar } from "../ui.js";
+import { $, app, esc, shuffle, toast, sheetOpen } from "../util.js";
 
 /* ---------- Режим «Карточки» ---------- */
 // смахивание: сдвиг (px), после которого жест считается горизонтальным или вертикальным; сдвиг, после которого карточка улетает
@@ -123,7 +123,7 @@ export function viewCards(deck){
         ${unknown.length?`<button class="btn primary" id="ag">Повторить невыученные (${unknown.length})</button>`:""}
         <button class="btn" id="re">Начать сначала</button><a class="btn" href="${deck.testHref||`#/study/${deck.idsStr}/test${deck.q}`}">Пройти тест</a>${B?leechBtn([...leeches]):""}</div></div>`;
     if(B) wireLeech(deck,[...leeches]);
-    deck.flushAll&&deck.flushAll();
+    flushSaves();
     const ag=$("#ag"); if(ag) ag.onclick=()=>start(arrange(unknown));
     $("#re").onclick=()=>start();
   }

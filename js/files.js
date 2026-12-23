@@ -1,10 +1,7 @@
 import { labels, setKind } from "./kinds.js";
-import { route } from "./router.js";
-import { store } from "./state.js";
-import { emptyProgress, mySetsC, normalizeSet, setCache } from "./store.js";
-import { MAX_CARDS, dayStr, hash, plural, toast, today } from "./util.js";
+import { hash } from "./util.js";
 
-/* ---------- Файлы: Excel / CSV, резервная копия ---------- */
+/* ---------- Файлы: Excel / CSV (резервная копия - backup.js) ---------- */
 export let xlsxP=null;
 export function loadXLSX(){
   if(window.XLSX) return Promise.resolve(window.XLSX);
@@ -29,7 +26,7 @@ export async function exportXlsx(set){
 export function exportCsv(set){
   const q=v=>{ v=String(v??""); if(/^[=+\-@\t\r]/.test(v)) v="'"+v;   // иначе Excel выполнит «=…» как формулу
     return /[",\n;]/.test(v)?`"${v.replace(/"/g,'""')}"`:v; };
-  download(new Blob(["﻿"+setRows(set).map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}),safeName(set.title)+".csv");
+  download(new Blob(["\ufeff"+setRows(set).map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}),safeName(set.title)+".csv");
 }
 // первая ячейка строки заголовков колонок
 export const TABLE_HEAD=/^(термин|иероглиф|term|word|слово|hanzi|汉字|front|понятие|вопрос)/i;
@@ -44,28 +41,6 @@ export async function readTableFile(file){
   const rows=sheetRows(X,wb.Sheets[wb.SheetNames[0]]);
   if(rows.length&&TABLE_HEAD.test(rows[0][0]||"")) rows.shift();
   return {rows};
-}
-export async function backupAll(){
-  const mine=await mySetsC(), out={app:"kartochki",version:1,exported:new Date().toISOString(),sets:[]};
-  for(const set of mine){ const pr=await store.getProgress(set.id);
-    out.sets.push({title:set.title,description:set.description||"",folder:set.folder||"",lang:set.lang||"auto",...(set.voice===false?{voice:false}:{}),...(set.phrases?{phrases:true}:{}),public:!!set.public,cards:set.cards,
-      progress:{known:pr.known||[],srs:pr.srs||{},fsrs:pr.fsrs||{},miss:pr.miss||{},missAt:pr.missAt||{},starred:pr.starred||[]}}); }
-  download(new Blob([JSON.stringify(out)],{type:"application/json"}),`kartochki-${dayStr(today())}.json`);
-  toast(`Скачано: ${plural(out.sets.length,"набор","набора","наборов")}`);
-}
-export async function restoreBackup(file){
-  let data; try{ data=JSON.parse(await file.text()); }catch{ return toast("Это не файл резервной копии"); }
-  const list=(data&&Array.isArray(data.sets)?data.sets:[]).filter(x=>x&&typeof x.title==="string"&&Array.isArray(x.cards));
-  if(!list.length) return toast("В файле нет наборов");
-  if(!confirm(`Восстановить ${plural(list.length,"набор","набора","наборов")} из копии? Они добавятся как новые, существующие наборы не изменятся.`)) return;
-  for(const x of list){
-    const cards=normalizeSet({cards:x.cards}).cards.slice(0,MAX_CARDS).map(({id,t,d,p,n})=>({id,t,d,...(p?{p}:{}),...(n?{n}:{})}));
-    if(!cards.length) continue;
-    const nid=await store.saveSet({title:x.title.slice(0,200),description:String(x.description||""),folder:String(x.folder||""),lang:String(x.lang||"auto"),...(x.voice===false?{voice:false}:{}),...(x.phrases===true?{phrases:true}:{}),public:false,cards});
-    const pr=x.progress||{}, obj=v=>v&&typeof v==="object"&&!Array.isArray(v)?v:{}, arr=v=>Array.isArray(v)?v:[];
-    await store.resetProgress(nid,{...emptyProgress(arr(pr.starred)),known:arr(pr.known),srs:obj(pr.srs),fsrs:obj(pr.fsrs),miss:obj(pr.miss),missAt:obj(pr.missAt)});
-  }
-  setCache.clear(); toast("Наборы восстановлены"); route();
 }
 
 /* ---------- Разбор вставленного списка ---------- */
@@ -112,7 +87,7 @@ export function parseCards(text, sep, cols){
 /* Набор фраз: «фраза=пиньинь - перевод», пиньинь необязателен; в переводе могут быть тире («- Приятно познакомиться. - Мне тоже.»),
    поэтому фраза - это начало строки из иероглифов, знаков, пробелов и «|», а перевод - всё после первого разделителя после пиньиня.
    Пара в одной карточке: «реплика | ответ» во фразе и так же в переводе. Слова можно разделить пробелами: «我 叫 萨沙。». */
-const PHR_HEAD=/^[\s|　-〿㐀-鿿豈-﫿＀-￯0-9·…?!,.]+/;
+const PHR_HEAD=/^[\s|\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef0-9·…?!,.]+/;
 const PY_LIKE=/^[a-zA-ZüÜāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙ'’\s.,?!|0-9:-]+$/;
 export function parsePhraseLine(raw){
   let line=raw.replace(/\s+$/,"");
@@ -131,7 +106,7 @@ export function parsePhraseLine(raw){
 }
 export function parsePhrases(text){
   const cards=[], bad=[];
-  text.replace(/^﻿/,"").split(/\r?\n/).forEach((raw,i)=>{
+  text.replace(/^\ufeff/,"").split(/\r?\n/).forEach((raw,i)=>{
     if(!raw.trim()) return;
     let note=""; const ni=raw.indexOf(" // "); if(ni>=0){ note=raw.slice(ni+4).trim(); raw=raw.slice(0,ni); }
     const r=parsePhraseLine(raw); if(!r) return bad.push(i+1);

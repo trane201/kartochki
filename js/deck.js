@@ -1,10 +1,10 @@
 import { kindTts, setKind, setVoice } from "./kinds.js";
-import { alive } from "./router.js";
 import { settings } from "./settings.js";
 import { FSL, FSRS_LEECH, fsDay, fsFromCard, fsFromSm2, fsToCard, fsrsApi } from "./srs.js";
-import { store, user } from "./state.js";
-import { getSetC, mySetsC } from "./store.js";
-import { PROGRESS_SAVE_MS, app, plural, today } from "./util.js";
+import { store, user, alive } from "./state.js";
+import { getSetC, mySetsC, saveProgressAs } from "./store.js";
+import { saveSoon } from "./saver.js";
+import { PROGRESS_SAVE_MS, STAR_SAVE_MS, app, plural, today } from "./util.js";
 
 /* ---------- Колода: один или несколько наборов + прогресс ---------- */
 export async function resolveIds(idsStr){
@@ -13,21 +13,21 @@ export async function resolveIds(idsStr){
   return [...new Set([...m.map(s=>s.id),...studying.map(s=>s.id)])];
 }
 export async function loadDeck(idsStr, starOnly){
-  const lv=alive();
+  const lv=alive(), uid=user?user.uid:null;
   const ids=await resolveIds(idsStr);
   const sets=(await Promise.all(ids.map(id=>getSetC(id,ids.length>1)))).filter(Boolean);   // из нескольких наборов недоступные пропускаем
   if(!sets.length){ if(lv()) notFound(); return null; }
-  const progs={}, own={}, timers={}, dirty={};
+  const progs={}, own={}, dirty={};
   await Promise.all(sets.map(async s=>{ const p=await store.getProgress(s.id);
     progs[s.id]={known:new Set(p.known||[]),srs:p.srs||{},fsrs:p.fsrs||{},miss:p.miss||{},missAt:p.missAt||{},starred:new Set(p.starred||[])}; own[s.id]=!!user&&s.ownerId===user.uid; }));
   let cards=[]; sets.forEach(s=>{ const f=cardKind(s); s.cards.forEach(c=>cards.push({...c,sid:s.id,...f})); });
   if(starOnly){ cards=cards.filter(c=>progs[c.sid].starred.has(c.id));
     if(!cards.length){ if(lv()) app.innerHTML=`<p class="small"><a href="#/">← Назад</a></p><div class="panel">Отмеченных карточек нет. Отмечайте трудные карточки звёздочкой ☆ во время занятий или в списке карточек.</div>`; return null; } }
   // dirty[sid] - что изменилось с последней записи; на сервер уходят только эти изменения
-  const mark=(sid,kind,id)=>{ const d=dirty[sid]||={known:new Set(),starred:new Set(),srs:new Set(),fsrs:new Set(),miss:new Set()}; d[kind].add(id); };
+  const mark=(sid,kind,id)=>{ const d=dirty[sid]||={known:new Set(),starred:new Set(),srs:new Set(),fsrs:new Set(),miss:new Set()}; d[kind].add(id); saveSoon(flushAll,kind==="starred"?STAR_SAVE_MS:PROGRESS_SAVE_MS); };
   const fsPrev=new Map();   // состояние FSRS до последнего ответа по карточке - чтобы «засчитать» мог заменить оценку
   // старые данные без missAt: такие ошибки просто не считаются «недавними»
-  const flush=sid=>{ clearTimeout(timers[sid]); delete timers[sid]; const d=dirty[sid]; if(!d) return; delete dirty[sid];
+  const flush=sid=>{ const d=dirty[sid]; delete dirty[sid];
     const p=progs[sid], s=sets.find(x=>x.id===sid), patch={};
     if(d.known.size){ patch.knownAdd=[...d.known].filter(x=>p.known.has(x)); patch.knownDel=[...d.known].filter(x=>!p.known.has(x)); }
     if(d.starred.size){ patch.starAdd=[...d.starred].filter(x=>p.starred.has(x)); patch.starDel=[...d.starred].filter(x=>!p.starred.has(x)); }
@@ -36,18 +36,19 @@ export async function loadDeck(idsStr, starOnly){
     if(d.miss.size){ patch.miss=Object.fromEntries([...d.miss].map(x=>[x,p.miss[x]||0]));
       const at=[...d.miss].filter(x=>p.missAt[x]!=null); if(at.length) patch.missAt=Object.fromEntries(at.map(x=>[x,p.missAt[x]])); }
     if(!own[sid]){ patch.title=s.title; patch.opened=Date.now(); }
-    store.saveProgress(sid,patch); };
+    saveProgressAs(uid,sid,patch); };
+  const flushAll=()=>Object.keys(dirty).forEach(flush);
   const deck={
     ids:sets.map(s=>s.id), sets, cards, ...deckKinds(cards), progs, idsStr, starOnly:!!starOnly, q:starOnly?"/star":"",
     title: (idsStr==="all"?"Все наборы":sets.length===1?sets[0].title:plural(sets.length,"набор","набора","наборов"))+(starOnly?" · ★":""),
     back: sets.length===1&&idsStr!=="all"?`#/set/${sets[0].id}`:"#/",
     isKnown:c=>progs[c.sid].known.has(c.id),
-    setKnown(c,v){ v?progs[c.sid].known.add(c.id):progs[c.sid].known.delete(c.id); mark(c.sid,"known",c.id); this.save(c.sid); },
+    setKnown(c,v){ v?progs[c.sid].known.add(c.id):progs[c.sid].known.delete(c.id); mark(c.sid,"known",c.id); },
     srs:c=>progs[c.sid].srs[c.id],
-    setSrs(c,sched){ progs[c.sid].srs[c.id]=sched; mark(c.sid,"srs",c.id); this.save(c.sid); },
+    setSrs(c,sched){ progs[c.sid].srs[c.id]=sched; mark(c.sid,"srs",c.id); },
     isStar:c=>progs[c.sid].starred.has(c.id),
-    toggleStar(c){ const starred=progs[c.sid].starred, on=!starred.has(c.id); on?starred.add(c.id):starred.delete(c.id); mark(c.sid,"starred",c.id); this.save(c.sid); return on; },
-    miss(c){ const m=progs[c.sid].miss; m[c.id]=(m[c.id]||0)+1; progs[c.sid].missAt[c.id]=today(); mark(c.sid,"miss",c.id); this.save(c.sid); },
+    toggleStar(c){ const starred=progs[c.sid].starred, on=!starred.has(c.id); on?starred.add(c.id):starred.delete(c.id); mark(c.sid,"starred",c.id); return on; },
+    miss(c){ const m=progs[c.sid].miss; m[c.id]=(m[c.id]||0)+1; progs[c.sid].missAt[c.id]=today(); mark(c.sid,"miss",c.id); },
     missN:c=>progs[c.sid].miss[c.id]||0,
     // FSRS: сохранённое состояние, иначе - перенос из SM-2 (не сохраняется, пока не будет ответа), иначе null (новая)
     fsrsState:c=>{ const p=progs[c.sid]; return p.fsrs[c.id]||(p.srs[c.id]?fsFromSm2(p.srs[c.id]):null); },
@@ -63,12 +64,11 @@ export async function loadDeck(idsStr, starOnly){
       let nx; try{ nx=f.next(cur?fsToCard(cur):FSL.createEmptyCard(now),now,rating); }
       catch(e){ console.warn("FSRS: состояние карточки сброшено",c.id,cur,e); nx=f.next(FSL.createEmptyCard(now),now,rating); }
       p.fsrs[c.id]=fsFromCard(nx.card);
-      mark(c.sid,"fsrs",c.id); this.save(c.sid);
+      mark(c.sid,"fsrs",c.id);
     },
     missAt:c=>progs[c.sid].missAt[c.id],
-    unmiss(c){ const m=progs[c.sid].miss; if(m[c.id]){ m[c.id]--; mark(c.sid,"miss",c.id); this.save(c.sid); } },
-    save(sid){ clearTimeout(timers[sid]); timers[sid]=setTimeout(()=>flush(sid),PROGRESS_SAVE_MS); },
-    flushAll(){ Object.keys(timers).forEach(flush); }
+    unmiss(c){ const m=progs[c.sid].miss; if(m[c.id]){ m[c.id]--; mark(c.sid,"miss",c.id); } },
+    flushAll
   };
   return deck;
 }

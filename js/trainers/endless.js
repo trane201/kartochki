@@ -1,10 +1,9 @@
 import { BETA_RETURNS, BETA_RET_MAX, BETA_RET_MIN, LEECH_BADGE, beta, familiar, fsOrder, isLeech } from "../beta.js";
 import { fsOf, isDue } from "../deck.js";
 import { isZhCard } from "../hanzi.js";
-import { labels } from "../kinds.js";
 import { QT, RECALL_TYPES, enoughOpts, makeQ, qName, renderResult, runQuiz } from "../quiz.js";
 import { HZ_OFF_NOTE, SB, bindSeg, groupSettings, modeHead, needTwo, optsSeg, soundSeg } from "../ui.js";
-import { $, $$, LS, app, shuffle, toast } from "../util.js";
+import { $, $$, LS, app, onAttr, shuffle, toast } from "../util.js";
 
 /* ---------- Бесконечный режим ---------- */
 // Выбор следующей карточки. Одна и та же карточка - не чаще раза за ENDLESS_GAP вопросов (в маленьком наборе - сколько позволяет
@@ -30,7 +29,7 @@ export function viewEndless(deck){
   const extra={write:()=>(groups.some(g=>g[2].includes("wdt"))?(okT("wdt")?"":HZ_OFF_NOTE)+SB.hzInput(deck,false):"")+(active().includes("wtp")?SB.tonesReq(opt,deck):""),tones:()=>opt.ts.includes("tone")?SB.toneSound(deck)+SB.toneColors(deck):""};
   const formHtml=()=>`<label>Виды вопросов (можно несколько)</label>
       ${groups.map(([k,l,ts])=>`<div class="etype"><div class="row" style="justify-content:space-between;gap:6px"><span class="small"><b>${l}</b></span>${ts.length>1?`<a href="#" class="small" data-mg="${k}">${ts.filter(okT).every(t=>active().includes(t))?"снять все":"выбрать все"}</a>`:""}</div>
-        <span class="seg">${ts.map(t=>`<button type="button" data-m="${t}" class="${active().includes(t)?"on":""}"${okT(t)?"":" disabled"}>${shortName(t)}</button>`).join("")}</span>${extra[k]?extra[k]():""}</div>`).join("")}
+        <span class="seg">${ts.map(t=>`<button type="button" data-m="${t}" ${onAttr(active().includes(t))}${okT(t)?"":" disabled"}>${shortName(t)}</button>`).join("")}</span>${extra[k]?extra[k]():""}</div>`).join("")}
       <h3 style="margin:0">Общие</h3>${SB.showPron(deck)}${SB.sayAsk(false)}${SB.hand(deck)}${SB.enVoice(deck)}
       ${active().some(t=>QT[t].kind==="choice")?optsSeg():""}${soundSeg()}`;
   const bindForm=(root,redraw)=>{
@@ -71,7 +70,7 @@ export function viewEndless(deck){
           if(B){
             // состояние FSRS в колоде обновляется сразу при ответе - верно отвеченная карточка уже опустилась в приоритете
             const weak=fsOrder(deck,ok.filter(x=>missed.has(x)||isDue(deck,x)),true);
-            const fresh=shuffle(ok.filter(x=>!lastAt.has(x))).sort((a,b)=>{ const x=fsOf(deck,a), y=fsOf(deck,b); return (x?x.last||1:0)-(y?y.last||1:0); });
+            const fresh=shuffle(ok.filter(x=>!lastAt.has(x))).map(x=>{ const f=fsOf(deck,x); return [x,f?f.last||1:0]; }).sort((a,b)=>a[1]-b[1]).map(x=>x[0]);   // без состояния, затем давно не виденные
             c=weak.length&&(Math.random()<ENDLESS_WEAK_SHARE||!fresh.length)?pickTop(weak):fresh.length?pickTop(fresh):pickTop(fsOrder(deck,ok,true));
           } else {
             if(!round.some(free)) round=[...round,...shuffle(cards.filter(x=>!round.includes(x)))];   // круг кончился - новый перемешанный
@@ -85,7 +84,7 @@ export function viewEndless(deck){
         q.retN=retN; if(B&&isLeech(deck,c)){ leeches.add(c); q.badge=LEECH_BADGE; }
         return q;
       },
-      onFinish:res=>{ deck.flushAll&&deck.flushAll(); renderResult(deck,res,{title:"Бесконечный режим - итог",again:start,setup,redo:null,leeches:[...leeches]}); }});
+      onFinish:res=>{ renderResult(deck,res,{title:"Бесконечный режим - итог",again:start,setup,redo:null,leeches:[...leeches]}); }});
   };
   setup();
 }

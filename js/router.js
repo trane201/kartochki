@@ -1,11 +1,11 @@
 import { loadDeck } from "./deck.js";
-import { cleanup, setAfterLogin, setCleanup, store, user } from "./state.js";
+import { alive, cleanup, nextPage, setAfterLogin, setCleanup, store, user } from "./state.js";
 import { settings } from "./settings.js";
 import { loadFSRS } from "./srs.js";
-import { flushStats } from "./stats.js";
+import { flushSaves } from "./saver.js";
 import { setCache } from "./store.js";
-import { closeSheet, loading, openSheet, sheetOpen } from "./ui.js";
-import { $, PREFETCH_DELAY_MS, SOFT_REFRESH_MS, app, errText, esc, toast } from "./util.js";
+import { closeSheet, loading, openSheet } from "./ui.js";
+import { $, PREFETCH_DELAY_MS, SOFT_REFRESH_MS, app, errText, esc, toast, sheetOpen } from "./util.js";
 import { viewHome } from "./views/home.js";
 
 /* Страницы и тренажёры загружаются по требованию: на первом экране (главная) их код не нужен */
@@ -40,16 +40,16 @@ export function renderHeader(){
   // во время занятия статистика открывается поверх него, занятие не прерывается
   const hst=$("#hstats"); if(hst) hst.onclick=e=>{ if(!inSession()) return; e.preventDefault(); e.stopPropagation(); openStats(); };
   const o=$("#out"); if(o) o.onclick=async()=>{
-    if(cleanup){ try{ cleanup(); }catch{} setCleanup(null); }   // дописываем прогресс и статистику, пока пользователь ещё вошёл
-    flushStats(); o.disabled=true;
+    runCleanup();   // дописываем прогресс и статистику, пока пользователь ещё вошёл
+    o.disabled=true;
     try{ if(await store.signOut()===false){ o.disabled=false; return; } }catch(e){ o.disabled=false; return toast(`Не удалось выйти: ${errText(e)}`); }
     setCache.clear(); location.hash="#/"; };
 }
 window.addEventListener("online",()=>{ renderHeader(); toast("Снова онлайн - изменения синхронизируются"); });
 window.addEventListener("offline",()=>{ renderHeader(); toast("Нет интернета - можно заниматься дальше, прогресс сохранится позже"); });
 /* ---------- Маршруты ---------- */
-export let routeId=0;
-export const alive=()=>{ const r=routeId; return ()=>r===routeId; };   // отложенные действия выполняются, только если страница не сменилась
+// уход со страницы: снять обработчики, дописать прогресс; ошибка здесь не должна мешать переходу, но в журнал попадает
+export function runCleanup(){ const f=cleanup; setCleanup(null); if(f) try{ f(); }catch(e){ console.error("уход со страницы",e); } flushSaves(); }
 export let leaveGuard=null, curHash=location.hash;   // leaveGuard() -> true (или текст вопроса), если на странице есть несохранённые изменения
 export const setLeaveGuard=f=>{ leaveGuard=f; };
 window.addEventListener("beforeunload",e=>{ if(leaveGuard&&leaveGuard()){ e.preventDefault(); e.returnValue=""; } });
@@ -57,7 +57,7 @@ window.addEventListener("beforeunload",e=>{ if(leaveGuard&&leaveGuard()){ e.prev
    «Назад» (кнопка браузера или ссылка «←») возвращает страницу в том виде, в каком с неё ушли;
    новый переход (логотип, ссылка вперёд) - это новая запись, страница открывается в начальном виде. */
 export const hs=()=>history.state||{};
-export function setHs(patch){ try{ history.replaceState({...hs(),...patch},""); }catch{} }   // URL не меняется
+export function setHs(patch){ try{ history.replaceState({...hs(),...patch},""); }catch{ /* Safari: не чаще 100 раз за 30 с - потеряется только прокрутка */ } }   // URL не меняется
 export let scrollT=null;
 window.addEventListener("scroll",()=>{ clearTimeout(scrollT); scrollT=setTimeout(()=>setHs({scroll:Math.round(scrollY)}),150); },{passive:true});
 document.addEventListener("click",e=>{
@@ -68,38 +68,52 @@ document.addEventListener("click",e=>{
 },true);
 // страница перезагружается или закрывается: прерванная загрузка модуля страницы - не ошибка
 let unloading=false; window.addEventListener("pagehide",()=>{ unloading=true; }); window.addEventListener("pageshow",()=>{ unloading=false; });
-export async function route(){
+// несохранённые изменения (редактор, импорт): true - пользователь решил остаться
+function stays(){
   const lg=leaveGuard&&location.hash!==curHash&&leaveGuard();
-  if(lg&&!confirm(typeof lg==="string"?lg:"Изменения в наборе не сохранены. Уйти без сохранения?")){
-    history.replaceState(null,"",curHash||"#/"); return; }   // остаёмся в редакторе
-  const prevHash=curHash;
-  leaveGuard=null; curHash=location.hash;
-  closeSheet(); clearTimeout(scrollT); const onb=document.getElementById("onb"); if(onb){ onb.remove(); document.documentElement.classList.remove("sheet-open"); }
-  const hstate=hs(), savedScroll=hstate.scroll;
+  if(!lg||confirm(typeof lg==="string"?lg:"Изменения в наборе не сохранены. Уйти без сохранения?")) return false;
+  history.replaceState(null,"",curHash||"#/"); return true;
+}
+// закрыть всё, что осталось от прежней страницы: панель, приветствие, обработчики, несохранённые ответы
+function leavePage(){
+  leaveGuard=null; closeSheet(); clearTimeout(scrollT);
+  const onb=document.getElementById("onb"); if(onb){ onb.remove(); document.documentElement.classList.remove("sheet-open"); }
+  nextPage(); loading.quiet=false; runCleanup();
+}
+// прокрутка «как было»: длинный список дорисовывается частями - повторяем, пока страница не станет достаточно длинной
+function restoreScroll(y,live){
+  if(!(y>0)) return; let n=0, was=0;
+  const f=()=>{ if(!live()) return; window.scrollTo(0,y);
+    const h=document.documentElement.scrollHeight; if(h>was){ was=h; n=0; }   // список ещё растёт - ждём, сколько нужно
+    if(Math.abs(scrollY-y)>2&&++n<30) setTimeout(f,50); };
+  requestAnimationFrame(f);
+}
+/* Адрес → страница: [показать(части адреса), кому, {scroll:true}]. Кому: "all" - без входа, "auth" - после входа (иначе - страница входа).
+   scroll - при «назад» вернуть прокрутку. Пустой или незнакомый адрес - главная. */
+const PAGES={
+  login:[()=>viewLogin(),"all"], help:[p=>viewHelp(p[1]),"all"],
+  feedback:[()=>location.replace("#/admin/feedback"),"all"],   // старый адрес - вкладка «Отзывы» панели
+  admin:[p=>viewAdmin(p[1]||"users",p[2]&&decodeURIComponent(p[2])),"auth"],
+  new:[()=>viewEditor(null),"auth"], edit:[p=>viewEditor(p[1]),"auth"], import:[()=>viewImport(),"auth"],
+  stats:[()=>viewStats(),"all",{scroll:()=>true}], numbers:[p=>viewNumbers(p[1]),"all",{scroll:()=>true}],
+  phrases:[p=>viewPhrases(p[1]),"auth",{scroll:p=>!p[1]}], daily:[()=>viewDaily(),"auth"],
+  set:[p=>p[2]?location.replace(`#/study/${p[1]}/${p[2]}`):viewSet(p[1]),"all",{scroll:p=>!p[2]}],
+  study:[p=>viewStudy(decodeURIComponent(p[1]),p[2]||"cards",p[3]==="star"),"all"]
+};
+const HOME=[async()=>{ await viewHome(true); prefetchLater(); },"all",{scroll:()=>true}];
+const pageFor=p=>(p[0]==="set"||p[0]==="study")&&!p[1]?HOME:Object.hasOwn(PAGES,p[0]||"")?PAGES[p[0]]:HOME;
+export async function route(){
+  if(stays()) return;   // остаёмся в редакторе
+  const prevHash=curHash; curHash=location.hash;
+  leavePage();
+  const hstate=hs(), live=alive();
   if(!hstate.v) setHs({v:1,from:prevHash!==location.hash?prevHash:(hstate.from||null)});   // новая запись: помним, откуда пришли
-  routeId++;
-  if(cleanup){ try{ cleanup(); }catch{} setCleanup(null); }
-  const p=(location.hash.slice(1)||"/").split("/").filter(Boolean), live=alive();
   window.scrollTo(0,0);
-  // прокрутка «как было»: длинный список дорисовывается частями - повторяем, пока страница не станет достаточно длинной
-  const restoreScroll=()=>{ if(!(savedScroll>0)) return; let n=0;
-    const f=()=>{ if(!live()) return; window.scrollTo(0,savedScroll); if(Math.abs(scrollY-savedScroll)>2&&++n<30) setTimeout(f,50); };
-    requestAnimationFrame(f); };
+  const p=(location.hash.slice(1)||"/").split("/").filter(Boolean), [show,who,o={}]=pageFor(p);
   try{
-    if(p[0]==="login") return await viewLogin();
-    if(p[0]==="help") return await viewHelp(p[1]);   // без входа
-    if(p[0]==="feedback") return location.replace("#/admin/feedback");   // старый адрес - вкладка «Отзывы» панели
-    if(p[0]==="admin") return needAuth()&&await viewAdmin(p[1]||"users",p[2]&&decodeURIComponent(p[2]));
-    if(p[0]==="new") return needAuth()&&await viewEditor(null);
-    if(p[0]==="import") return needAuth()&&await viewImport();
-    if(p[0]==="edit") return needAuth()&&await viewEditor(p[1]);
-    if(p[0]==="stats"){ await viewStats(); return restoreScroll(); }
-    if(p[0]==="numbers"){ await viewNumbers(p[1]); return restoreScroll(); }
-    if(p[0]==="phrases"){ if(!user) return needAuth(); await viewPhrases(p[1]); return p[1]?undefined:restoreScroll(); }
-    if(p[0]==="daily"){ if(!user) return needAuth(); return await viewDaily(); }
-    if(p[0]==="set"&&p[1]){ if(p[2]) return location.replace(`#/study/${p[1]}/${p[2]}`); await viewSet(p[1]); return restoreScroll(); }
-    if(p[0]==="study"&&p[1]) return await viewStudy(decodeURIComponent(p[1]), p[2]||"cards", p[3]==="star");
-    await viewHome(true); prefetchLater(); return restoreScroll();
+    if(who==="auth"&&!needAuth()) return;
+    await show(p);
+    if(o.scroll&&o.scroll(p)) restoreScroll(hstate.scroll,live);
   }catch(e){
     if(!live()||unloading) return;   // страница уже сменилась или перезагружается (загрузка модуля прервана) - не ошибка
     console.error(e);
@@ -114,9 +128,10 @@ export function softRefresh(){ clearTimeout(softT); softT=setTimeout(async()=>{
   const p=(location.hash.slice(1)||"/").split("/").filter(Boolean), ae=document.activeElement;
   if(inSession()||leaveGuard||sheetOpen()||app.querySelector(".cedit")||(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&app.contains(ae))) return;
   if(p.length&&!(p[0]==="set"&&p[1]&&!p[2])&&p[0]!=="stats") return;
+  flushSaves();   // звёздочки, отмеченные на этой странице, - до перерисовки из общей копии данных
   const y=scrollY, live=alive(); loading.quiet=true;
-  let r; try{ r=p[0]==="set"?viewSet(p[1]):p[0]==="stats"?viewStats():viewHome(); }finally{ loading.quiet=false; }
-  try{ await r; }catch(e){ console.error(e); }
+  // quiet - до конца обновления: страницы загружаются через import(), и loading() вызывается позже; новый переход его снимает (route)
+  try{ await (p[0]==="set"?viewSet(p[1]):p[0]==="stats"?viewStats():viewHome()); }catch(e){ console.error(e); }finally{ if(live()) loading.quiet=false; }
   if(live()&&Math.abs(scrollY-y)>2) window.scrollTo(0,y);
 },SOFT_REFRESH_MS); }
 /* Предзагрузка в фоне: когда главная показана и браузер свободен, качаем код тренажёров и страницы набора и ts-fsrs -
@@ -126,7 +141,7 @@ export function prefetchLater(){
   if(prefetched) return; prefetched=true;
   const c=navigator.connection; if(c&&(c.saveData||/2g/.test(c.effectiveType||""))) return;
   const idle=window.requestIdleCallback||(f=>setTimeout(f,1));
-  setTimeout(()=>idle(()=>{ loadFSRS(); Promise.all(PREFETCH.map(f=>import(f).catch(()=>{}))); },{timeout:3000}),PREFETCH_DELAY_MS);
+  setTimeout(()=>idle(()=>{ loadFSRS(); Promise.all(PREFETCH.map(f=>import(f).catch(()=>{ /* загрузится при переходе */ }))); },{timeout:3000}),PREFETCH_DELAY_MS);
 }
 const PREFETCH=["./views/set.js","./trainers/basic.js","./trainers/cards.js","./trainers/review.js","./quiz.js","./trainers/daily.js","./views/stats.js"];
 export function needAuth(){ if(user) return true; setAfterLogin(location.hash); location.hash="#/login"; return false; }
@@ -135,12 +150,7 @@ export async function viewStudy(ids, mode, star){
   const [deck,run]=await Promise.all([loadDeck(ids, star),loadTrainer(mode),loadFSRS()]); if(!lv()||!deck) return;
   if(settings.beta){ await (await import("./beta.js")).betaDeck(deck); if(!lv()) return; }   // научный режим: похожие варианты ответов
   if(!deck.cards.length){ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">В наборе нет карточек - сначала добавьте их.</div>`; return; }
-  const prev=cleanup;
   run(deck);
-  const inner=cleanup;
-  const onHide=()=>{ deck.flushAll(); flushStats(); };
-  // свернули приложение или закрыли страницу - сразу дописываем прогресс (обычно он копится PROGRESS_SAVE_MS)
-  document.addEventListener("visibilitychange",onHide); window.addEventListener("pagehide",onHide);
-  setCleanup(()=>{ inner&&inner(); prev&&prev(); onHide(); document.removeEventListener("visibilitychange",onHide); window.removeEventListener("pagehide",onHide); });
+  (await import("./quiz.js")).warmFeats(deck.cards);
 }
 

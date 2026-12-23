@@ -1,0 +1,98 @@
+# Проверки каждого Pull Request. Ничего не публикует и не меняет: права только на чтение.
+name: Проверки
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code:
+    name: ESLint и быстрые тесты
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Быстрые тесты
+        run: node --test tests/unit/*.test.mjs
+      - name: ESLint
+        run: |
+          mkdir -p "$RUNNER_TEMP/lint/tests"
+          cp -r js sw.js "$RUNNER_TEMP/lint/"
+          cp tests/eslint.config.mjs "$RUNNER_TEMP/lint/tests/"
+          cd "$RUNNER_TEMP/lint"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund eslint@9.39.5 @eslint/js@9.39.5
+          npx eslint -c tests/eslint.config.mjs js sw.js
+
+  rules:
+    name: Правила базы в эмуляторе
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Проверки правил
+        run: |
+          mkdir -p "$RUNNER_TEMP/rules"
+          cp tests/rules/rules.test.mjs "$RUNNER_TEMP/rules/"
+          cd "$RUNNER_TEMP/rules"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund firebase-tools@13.29.1 @firebase/rules-unit-testing@3.0.4 firebase@10.14.1
+          echo '{"emulators":{"firestore":{"host":"127.0.0.1","port":8080},"ui":{"enabled":false}}}' > firebase.json
+          RULES="$GITHUB_WORKSPACE/firestore.rules" npx firebase emulators:exec --only firestore --project kartochki-rules-test "node rules.test.mjs"
+
+  browser:
+    name: "Playwright: ${{ matrix.name }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: функции, browsers: chromium, tests: "smoke_test.py test_phrases.py" }
+          - { name: полный обход, browsers: chromium, tests: "test_full.py test_help.py" }
+          - { name: режимы, browsers: chromium, tests: "test_modes.py test_kinds.py test_beta.py" }
+          - { name: данные, browsers: chromium, tests: "test_data.py test_admin.py test_import.py" }
+          - { name: "офлайн, утечки, доступность", browsers: chromium, tests: "test_offline.py test_leaks.py test_a11y.py" }
+          - { name: "iPhone (WebKit)", browsers: chromium webkit, tests: "test_robust.py" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Браузеры
+        env: { BROWSERS: "${{ matrix.browsers }}" }
+        run: |
+          pip install playwright==1.65.2
+          python -m playwright install --with-deps $BROWSERS
+      - name: axe-core
+        if: contains(matrix.tests, 'test_a11y.py')
+        run: |
+          mkdir -p "$RUNNER_TEMP/axe"
+          cd "$RUNNER_TEMP/axe"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund axe-core@4.14.1
+          echo "AXE=$RUNNER_TEMP/axe/node_modules/axe-core/axe.min.js" >> "$GITHUB_ENV"
+      - name: Тесты
+        env: { TESTS: "${{ matrix.tests }}" }
+        run: |
+          code=0
+          for t in $TESTS; do
+            echo "===== $t"
+            python "tests/$t" || code=1
+          done
+          exit $code

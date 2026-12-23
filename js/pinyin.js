@@ -1,6 +1,5 @@
 import { plainPron } from "./kinds.js";
-import { settings } from "./settings.js";
-import { nOpts } from "./ui.js";
+import { settings, nOpts } from "./settings.js";
 import { esc, shuffle } from "./util.js";
 
 /* ---------- Пиньинь: тоны, цвета, сравнение ---------- */

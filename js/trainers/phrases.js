@@ -2,16 +2,14 @@ import { beta, runBetaQuiz } from "../beta.js";
 import { PH_MIN, PH_TYPES, canListen, hintHtml, makePhQ, namesHtml, phCard, phDeck, phDue, phLoad, phOff, phOpt, phOrder, phTypesFor, savePhOpt, setPhOff } from "../phrases.js";
 import { isPhraseSet } from "../kinds.js";
 import { renderResult, runQuiz } from "../quiz.js";
-import { alive } from "../router.js";
 import { loadFSRS } from "../srs.js";
-import { cleanup, setCleanup } from "../state.js";
-import { flushStats } from "../stats.js";
 import { SB, bindSeg, groupSettings, loading, seg, soundSeg, tipBtn } from "../ui.js";
-import { $, $$, app, esc, plural, toast } from "../util.js";
+import { $, $$, app, esc, onAttr, plural, toast } from "../util.js";
+import { alive } from "../state.js";
 
 /* ---------- Раздел «Предложения» (#/phrases) и занятие (#/phrases/go) ---------- */
 const PH_N=[["10","10"],["20","20"],["30","30"]];
-const mseg=(o,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button type="button" data-pm="${key}" data-v="${v}" class="${o[key].includes(v)?"on":""}">${l}</button>`).join("")}</span>`;
+const mseg=(o,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button type="button" data-pm="${key}" data-v="${v}" ${onAttr(o[key].includes(v))}>${l}</button>`).join("")}</span>`;
 // группа «Наборы»: слова (обычные китайские наборы) и фразы (наборы фраз), у каждого - включён ли; sets - китайские наборы пользователя
 function setsGroup(sets,session){
   if(!sets||!sets.length) return "";
@@ -97,11 +95,7 @@ async function start(d){
   const run=l=>{
     if(beta(deck)) return runBetaQuiz(deck,l,c=>mk(c),{settings:settingsPanel,showType:true,act:{...act,again:()=>start(d)}});
     runQuiz(deck,{total:l.length,settings:settingsPanel,showType:true,next:i=>i<l.length?mk(l[i]):null,
-      onFinish:res=>{ deck.flushAll(); renderResult(deck,res,{...act,redo:res.wrong.length?()=>run([...new Map(res.wrong.map(w=>[w.card.id,w.card])).values()]):null}); }});
+      onFinish:res=>{ renderResult(deck,res,{...act,redo:res.wrong.length?()=>run([...new Map(res.wrong.map(w=>[w.card.id,w.card])).values()]):null}); }});
   };
   run(list);
-  // свернули приложение или ушли со страницы - сразу дописываем прогресс
-  const prev=cleanup, onHide=()=>{ deck.flushAll(); flushStats(); };
-  document.addEventListener("visibilitychange",onHide); window.addEventListener("pagehide",onHide);
-  setCleanup(()=>{ prev&&prev(); onHide(); document.removeEventListener("visibilitychange",onHide); window.removeEventListener("pagehide",onHide); });
 }

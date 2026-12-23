@@ -5,12 +5,12 @@
 
     python tests/test_offline.py
 """
-import asyncio, os, re, shutil, sys, tempfile
+import asyncio, base64, os, re, shutil, sys, tempfile
 from playwright.async_api import async_playwright
 from helpers import ROOT, STUB, Checks, DEMO_CONFIG, IPHONE, launch, server
 
 check = Checks()
-FILES = ["index.html", "sw.js", "icon-180.png", "ts-fsrs.umd.js", "hanzi.json", "xlsx.mini.min.js", "changelog.json", "css", "js", "fonts", "data"]
+FILES = ["index.html", "sw.js", "icon-180.png", "ts-fsrs.umd.js", "hanzi.json", "xlsx.mini.min.js", "changelog.json", "css", "js", "fonts", "data", "lib"]
 
 
 def site_copy():
@@ -62,6 +62,9 @@ async def main():
                 await pg.fill("#tx", "水=shuǐ — вода\n火=huǒ — огонь\n山=shān — гора\n口=kǒu — рот")
                 await pg.click("#sv"); await pg.wait_for_timeout(600)
                 sid = (await pg.evaluate("location.hash")).split("/")[2]
+                # Excel один раз при сети - дальше библиотека в кэше
+                make = "k=>import('./js/files.js').then(m=>m['loadXLSX'+(k==='biff8'?'Full':'')]()).then(X=>{ const wb=X.utils.book_new(); X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet([['木','дерево'],['土','земля']]),'Л'); return X.write(wb,{type:'base64',bookType:k}); })"
+                book = base64.b64decode(await pg.evaluate(make, "xlsx")); old = base64.b64decode(await pg.evaluate(make, "biff8")); await pg.wait_for_timeout(500)
                 # без сети
                 await ctx.set_offline(True)
                 await pg.reload(); await pg.wait_for_timeout(1200)
@@ -70,6 +73,10 @@ async def main():
                                      (f"#/study/{sid}/test", "#go", "тест"), ("#/numbers", ".numtile, .modes", "раздел «Числа»")]:
                     await pg.evaluate(f"location.hash='{h}'"); await pg.wait_for_timeout(900)
                     check(await pg.query_selector(sel) is not None, f"без сети: {what}")
+                for fn, data in (("a.xlsx", book), ("a.xls", old)):
+                    await pg.evaluate("location.hash='#/'"); await pg.wait_for_timeout(400); await pg.evaluate("location.hash='#/new'"); await pg.wait_for_timeout(500)
+                    await pg.set_input_files("#impf", files=[{"name": fn, "mimeType": "application/octet-stream", "buffer": data}]); await pg.wait_for_timeout(900)
+                    check("дерево" in await pg.input_value("#tx"), f"без сети: файл {fn} читается в редакторе")
                 check(not errs, f"без сети: нет ошибок JavaScript {errs[:2]}")
                 await ctx.set_offline(False)
 

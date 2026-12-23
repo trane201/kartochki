@@ -32,6 +32,20 @@ await t("пользователь без записи доступа не чит
 await t("гость не читает набор администратора", assertFails(getDoc(doc(anon, "sets/adm1"))));
 await t("общий список запросом недоступен обычному пользователю", assertFails(getDocs(query(collection(a, "sets"), where("shared", "==", true), where("public", "==", true)))));
 await t("администратор читает свои наборы списком", assertSucceeds(getDocs(query(collection(adm, "sets"), where("shared", "==", true), where("public", "==", true)))));
+// список наборов (запрос по коллекции) - только свои (ownerId) и у администратора; никакое сочетание public/shared не открывает чужие
+for (const [who, db] of [["гость", anon], ["обычный пользователь", b]]) {
+  await t(`${who}: список всех наборов недоступен`, assertFails(getDocs(collection(db, "sets"))));
+  for (const pub of [undefined, true, false]) for (const sh of [undefined, true, false]) {
+    if (pub === undefined && sh === undefined) continue;
+    const w = [...(pub === undefined ? [] : [where("public", "==", pub)]), ...(sh === undefined ? [] : [where("shared", "==", sh)])];
+    await t(`${who}: нет списка при public=${pub ?? "-"}, shared=${sh ?? "-"}`, assertFails(getDocs(query(collection(db, "sets"), ...w))));
+  }
+  await t(`${who}: нет списка чужих наборов по ownerId`, assertFails(getDocs(query(collection(db, "sets"), where("ownerId", "==", "alice"), where("public", "==", true)))));
+}
+await t("пользователь с выдачей: списка наборов администратора нет", assertFails(getDocs(query(collection(a, "sets"), where("ownerId", "==", "admin")))));
+await t("гость: свой список невозможен (нет входа)", assertFails(getDocs(query(collection(anon, "sets"), where("ownerId", "==", "alice")))));
+await t("подписка: выданный набор открывается по id", assertSucceeds(getDoc(doc(a, "sets/adm1"))));
+await t("администратор читает список всех наборов пользователя", assertSucceeds(getDocs(query(collection(adm, "sets"), where("ownerId", "==", "alice")))));
 // остальные наборы - как раньше
 await t("набор по ссылке читает кто угодно", assertSucceeds(getDoc(doc(anon, "sets/alicePub"))));
 await t("закрытый набор читает только владелец", assertSucceeds(getDoc(doc(a, "sets/alicePriv"))));
@@ -39,6 +53,37 @@ await t("чужой закрытый набор не читается", assertFa
 await t("администратор читает чужой закрытый набор (название и число карточек в панели)", assertSucceeds(getDoc(doc(adm, "sets/alicePriv"))));
 await t("свои наборы запросом по ownerId", assertSucceeds(getDocs(query(collection(a, "sets"), where("ownerId", "==", "alice")))));
 await t("обычный пользователь не может сделать набор общим", assertFails(setDoc(doc(b, "sets/bobS"), { title: "x", cards: [], public: true, shared: true, ownerId: "bob" })));
+// поля набора: только те, что пишет приложение, с типами и длиной (наборы, как их пишут версии 2.7 и 2.8)
+const good = (o = {}) => ({ title: "Мой", description: "", folder: "", lang: "zh", cards: [{ id: "c1", t: "水", d: "вода" }], public: false, shared: false, ownerId: "bob", createdAt: 1, updatedAt: 2, ...o });
+const put = (id, o) => setDoc(doc(b, "sets/" + id), good(o));
+await t("набор: обычное сохранение", assertSucceeds(put("bob1")));
+await t("набор: с voice и phrases", assertSucceeds(put("bob1", { voice: false, phrases: true })));
+await t("набор: createdAt - Timestamp (старые наборы)", assertSucceeds(put("bob1", { createdAt: new Date(1000) })));
+await t("набор: длинное описание и папка из резервной копии", assertSucceeds(put("bob1", { description: "о".repeat(5000), folder: "п".repeat(500) })));
+await t("набор: лишнее поле запрещено", assertFails(put("bob1", { junk: 1 })));
+await t("набор: лишнее поле id запрещено", assertFails(put("bob1", { id: "adm1" })));
+await t("набор: описание не строка", assertFails(put("bob1", { description: 5 })));
+await t("набор: папка не строка", assertFails(put("bob1", { folder: [] })));
+await t("набор: lang не строка", assertFails(put("bob1", { lang: 1 })));
+await t("набор: voice не логическое", assertFails(put("bob1", { voice: "no" })));
+await t("набор: phrases не логическое", assertFails(put("bob1", { phrases: 1 })));
+await t("набор: updatedAt не число", assertFails(put("bob1", { updatedAt: "вчера" })));
+await t("набор: слишком длинное описание", assertFails(put("bob1", { description: "о".repeat(20001) })));
+await t("набор: слишком длинный lang", assertFails(put("bob1", { lang: "z".repeat(101) })));
+await t("набор: пустое название", assertFails(put("bob1", { title: "" })));
+await t("набор: больше 2000 карточек", assertFails(put("bob1", { cards: Array(2001).fill("x") })));
+await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), "sets/bobOld"), good({ junk: "старое поле", id: "adm1" })));
+await t("старый набор с лишним полем владелец пересохраняет (запись целиком, как в приложении)", assertSucceeds(put("bobOld", { title: "Новое имя" })));
+await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), "sets/bobOld2"), good({ junk: "старое поле" })));
+await t("старый набор с лишним полем владелец удаляет", assertSucceeds(deleteDoc(doc(b, "sets/bobOld2"))));
+// подколлекции users/{uid}: только progress и meta
+await t("прогресс «Предложений» (_phrases) пишется", assertSucceeds(setDoc(doc(b, "users/bob/progress/_phrases"), { srs: { s1: { due: 1 } } }, { merge: true })));
+await t("прогресс «Предложений» читается", assertSucceeds(getDoc(doc(b, "users/bob/progress/_phrases"))));
+await t("статистика и настройки пишутся", assertSucceeds(Promise.all([setDoc(doc(b, "users/bob/meta/stats"), { days: {} }, { merge: true }), setDoc(doc(b, "users/bob/meta/prefs"), { beta: true }, { merge: true })])));
+await t("свой прогресс читается списком", assertSucceeds(getDocs(collection(b, "users/bob/progress"))));
+await t("свой прогресс удаляется", assertSucceeds(deleteDoc(doc(b, "users/bob/progress/x"))));
+await t("чужая подколлекция не пишется", assertFails(setDoc(doc(b, "users/bob/files/x"), { a: 1 })));
+await t("вложенная подколлекция не пишется", assertFails(setDoc(doc(b, "users/bob/progress/x/more/y"), { a: 1 })));
 // access
 await t("пользователь читает свою запись доступа", assertSucceeds(getDoc(doc(a, "access/alice"))));
 await t("пользователь не читает чужую запись доступа", assertFails(getDoc(doc(b, "access/alice"))));

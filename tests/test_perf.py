@@ -32,7 +32,8 @@ async def measure(browser, url, name, vp, mobile):
     for _ in range(RUNS):
         await pg.evaluate("location.hash='#/'"); await pg.wait_for_timeout(200)
         add("Открытие сайта (главная, перезагрузка)", await timed(pg, lambda: pg.reload(), ".setcard"))
-        add("Главная → страница набора (500 строк)", await timed(pg, lambda: pg.click(f".setcard[data-id='{SID}']"), f"#ctab tr[data-cid='c{N-1}']"))
+        add("Главная → страница набора из 500 карточек", await timed(pg, lambda: pg.click(f".setcard[data-id='{SID}']"), "#ctab tr[data-cid='c49']"))
+        add("Прокрутка набора до последней карточки", await timed(pg, lambda: pg.evaluate("(()=>{ const f=()=>{ if(!document.querySelector('#ctab')) return; scrollTo(0,1e7); if(document.querySelectorAll('#ctab tr[data-cid]').length<%d) setTimeout(f,16); }; f(); })()" % N), f"#ctab tr[data-cid='c{N-1}']"))
         add("Страница набора → тест (экран «Начать»)", await timed(pg, lambda: pg.evaluate(f"location.hash='#/study/{SID}/test'"), "#go"))
         add("Тест: «Начать» → первый вопрос", await timed(pg, lambda: pg.click("#go"), ".opt"))
         add("Переход → «Карточки»", await timed(pg, lambda: pg.evaluate(f"location.hash='#/study/{SID}/cards'"), "#card"))

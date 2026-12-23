@@ -1,13 +1,14 @@
+import { askConflict } from "../conflict.js";
 import { parseCards, parsePhrases, readTableFile } from "../files.js";
 import { IMPORT_HEAD, IMPORT_TEXT_KEY } from "../import.js";
 import { hasPron } from "../hanzi.js";
 import { KINDS, LANG_LIST, detectKind, isOther, kindName, labels, setKind, setVoice } from "../kinds.js";
 import { pHtml } from "../pinyin.js";
-import { alive, setLeaveGuard } from "../router.js";
-import { isAdmin, store, user } from "../state.js";
+import { setLeaveGuard } from "../router.js";
+import { isAdmin, store, user, alive } from "../state.js";
 import { getSetC, mySetsC, setCache } from "../store.js";
 import { addSettingTips, loading, noteHtml, seg } from "../ui.js";
-import { $, $$, MAX_CARDS, PREVIEW_ROWS, app, esc, plural, toast } from "../util.js";
+import { $, $$, MAX_CARDS, PREVIEW_ROWS, app, errText, esc, plural, setOn, toast } from "../util.js";
 
 /* ---------- Редактор набора ---------- */
 // примеры и подсказки формата по типу набора: h2/p2 - два столбца, h3/p3 - с транскрипцией
@@ -34,11 +35,13 @@ const EXAMPLES={
     p3:["我叫萨沙。=Wǒ jiào Sàshā. - Меня зовут Саша.","认识你很高兴。 - Приятно познакомиться.","你好！| 你好！ - Привет! | Привет!"],note:"我叫萨沙。 - Меня зовут Саша. // 叫 - звать"}
 };
 ["de","fr","es"].forEach(k=>{ EXAMPLES[k]={...EXAMPLES.other,...EXAMPLES[k]}; });
-export async function viewEditor(id){
+/* reopen - набор изменили на другом устройстве и пользователь выбрал «Открыть новую версию»: {set - новая версия, draft - его правка
+   {title, description, folder, text}}; правка не теряется - показана над полями, её можно скопировать или вернуть. */
+export async function viewEditor(id,reopen){
   let s={title:"",description:"",folder:"",lang:"auto",cards:[],public:false};
   loading(); const lv=alive();
   const mine=await mySetsC();
-  if(id){ const x=await getSetC(id); if(!lv()) return;
+  if(id){ const x=reopen?reopen.set:await getSetC(id); if(!lv()) return;
     if(!x||x.ownerId!==user.uid){ app.innerHTML=`<div class="err">Набор не найден или вы не его автор</div>`; return; } s={...s,...x}; }
   if(!lv()) return;
   const folders=[...new Set(mine.map(x=>(x.folder||"").trim()).filter(Boolean))].sort();
@@ -51,7 +54,11 @@ export async function viewEditor(id){
   const useTab=s.cards.some(c=>/\s[-–—]\s|[–—]/.test(c.t+" "+(c.p||"")));
   const j=useTab?"\t":" - ";
   const text=s.phrases?s.cards.map(c=>(c.p?`${c.t}=${c.p} - ${c.d}`:`${c.t} - ${c.d}`)+(c.n?" // "+c.n:"")).join("\n"):s.cards.map(c=>(cols0===3?c.t+j+(c.p||"")+j+c.d:c.t+j+c.d)+(c.n?" // "+c.n:"")).join("\n");
+  const draft=reopen&&reopen.draft;
   app.innerHTML=`<h1>${id?"Изменить набор":"Новый набор"}</h1>
+  ${draft?`<div class="panel" id="draft"><p style="margin-top:0"><b>Открыта новая версия набора.</b> Ваша несохранённая правка - здесь, её можно скопировать целиком или частями.</p>
+    <label for="drt">Ваш список карточек</label><textarea id="drt" readonly>${esc(draft.text)}</textarea>
+    <div class="row" style="margin-top:8px"><button class="btn small" type="button" id="drb">Вернуть мою правку в поля</button></div></div>`:""}
   <div class="panel">
     <label for="ti">Название</label><input type="text" id="ti" maxlength="200" value="${esc(s.title)}" placeholder="Например: Урок 1">
     <label for="de">Описание <span class="muted small">(необязательно)</span></label><input type="text" id="de" maxlength="500" value="${esc(s.description)}">
@@ -70,7 +77,7 @@ export async function viewEditor(id){
     <div id="multi"></div>
     <textarea id="tx">${esc(text)}</textarea>
     <div class="row" style="margin-top:10px" id="spw"><span class="small muted">Разделитель:</span>
-      <select id="sp" style="width:auto"><option value="auto">Определить автоматически</option><option value="tab">Табуляция (Excel, Quizlet)</option>
+      <select id="sp" aria-label="Чем разделены слова в строке" style="width:auto"><option value="auto">Определить автоматически</option><option value="tab">Табуляция (Excel, Quizlet)</option>
       <option value="dash">Тире  -  или  —</option><option value="eq">Знак =</option><option value="semicolon">Точка с запятой ;</option><option value="colon">Двоеточие :</option><option value="comma">Запятая ,</option></select></div>
     ${isAdmin()?`<div class="note" style="margin-top:16px">Вы администратор: набор будет общим - его увидят пользователи, которым вы его выдадите (Администрирование → «Мои наборы» или карточка пользователя). Изменять его можете только вы, прогресс у каждого свой.</div><input type="checkbox" id="pb" checked hidden>`
       :`<label class="check"><input type="checkbox" id="pb" ${s.public?"checked":""}><span>Доступ по ссылке<br><span class="muted small">Любой, у кого есть ссылка, сможет учить этот набор. Изменять его можете только вы.</span></span></label>`}
@@ -82,7 +89,7 @@ export async function viewEditor(id){
   const setCols=c=>{ if(kind==="none") c=2; cols=c; const L=labels(kind||"mix"), k=kind==="phr"?"phr":code(), ex=EXAMPLES[k]||(kind?EXAMPLES[kind==="other"||isOther(kind)?"other":kind]:EXAMPLES.any);
     $("#colsw").hidden=$("#spw").hidden=kind==="phr";
     const [b2,b3]=$$("#cols button"); b2.textContent=`${L.t} - ${L.d}`; b3.textContent=`${L.t} - ${L.p} - ${L.d}`; b3.hidden=kind==="none";
-    $$("#cols button").forEach(b=>b.classList.toggle("on",+b.dataset.c===c));
+    $$("#cols button").forEach(b=>setOn(b,+b.dataset.c===c));
     $("#fh").innerHTML=c===3||kind==="phr"?ex.h3:ex.h2; $("#tx").placeholder=(c===3||kind==="phr"?ex.p3:ex.p2).join("\n");
     $("#nh").innerHTML=`Заметку или пример можно добавить в конце строки через <code> // </code>: <code>${esc(ex.note)}</code>`; };
   $$("#cols button").forEach(b=>b.onclick=()=>{ setCols(+b.dataset.c); upd(); });
@@ -109,7 +116,7 @@ export async function viewEditor(id){
   const setKindTo=k=>{ kind=k; if(isOther(k)) other=k; drawKind(); setCols(cols); upd(); if(k==="phr") loadSeg(); };
   // разбивка фраз на слова в предпросмотре - как в тренажёре «Предложения» (банк слов грузится при выборе типа)
   const loadSeg=()=>{ if(segFn) return; import("../phrases.js").then(async m=>{ await m.loadBank(); if(!lv()) return; const dict=m.termDict(mine);
-    segFn=t=>m.phraseLines(t).map(l=>m.segText(l,dict).filter(w=>!m.PUNCT_RE.test(w)).map(w=>`<span lang="zh-CN">${esc(w)}</span>`).join(" · ")).join(" | "); if($("#tx")) upd(); }).catch(()=>{}); };
+    segFn=t=>m.phraseLines(t).map(l=>m.segText(l,dict).filter(w=>!m.PUNCT_RE.test(w)).map(w=>`<span lang="zh-CN">${esc(w)}</span>`).join(" · ")).join(" | "); if($("#tx")) upd(); }).catch(e=>console.warn("разбивка фраз на слова",e)); };
   // строки «# Название» - похоже, здесь несколько наборов: текст переносится в импорт наборов
   function multiHint(){
     const box=$("#multi"); if(!box) return;
@@ -118,7 +125,8 @@ export async function viewEditor(id){
     if($("#tomulti")) return;
     box.innerHTML=`<div class="note row" style="justify-content:space-between;gap:8px;margin:0 0 8px"><span>Похоже, здесь несколько наборов: строки «# …» - их названия.</span>
       <button class="btn small primary" type="button" id="tomulti">Открыть импорт наборов</button></div>`;
-    $("#tomulti").onclick=()=>{ try{ sessionStorage.setItem(IMPORT_TEXT_KEY,$("#tx").value); }catch{} setLeaveGuard(null); location.hash="#/import"; };
+    $("#tomulti").onclick=()=>{ try{ sessionStorage.setItem(IMPORT_TEXT_KEY,$("#tx").value); }catch{ return toast("Текст слишком большой - скопируйте его и вставьте на странице «Импорт наборов»",5000); }
+      setLeaveGuard(null); location.hash="#/import"; };
   }
   // автоподсказка по полю термина: у нового набора - сразу, у старого - после правки списка; отклонённую не повторяем
   function suggest(cards){
@@ -133,7 +141,9 @@ export async function viewEditor(id){
   $("#tx").oninput=()=>{ edited=true; upd(); }; $("#sp").onchange=upd;
   drawKind(); setCols(cols); upd(); addSettingTips($(".panel",app)); if(kind==="phr") loadSeg();
   const snap=()=>["#ti","#de","#fo","#tx","#sp"].map(x=>$(x).value).join("\u0001")+$("#pb").checked+cols+kind+code()+voice;
-  const snap0=snap(); setLeaveGuard(()=>!!$("#tx")&&snap()!==snap0);
+  const snap0=snap(), changed=()=>!!$("#tx")&&(snap()!==snap0||!!$("#draft")); setLeaveGuard(changed);
+  if(draft) $("#drb").onclick=()=>{ $("#ti").value=draft.title; $("#de").value=draft.description; $("#fo").value=draft.folder; $("#tx").value=draft.text; $("#sp").value=draft.sep; $("#pb").checked=draft.open;
+    kind=draft.kind; if(isOther(kind)) other=kind; voice=draft.voice; drawKind(); edited=true; setCols(draft.cols); $("#draft").remove(); upd(); if(kind==="phr") loadSeg(); };
   $("#impb").onclick=()=>$("#impf").click();
   $("#impf").onchange=async ev=>{
     const f=ev.target.files[0]; if(!f) return; ev.target.value="";
@@ -150,7 +160,8 @@ export async function viewEditor(id){
       edited=true; upd(); $("#impi").textContent=`Загружено из «${f.name}». Проверьте предпросмотр и сохраните.`;
     }catch(x){ $("#impi").textContent=""; toast("Не удалось прочитать файл: "+(x.message||x)); }
   };
-  $("#sv").onclick=async()=>{
+  // base - updatedAt набора, с которым сравнивается версия на сервере (при открытии или согласие заменить новую)
+  const save=async base=>{
     const {cards}=upd(), title=$("#ti").value.trim(), e=$("#e"); e.innerHTML="";
     // сохраняем прежние id карточек, чтобы не терялся прогресс при правке
     const byTD=new Map(), byT=new Map(), used=new Set();
@@ -162,9 +173,17 @@ export async function viewEditor(id){
     const k=code()||detectKind(cards.map(c=>c.t))||"none", phr=kind==="phr";   // тип не выбран - берём автоподсказку
     if(k==="none") cards.forEach(c=>{ delete c.p; });
     $("#sv").disabled=true;
-    try{ setLeaveGuard(null); const nid=await store.saveSet({...s,id,title,description:$("#de").value.trim(),folder:$("#fo").value.trim(),lang:k,voice:k!=="none"&&!voice?false:undefined,phrases:phr||undefined,cards,public:$("#pb").checked});
+    try{ const nid=await store.saveSet({...s,id,title,description:$("#de").value.trim(),folder:$("#fo").value.trim(),lang:k,voice:k!=="none"&&!voice?false:undefined,phrases:phr||undefined,cards,public:$("#pb").checked},id&&base!==undefined?{base}:{});
+      if(!lv()) return; setLeaveGuard(null);
       setCache.delete(nid); toast(navigator.onLine?"Сохранено":"Сохранено на устройстве - отправится, когда появится интернет"); location.hash="#/set/"+nid; }
-    catch(x){ $("#sv").disabled=false; setLeaveGuard(()=>!!$("#tx")&&snap()!==snap0); e.innerHTML=`<div class="err">Не удалось сохранить: ${esc(x.message)}</div>`; }
+    catch(x){ if(!lv()) return; $("#sv").disabled=false;
+      if(!x.conflict){ e.innerHTML=`<div class="err">Не удалось сохранить: ${esc(errText(x))}</div>`; return; }
+      const theirs=x.theirs, a=await askConflict({theirs,mine:`В вашей правке: ${plural(cards.length,"карточка","карточки","карточек")}.`}); if(!lv()) return;
+      if(a==="mine") return save(theirs?theirs.updatedAt||0:undefined);
+      if(a==="theirs"&&!theirs){ setLeaveGuard(null); location.hash="#/"; return; }
+      if(a==="theirs") return viewEditor(id,{set:theirs,draft:{title:$("#ti").value,description:$("#de").value,folder:$("#fo").value,text:$("#tx").value,sep:$("#sp").value,open:$("#pb").checked,kind,voice,cols}});
+      e.innerHTML=`<div class="err">Не сохранено: набор изменён на другом устройстве. Нажмите «Сохранить», чтобы выбрать версию.</div>`; }
   };
+  $("#sv").onclick=()=>save(s.updatedAt||0);
 }
 
