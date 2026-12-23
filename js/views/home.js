@@ -1,6 +1,5 @@
 import { dailyTile } from "../daily.js";
 import { progDue } from "../deck.js";
-import { backupAll, restoreBackup } from "../backup.js";
 import { setKind, setLabel } from "../kinds.js";
 import { pHtml, pinyinKey } from "../pinyin.js";
 import { hs, route, setHs } from "../router.js";
@@ -126,11 +125,11 @@ function wireSelection({allIds,folders}){
   $("#gogo").onclick=()=>{ homeGm=gm.value; homeGs=gs.checked; saveHomeState(); setHs({scroll:Math.round(scrollY)});
     location.hash=`#/study/${[...sel].join(",")}/${homeGm}${homeGs?"/star":""}`; };
 }
-// поиск и резервная копия
+// поиск и резервная копия (её код грузится по кнопке - первому запуску он не нужен)
 function wireHome({mine,shared,other}){
   const q=$("#q"); if(q){ let tm; q.oninput=()=>{ clearTimeout(tm); tm=setTimeout(()=>search(q.value,[...mine,...shared],other),150); }; }
-  const bk=$("#bk"); if(bk) bk.onclick=()=>backupAll().catch(e=>toast(`Не удалось сделать копию: ${errText(e)}`));
-  const rsb=$("#rsb"); if(rsb){ rsb.onclick=()=>$("#rsf").click(); $("#rsf").onchange=e=>{ const f=e.target.files[0]; if(f) restoreBackup(f).catch(x=>toast(`Не удалось восстановить: ${errText(x)}`)); }; }
+  const bk=$("#bk"); if(bk) bk.onclick=()=>import("../backup.js").then(m=>m.backupAll()).catch(e=>toast(`Не удалось сделать копию: ${errText(e)}`));
+  const rsb=$("#rsb"); if(rsb){ rsb.onclick=()=>$("#rsf").click(); $("#rsf").onchange=e=>{ const f=e.target.files[0]; if(f) import("../backup.js").then(m=>m.restoreBackup(f)).catch(x=>toast(`Не удалось восстановить: ${errText(x)}`)); }; }
 }
 // ссылки внизу главной и статистики: помощь, обратная связь, у администратора - сообщения
 export const footLinks=()=>`<div class="row footlinks" style="margin-top:30px"><a class="btn small ghost" href="#/help">Как пользоваться</a><button class="btn small ghost" type="button" id="fbopen">Сообщить об ошибке / предложить идею</button>${isAdmin()?`<a class="btn small ghost" href="#/admin" id="fbadmin">Администрирование</a>`:""}</div>`;
