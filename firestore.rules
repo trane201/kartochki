@@ -2,11 +2,14 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Card sets: the owner and the admin always.
+    // Card sets, one document by id (get): the owner and the admin always.
     // Admin's sets ("shared") - only users the admin granted them to (access/{uid}.sets contains the set id).
-    // Other sets - anyone if "public" (shared by link).
+    // Other sets - anyone who has the link, if "public".
+    // Lists (list - any query over the collection): only one's own sets (where ownerId == uid) and the admin;
+    // "public" means "by link", so nobody can enumerate other people's sets.
     match /sets/{setId} {
-      allow read: if (request.auth != null && request.auth.uid == resource.data.ownerId)
+      allow list: if (request.auth != null && request.auth.uid == resource.data.ownerId) || isAdmin();
+      allow get: if (request.auth != null && request.auth.uid == resource.data.ownerId)
                   || isAdmin()
                   || (resource.data.get('shared', false) != true && resource.data.public == true)
                   || (resource.data.get('shared', false) == true && granted(setId));
@@ -41,16 +44,18 @@ service cloud.firestore {
                     && request.resource.data.lastLogin == request.time;
     }
 
-    // Personal progress, stats and settings: the user themself; the admin can read
-    match /users/{uid}/{coll}/{document=**} {
-      allow read: if (request.auth != null && request.auth.uid == uid) || isAdmin();
-      allow write: if request.auth != null && request.auth.uid == uid;
-    }
-
+    // Personal data: only progress/{setId} (also "_phrases" - sentences trainer) and meta/{stats, prefs}.
+    // The user themself reads and writes, the admin can read.
     // Admin panel «Проверить прогресс» → «Исправить»: the admin may overwrite an existing progress record
     // (normalized broken entries); cannot create or delete it, and cannot write stats or settings
     match /users/{uid}/progress/{setId} {
+      allow read: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      allow write: if request.auth != null && request.auth.uid == uid;
       allow update: if isAdmin();
+    }
+    match /users/{uid}/meta/{id} {
+      allow read: if (request.auth != null && request.auth.uid == uid) || isAdmin();
+      allow write: if request.auth != null && request.auth.uid == uid;
     }
 
     // Admin panel: collection-group queries over everyone's progress and meta (stats, prefs)
@@ -99,11 +104,22 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email == 'trane201@mail.ru';
     }
 
+    // Only the fields the app writes (js/store.js, saveSet; it always writes the whole document, so an old set
+    // with extra fields can still be saved). Lengths are generous: the editor allows less, but sets restored
+    // from a backup or imported may be longer.
     function validSet(d) {
-      return d.title is string && d.title.size() > 0 && d.title.size() <= 200
+      return d.keys().hasOnly(['title', 'description', 'folder', 'lang', 'voice', 'phrases', 'cards', 'public', 'shared', 'ownerId', 'createdAt', 'updatedAt'])
+          && d.title is string && d.title.size() > 0 && d.title.size() <= 200
+          && text(d, 'description', 20000) && text(d, 'folder', 2000) && text(d, 'lang', 100)
+          && flag(d, 'voice') && flag(d, 'phrases')
+          && time(d, 'createdAt') && time(d, 'updatedAt')
           && d.cards is list && d.cards.size() <= 2000
           && d.public is bool
-          && (!('shared' in d) || d.shared == false || isAdmin());
+          && (!('shared' in d) || d.shared == false || (d.shared == true && isAdmin()));
     }
+    // optional field: absent or of the right type
+    function text(d, k, max) { return !(k in d) || (d[k] is string && d[k].size() <= max); }
+    function flag(d, k) { return !(k in d) || d[k] is bool; }
+    function time(d, k) { return !(k in d) || d[k] is number || d[k] is timestamp; }
   }
 }
