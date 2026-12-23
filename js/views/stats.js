@@ -17,7 +17,7 @@ export function compareHtml(){
   const row=(mode,l)=>{ const r=runs.filter(x=>x.mode===mode); if(!r.length) return `<tr><td>${l}</td><td colspan="4" class="muted">тестов ещё не было</td></tr>`;
     const avg=f=>Math.round(r.reduce((a,x)=>a+(f(x)||0),0)/r.length), rn=r.reduce((a,x)=>a+(x.retN||0),0), ro=r.reduce((a,x)=>a+(x.retOk||0),0);
     return `<tr><td>${l}</td><td>${r.length}</td><td>${avg(x=>x.acc)}%</td><td>${avg(x=>x.n)}</td><td>${rn?Math.round(ro/rn*100)+"%":"-"}${rn?` <span class="muted small">(${rn})</span>`:""}</td></tr>`; };
-  return `<h2>Сравнение режимов</h2><div class="panel cmp" style="padding:4px 8px;overflow-x:auto"><table><tr><th>Режим</th><th>Тестов</th><th>Точность</th><th>Вопросов</th><th>Удержание</th></tr>
+  return `<h2>Сравнение режимов</h2><div class="panel cmp" tabindex="0" role="region" aria-label="Сравнение режимов" style="padding:4px 8px;overflow-x:auto"><table><tr><th>Режим</th><th>Тестов</th><th>Точность</th><th>Вопросов</th><th>Удержание</th></tr>
     ${row("normal","Обычный")}${row("beta","Научный (бета)")}</table>
     <p class="muted small" style="margin:6px 4px">Точность - доля правильных первых ответов. Удержание - доля правильных первых ответов по карточкам, которые повторялись через 3 дня и больше: главный показатель, что материал запоминается надолго.</p></div>`;
 }

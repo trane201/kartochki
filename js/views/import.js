@@ -6,7 +6,7 @@ import { setLeaveGuard } from "../router.js";
 import { isAdmin, alive } from "../state.js";
 import { mySetsC, setCache } from "../store.js";
 import { loading, noteHtml } from "../ui.js";
-import { $, $$, MAX_CARDS, app, esc, plural, toast } from "../util.js";
+import { $, $$, MAX_CARDS, app, esc, onAttr, plural, setOn, toast } from "../util.js";
 
 /* ---------- Импорт нескольких наборов (#/import) ----------
    Текст (поле) и файлы → источники (js/import.js) → предпросмотр: у каждого найденного набора галочка «создать», название,
@@ -36,7 +36,7 @@ export async function viewImport(){
   const items=new Map();  // ключ → {raw, include, title, folder, kind, dup, cards, bad}
   app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Импорт наборов</h1>
   <div class="panel" id="idrop">
-    <p style="margin-top:0">Создайте сразу несколько наборов: вставьте текст или выберите файлы - например, разные темы или наборы из другого приложения. <a href="#/help/set-import" target="_blank" rel="noopener">Подробнее</a></p>
+    <p style="margin-top:0">Создайте сразу несколько наборов: вставьте текст или выберите файлы - например, разные темы или наборы из другого приложения. <a class="inl" href="#/help/set-import" target="_blank" rel="noopener">Подробнее</a></p>
     <label for="itx">Текст</label>
     <p class="muted small" style="margin:0 0 6px">Каждый набор начинается со строки <code># Название</code>, папку можно указать так: <code># Папка / Название</code>.
       Ниже - карточки по одной на строку, как при вставке списка в редакторе. Например:</p>
@@ -82,7 +82,7 @@ export async function viewImport(){
     <div class="impdyn">${dynHtml(it)}</div></div>`;
   const srcHead=src=>src===textSrc?"":`<h3 class="imph">${esc(src.name)}</h3>`;
   // выбор источника: разделители текста (Quizlet) или поля заметок Anki (если полей больше двух)
-  const sepSeg=(o,k,opts)=>`<span class="seg">${opts.map(([v,l])=>`<button type="button" data-sep="${k}" data-v="${v}" class="${o[k]===v?"on":""}">${l}</button>`).join("")}</span>
+  const sepSeg=(o,k,opts)=>`<span class="seg">${opts.map(([v,l])=>`<button type="button" data-sep="${k}" data-v="${v}" ${onAttr(o[k]===v)}>${l}</button>`).join("")}</span>
     <input type="text" class="impsepc" data-sepc="${k}" value="${esc(o[k+"C"])}" maxlength="10" placeholder="Свой разделитель" aria-label="Свой разделитель"${o[k]==="custom"?"":" hidden"}>`;
   function srcOpts(src){
     if(src.type==="text"){ const o=src.opt, so=sopt.get(src.id)||{}, open=so.open??(o.term!=="auto"||o.card!=="nl");
@@ -135,7 +135,7 @@ export async function viewImport(){
     const b=e.target.closest("[data-sep]"); if(!b) return;
     const src=srcOf(b); if(!src) return;
     const k=b.dataset.sep, v=b.dataset.v; src.opt[k]=v; saveSopt(src,so=>{ (so.opt||={})[k]=v; });
-    b.parentNode.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));
+    b.parentNode.querySelectorAll("button").forEach(x=>setOn(x,x===b));
     const c=b.parentNode.nextElementSibling; c.hidden=v!=="custom"; if(v==="custom") c.focus();
     redrawSrc(src);
   });

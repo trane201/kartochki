@@ -3,7 +3,7 @@ import { renderResult, runList, runQuiz } from "../quiz.js";
 import { viewCards } from "../trainers/cards.js";
 import { canSpeak } from "../tts.js";
 import { SB, bindSeg, groupSettings, seg, soundSeg, tipBtn } from "../ui.js";
-import { $, $$, LS, app, esc, plural, shuffle, toast } from "../util.js";
+import { $, $$, LS, app, esc, onAttr, plural, shuffle, toast } from "../util.js";
 
 export function numDeck(cards){ const known=new Set();
   // noBeta - тренажёр чисел в научном режиме не участвует: обычные «Знаю / Не знаю», без порядка FSRS и 4 оценок
@@ -22,7 +22,7 @@ export function numTypes(o,modes){
 const NUM_RETURNS=3;   // бесконечный: сколько раз возвращается одно ошибочное задание
 // настройки режимов: показываются на экране «Начать» и в шестерёнке во время занятия; значения общие (kartochki_numbers_opts)
 const NUM_N=[["10","10"],["20","20"],["30","30"]];
-const mseg=(o,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button type="button" data-nm="${key}" data-v="${v}" class="${o[key].includes(v)?"on":""}">${l}</button>`).join("")}</span>`;
+const mseg=(o,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button type="button" data-nm="${key}" data-v="${v}" ${onAttr(o[key].includes(v))}>${l}</button>`).join("")}</span>`;
 const NUM_FIELDS={
   build:(o,py=true)=>`<label>Перемешивать кнопки-иероглифы</label>${seg(o,"shuffleKeys",[[false,"Нет"],[true,"Да"]])}
     ${canSpeak?`<label>Озвучивать ответ автоматически</label>${seg(o,"buildSay",[[false,"Нет"],[true,"Да"]])}`:""}

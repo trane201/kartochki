@@ -1,16 +1,17 @@
 :root{
-  --bg:#f6f7fb; --panel:#fff; --text:#1e2235; --muted:#6b7089; --line:#e3e6f0;
+  --bg:#f6f7fb; --panel:#fff; --text:#1e2235; --muted:#666b84; --line:#e3e6f0;
   --accent:#4255ff; --accent-soft:#eef0ff; --ok:#18a76a; --ok-soft:#e6f7ef; --bad:#e5484d; --bad-soft:#fdecec;
   --warn:#c98400; --warn-soft:#fff5e0; --hw:#a2412f;
   /* текст на светлых плашках «верно/неверно/внимание» - темнее, для контраста не ниже 4,5:1 */
   --ok-text:#0b7a4b; --bad-text:#c0282d; --warn-text:#8a5800;
-  --t1:#e0332f; --t2:#1f9a4a; --t3:#2563eb; --t4:#8b3fc4;
+  --t1:#cc2925; --t2:#147a39; --t3:#2563eb; --t4:#8b3fc4;
+  --accent-bg:var(--accent);   /* фон под белым текстом (главные кнопки, выбранный вариант): в тёмной теме темнее, чем цвет ссылок */
   --in-t:#0e7490; --in-p:#be185d; --in-d:#b45309;
   --radius:14px; --shadow:0 2px 10px rgba(30,34,53,.07);
 }
 @media (prefers-color-scheme: dark){
   :root{--bg:#0f1220;--panel:#1a1e30;--text:#eceefa;--muted:#9aa0bd;--line:#2b3048;
-  --accent:#7d8bff;--accent-soft:#232a52;--ok:#3ccf8e;--ok-soft:#173528;--bad:#ff6b6f;--bad-soft:#3a1d22;--warn:#f0b443;--warn-soft:#3a2f17;--hw:#e99a84;
+  --accent:#7d8bff;--accent-bg:#5565f5;--accent-soft:#232a52;--ok:#3ccf8e;--ok-soft:#173528;--bad:#ff6b6f;--bad-soft:#3a1d22;--warn:#f0b443;--warn-soft:#3a2f17;--hw:#e99a84;
   --ok-text:var(--ok);--bad-text:var(--bad);--warn-text:var(--warn);
   --t1:#ff6b66;--t2:#4fd17f;--t3:#6ea2ff;--t4:#c58af2;--shadow:none;
   --in-t:#3fc6e0;--in-p:#f477b4;--in-d:#f6a04d}
@@ -39,7 +40,7 @@ h2{font-size:19px;margin:26px 0 10px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--panel);color:var(--text);
   border-radius:10px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer;min-height:44px;text-align:center}
-.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary{background:var(--accent-bg);border-color:var(--accent-bg);color:#fff}
 .btn.danger{color:var(--bad-text)}
 .btn.ghost{border-color:transparent;background:transparent}
 .btn.small{min-height:36px;padding:6px 12px;font-size:14px}
@@ -50,7 +51,7 @@ h2{font-size:19px;margin:26px 0 10px}
 .setcard b{display:block;font-size:17px;margin-bottom:4px;padding-right:22px;word-break:break-word}
 .setcard.sel{border-color:var(--accent);background:var(--accent-soft)}
 .setcard .chk{position:absolute;top:12px;right:12px;width:22px;height:22px;border-radius:6px;border:2px solid var(--line);background:var(--panel)}
-.setcard.sel .chk{background:var(--accent);border-color:var(--accent)}
+.setcard.sel .chk{background:var(--accent-bg);border-color:var(--accent-bg)}
 .setcard.sel .chk::after{content:"";position:absolute;left:6px;top:2px;width:6px;height:11px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent);font-weight:600}
 .badge.warn{background:var(--warn-soft);color:var(--warn-text)}
@@ -118,7 +119,7 @@ td .pron{font-size:13px;margin-top:2px}
 @keyframes cardin{from{transform:scale(.9) translateY(14px);opacity:0}to{transform:none;opacity:1}}
 .spk{position:absolute;top:8px;right:8px;width:44px;height:44px;border-radius:50%;border:0;background:var(--accent-soft);color:var(--accent);
   display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .2s,color .2s}
-.spk.playing{background:var(--accent);color:#fff;animation:spkpulse 1s ease-in-out infinite}
+.spk.playing{background:var(--accent-bg);color:#fff;animation:spkpulse 1s ease-in-out infinite}
 @keyframes spkpulse{0%,100%{box-shadow:0 0 0 0 rgba(66,85,255,.45)}50%{box-shadow:0 0 0 8px rgba(66,85,255,0)}}
 /* iPhone (Safari) показывает элементы обратной стороны сквозь карточку - прячем значок на невидимой стороне в середине поворота */
 .face .spk,.face .hint,.face .hwb{-webkit-backface-visibility:hidden;backface-visibility:hidden;transition:visibility 0s .2s,background .2s,color .2s}
@@ -165,7 +166,8 @@ td .pron{font-size:13px;margin-top:2px}
   .btn:hover{border-color:var(--accent)} .setcard:hover{border-color:var(--accent)} .mode:hover{border-color:var(--accent)}
   .opt:hover:not(:disabled){border-color:var(--accent)} .iconb:hover,.starb:hover{color:var(--accent)} .sres:hover{background:var(--accent-soft)}
 }
-.opt:focus{outline:none}
+.opt:focus,.sheet:focus{outline:none}
+a.inl{text-decoration:underline}   /* ссылка внутри текста отличается не только цветом */
 /* видимый фокус при работе с клавиатуры (мышью и пальцем рамка не появляется) */
 .opt:focus-visible,.btn:focus-visible,button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .question{transition:background .2s,border-color .2s}
@@ -209,7 +211,7 @@ td .hz,.opt .hz,.reveal-card .hz,.sres .hz{justify-content:flex-start}
 .score{font-size:44px;font-weight:800;margin:6px 0}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex-wrap:wrap;max-width:100%;vertical-align:middle}
 .seg button{border:0;background:var(--panel);color:var(--text);font:inherit;padding:9px 14px;cursor:pointer;min-height:42px;flex:1 1 auto;box-shadow:0 0 0 .5px var(--line)}
-.seg button.on{background:var(--accent);color:#fff}
+.seg button.on{background:var(--accent-bg);color:#fff}
 .seg button:disabled{color:var(--muted);background:var(--bg);cursor:not-allowed;opacity:.6}
 #hzin{border-radius:10px;transition:box-shadow .3s}#hzin.flash{box-shadow:0 0 0 3px var(--accent-soft),0 0 0 4px var(--accent)}
 .opts-row{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;justify-content:center;margin-top:18px}
@@ -253,9 +255,9 @@ td.acts{width:84px;text-align:right;white-space:nowrap;padding:4px}
 .mt.bad{border-color:var(--bad);background:var(--bad-soft);animation:shake .3s}
 .mt.done{opacity:0;transform:scale(.85);pointer-events:none}
 @keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
-.bigplay{width:96px;height:96px;border-radius:50%;border:0;background:var(--accent);color:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;margin:6px auto}
+.bigplay{width:96px;height:96px;border-radius:50%;border:0;background:var(--accent-bg);color:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;margin:6px auto}
 .bigplay svg{width:40px;height:40px}
-.bigplay.spk{position:static;width:96px;height:96px;background:var(--accent);color:#fff}
+.bigplay.spk{position:static;width:96px;height:96px;background:var(--accent-bg);color:#fff}
 .bigplay.playing{animation:spkpulse 1s ease-in-out infinite}
 .reveal{margin-top:12px;text-align:center}
 .reveal .pron{font-size:17px}
@@ -367,7 +369,7 @@ mark.hl{background:var(--warn-soft);color:inherit;border-radius:3px;box-shadow:0
 /* Панель администратора: вкладки-ссылки, строки пользователей (на узком экране - карточки) */
 .admintabs{display:flex;margin:4px 0 14px}
 .admintabs a{flex:1 1 auto;text-align:center;padding:9px 12px;min-height:42px;display:flex;align-items:center;justify-content:center;background:var(--panel);color:var(--text);text-decoration:none;box-shadow:0 0 0 .5px var(--line)}
-.admintabs a.on{background:var(--accent);color:#fff}
+.admintabs a.on{background:var(--accent-bg);color:#fff}
 .urow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,3fr);gap:4px 12px;align-items:center;margin-bottom:8px;color:var(--text);text-decoration:none}
 .urow .uemail{overflow-wrap:anywhere}
 .urow .badge{justify-self:start}
@@ -435,5 +437,5 @@ mark.hl{background:var(--warn-soft);color:inherit;border-radius:3px;box-shadow:0
 #errbar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:60;max-width:560px;margin:0 auto;
   background:var(--panel);border:1px solid var(--bad);border-radius:12px;box-shadow:0 6px 24px rgba(15,18,32,.18);padding:8px 8px 8px 12px;
   display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
-#errbar .errbar-t{flex:1 1 180px;min-width:0;overflow-wrap:anywhere;color:var(--bad)}
+#errbar .errbar-t{flex:1 1 180px;min-width:0;overflow-wrap:anywhere;color:var(--bad-text)}
 #errbar .errbar-b{gap:4px;flex-wrap:nowrap}

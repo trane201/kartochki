@@ -4,12 +4,12 @@ import { isPhraseSet } from "../kinds.js";
 import { renderResult, runQuiz } from "../quiz.js";
 import { loadFSRS } from "../srs.js";
 import { SB, bindSeg, groupSettings, loading, seg, soundSeg, tipBtn } from "../ui.js";
-import { $, $$, app, esc, plural, toast } from "../util.js";
+import { $, $$, app, esc, onAttr, plural, toast } from "../util.js";
 import { alive } from "../state.js";
 
 /* ---------- Раздел «Предложения» (#/phrases) и занятие (#/phrases/go) ---------- */
 const PH_N=[["10","10"],["20","20"],["30","30"]];
-const mseg=(o,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button type="button" data-pm="${key}" data-v="${v}" class="${o[key].includes(v)?"on":""}">${l}</button>`).join("")}</span>`;
+const mseg=(o,key,vals)=>`<span class="seg">${vals.map(([v,l])=>`<button type="button" data-pm="${key}" data-v="${v}" ${onAttr(o[key].includes(v))}>${l}</button>`).join("")}</span>`;
 // группа «Наборы»: слова (обычные китайские наборы) и фразы (наборы фраз), у каждого - включён ли; sets - китайские наборы пользователя
 function setsGroup(sets,session){
   if(!sets||!sets.length) return "";

@@ -1,6 +1,6 @@
 import { pHtml } from "./pinyin.js";
 import { loadHandFont, saveSettings, settings } from "./settings.js";
-import { $$, esc, toast } from "./util.js";
+import { $$, esc, setOn, toast } from "./util.js";
 
 /* ---------- Отображение карточек ---------- */
 export const termCls = t => [...t].length<=3 ? ' class="big"' : "";
@@ -14,12 +14,12 @@ let fontAsked=false;
 // kind - тип набора: пропись и печатный вариант с переключателем - только у китайского
 export const hz = (t,kind) => hasHan(t)&&(!kind||kind==="zh") ? (fontAsked||!settings.hand||(fontAsked=true,loadHandFont()),`<span class="hz hz-${settings.hwMode}" data-hz="${esc(t)}">${hzInner(t)}</span>`) : esc(t);
 // маленькая кнопка в углу: режимы по кругу; не переворачивает карточку и не считается ответом
-export const hwBtn = () => `<button class="hwb" data-hwb title="${esc(hwMode()[2])} - нажмите, чтобы переключить" aria-label="Пропись: ${esc(hwMode()[2])}">${hwMode()[1]}</button>`;
+export const hwBtn = () => `<button class="hwb" data-hwb title="${esc(hwMode()[2])} - нажмите, чтобы переключить" aria-label="${esc(hwMode()[1])} - пропись: ${esc(hwMode()[2])}">${hwMode()[1]}</button>`;
 export function setHwMode(m){
   settings.hwMode=m; saveSettings();
   $$(".hz[data-hz]").forEach(el=>{ el.className=`hz hz-${m}`; el.innerHTML=hzInner(el.dataset.hz); });
-  $$("[data-hwb]").forEach(b=>{ b.textContent=hwMode()[1]; b.title=`${hwMode()[2]} - нажмите, чтобы переключить`; b.setAttribute("aria-label","Пропись: "+hwMode()[2]); });
-  $$('[data-o="hwMode"]').forEach(b=>b.classList.toggle("on",b.dataset.v===m));
+  $$("[data-hwb]").forEach(b=>{ b.textContent=hwMode()[1]; b.title=`${hwMode()[2]} - нажмите, чтобы переключить`; b.setAttribute("aria-label",`${hwMode()[1]} - пропись: ${hwMode()[2]}`); });
+  $$('[data-o="hwMode"]').forEach(b=>setOn(b,b.dataset.v===m));
   fitOpts();
 }
 

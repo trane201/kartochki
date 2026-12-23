@@ -204,7 +204,7 @@ export function runQuiz(deck,cfg){
       ${askHtml(q,hoverless)}
       <p class="muted small" style="margin:14px 0 0">${q.prompt}${q.kind==="choice"&&!hoverless?` · клавиши 1-${Math.min(9,q.options.length)}`:""}</p>
       ${ANSWER_HTML[q.kind](q,cfg)}
-      <div id="fb"></div><div id="nxw" class="row" style="margin-top:12px"></div>`;
+      <div id="fb" aria-live="polite"></div><div id="nxw" class="row" style="margin-top:12px"></div>`;
     try{ document.activeElement&&document.activeElement.blur(); }catch{ /* фокус - удобство, не обязателен */ }
     $("#qp").__q=q;   // для автотестов: текущий вопрос (правильный ответ - q.ans)
     setErrCtx({deck,q});   // для сообщения об ошибке: карточка, вид вопроса, прогресс

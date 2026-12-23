@@ -69,7 +69,7 @@ function homeHtml(x){
     ${dueHtml(x)}
     ${dailyTile()}${hasZh?numbersTile()+phrasesTile(phDue):""}
     ${starsHtml(x)}
-    ${any?`<input type="search" id="q" placeholder="Поиск по всем карточкам" style="margin-bottom:6px"><div id="sr"></div>`:""}
+    ${any?`<input type="search" id="q" aria-label="Поиск по всем карточкам" placeholder="Поиск по всем карточкам" style="margin-bottom:6px"><div id="sr"></div>`:""}
     ${setsHtml(x)}
     ${footLinks()}
     ${backupHtml(x)}
@@ -86,7 +86,7 @@ const setsHtml=x=>{ const {mine,shared,other}=x; return `<div id="sets">${shared
       :`<div class="panel muted">${shared.length?"Здесь появятся ваши собственные наборы. Общие наборы выше можно учить и без них.":"Пока нет наборов. Нажмите «Новый набор» и вставьте список слов."}</div>`}
     ${other.length?`<h2>Открытые по ссылке</h2><div class="grid">${other.map(studyCard).join("")}</div>`:""}</div>`; };
 const backupHtml=({mine})=>mine.length?`<div class="row" style="margin-top:14px"><span class="muted small">Резервная копия всех наборов и прогресса:</span><button class="btn small" id="bk">Скачать</button><button class="btn small" id="rsb">Восстановить из файла</button><input type="file" id="rsf" accept=".json,application/json" hidden></div>`:"";
-const selbarHtml=({allIds,anyZh})=>homeSel?`<div class="selbar"><span class="small muted">Выбрано: ${homeSel.size}</span><button class="btn small" id="selall">${allIds.every(id=>homeSel.has(id))?"Снять все":"Выбрать все"}</button><select id="gm" style="width:auto;padding:8px 10px">${ALL_MODES.filter(([m])=>m!=="tones"||anyZh).map(([m,l])=>`<option value="${m}" ${m===homeGm?"selected":""}>${l}</option>`).join("")}</select>
+const selbarHtml=({allIds,anyZh})=>homeSel?`<div class="selbar"><span class="small muted">Выбрано: ${homeSel.size}</span><button class="btn small" id="selall">${allIds.every(id=>homeSel.has(id))?"Снять все":"Выбрать все"}</button><select id="gm" aria-label="Режим занятия" style="width:auto;padding:8px 10px">${ALL_MODES.filter(([m])=>m!=="tones"||anyZh).map(([m,l])=>`<option value="${m}" ${m===homeGm?"selected":""}>${l}</option>`).join("")}</select>
       <label class="small" style="display:inline-flex;gap:6px;align-items:center;margin:0;font-weight:400"><input type="checkbox" id="gs" ${homeGs?"checked":""}> только ★</label>
       <button class="btn small primary" id="gogo" ${homeSel.size?"":"disabled"}>Начать</button></div>`:"";
 // наборы по папкам; единственная группа «без папки» - просто плитками
@@ -99,9 +99,11 @@ function groupHtml(x,list,pref){
   return useFolders?names.map(f=>`<div class="folder-h"><h3 style="margin:18px 0 8px">${f?esc(f):"Без папки"}</h3>${homeSel?`<a href="#" class="small" data-selfolder="${esc(pref+":"+f)}">выбрать всю папку</a>`:""}</div>
       ${tiles(groups[f])}`).join(""):tiles(list);
 }
+// в режиме выбора плитка - флажок (для VoiceOver)
+const selAttr=id=>homeSel?` role="checkbox" aria-checked="${homeSel.has(id)}"`:"";
 function setTile({stMap,t},s){
   const d=dueIn(s,stMap[s.id]||{},t), sel=homeSel;
-  return `<a class="panel setcard ${sel&&sel.has(s.id)?"sel":""}" href="#/set/${s.id}" data-id="${s.id}">${sel?`<span class="chk"></span>`:""}
+  return `<a class="panel setcard ${sel&&sel.has(s.id)?"sel":""}"${selAttr(s.id)} href="#/set/${s.id}" data-id="${s.id}">${sel?`<span class="chk"></span>`:""}
       <b>${esc(s.title)}</b><span class="muted small">${plural(s.cards.length,"карточка","карточки","карточек")}</span>
       <span class="badge kind">${setLabel(s)}</span>${s.shared?` <span class="badge">общий</span>`:s.public?` <span class="badge">по ссылке</span>`:""}${d?` <span class="badge warn">повторить ${d}</span>`:""}</a>`;
 }
@@ -109,10 +111,13 @@ function setTile({stMap,t},s){
 /* ---------- Обработчики главной ---------- */
 // режим «Выбрать несколько»: отмеченные наборы, «все», «вся папка», режим занятия и «только ★»
 function wireSelection({allIds,folders}){
-  const redraw=()=>{ saveHomeState(); viewHome(); };
+  const redraw=()=>{ saveHomeState(); return viewHome(); };
   const sm=$("#selmode"); if(sm) sm.onclick=()=>{ homeSel=homeSel?null:new Set(); redraw(); };
   const sel=homeSel; if(!sel) return;
-  $$(".setcard").forEach(a=>a.onclick=e=>{ e.preventDefault(); const id=a.dataset.id; sel.has(id)?sel.delete(id):sel.add(id); redraw(); });
+  $$(".setcard").forEach(a=>{
+    a.onclick=async e=>{ e.preventDefault(); const id=a.dataset.id, focused=a===document.activeElement; sel.has(id)?sel.delete(id):sel.add(id); await redraw();
+      const n=focused&&$$(".setcard").find(x=>x.dataset.id===id); if(n) n.focus({preventScroll:true}); };   // страница нарисована заново - фокус на том же наборе
+    a.onkeydown=e=>{ if(e.key===" "){ e.preventDefault(); a.click(); } }; });
   $("#selall").onclick=()=>{ if(allIds.every(id=>sel.has(id))) sel.clear(); else allIds.forEach(id=>sel.add(id)); redraw(); };
   $$("[data-selfolder]").forEach(a=>a.onclick=e=>{ e.preventDefault(); (folders[a.dataset.selfolder]||[]).forEach(s=>sel.add(s.id)); redraw(); });
   const gm=$("#gm"), gs=$("#gs"); if(!homeGm) homeGm=gm.value;
@@ -134,7 +139,7 @@ export const numbersTile=()=>`<a class="panel row numtile" href="#/numbers"><spa
 // «Предложения»: на плитке - сколько предложений ждёт повторения (в общий счётчик «Повторение на сегодня» не входят)
 const phDueN=(p,t)=>{ if(!p) return 0; const ids=new Set([...Object.keys(p.srs||{}),...Object.keys(p.fsrs||{})]); let n=0; ids.forEach(id=>{ if(progDue(p,id,t)) n++; }); return n; };
 export const phrasesTile=due=>`<a class="panel row numtile" href="#/phrases" id="phtile"><span class="numglyph">我是</span><span style="flex:1"><b>Предложения</b>${tipBtn("phrases")}<br><span class="muted small">${due?`<span class="badge warn">к повторению: ${due}</span>`:"Сборка, перевод, на слух, ответ на реплику"}</span></span><span class="btn">Открыть</span></a>`;
-export const studyCard=s=>`<a class="panel setcard ${homeSel&&homeSel.has(s.id)?"sel":""}" href="#/set/${s.id}" data-id="${s.id}">${homeSel?`<span class="chk"></span>`:`<button class="x" data-rm="${s.id}" title="Убрать из списка">×</button>`}
+export const studyCard=s=>`<a class="panel setcard ${homeSel&&homeSel.has(s.id)?"sel":""}"${selAttr(s.id)} href="#/set/${s.id}" data-id="${s.id}">${homeSel?`<span class="chk"></span>`:`<button class="x" data-rm="${s.id}" title="Убрать из списка">×</button>`}
   <b>${esc(s.title||"Набор")}</b><span class="muted small">${s.gone?`<span class="badge warn">недоступен</span> автор удалил набор или закрыл ссылку`:`выучено ${(s.known||[]).length}`}</span></a>`;
 export function bindRemove(){ $$("[data-rm]").forEach(b=>b.onclick=async e=>{ e.preventDefault(); e.stopPropagation(); await store.removeStudying(b.dataset.rm); route(); }); }
 

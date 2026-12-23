@@ -1,7 +1,7 @@
 import { viewFeedbackAdmin } from "./feedback.js";
 import { isAdmin, store, alive } from "./state.js";
 import { loading } from "./ui.js";
-import { $, $$, app, dayStr, errText, esc, plural, toast, today } from "./util.js";
+import { $, $$, app, dayStr, errText, esc, onAttr, plural, setOn, toast, today } from "./util.js";
 
 /* ---------- Панель администратора #/admin ----------
    Вкладки: «Пользователи» (#/admin, #/admin/users/UID - карточка пользователя), «Мои наборы» (#/admin/sets), «Отзывы» (#/admin/feedback).
@@ -50,11 +50,11 @@ async function viewUsers(){
       :`<div class="panel muted">${list.length?"Никого не нашлось.":"Пользователей пока нет. Если сайт работает давно - нажмите «Выдать текущие наборы существующим пользователям» на вкладке «Мои наборы»."}</div>`;
   };
   app.innerHTML=adminHead("users")+`<p class="muted small">${plural(list.length,"пользователь","пользователя","пользователей")} · нажмите на строку, чтобы открыть</p>
-    <div class="row" style="gap:8px;margin-bottom:10px"><input type="search" id="uq" placeholder="Поиск по e-mail" style="flex:1;min-width:0">
-    <span class="seg"><button type="button" data-us="login" class="on">По входу</button><button type="button" data-us="email">По e-mail</button></span></div>
+    <div class="row" style="gap:8px;margin-bottom:10px"><input type="search" id="uq" aria-label="Поиск по e-mail" placeholder="Поиск по e-mail" style="flex:1;min-width:0">
+    <span class="seg"><button type="button" data-us="login" ${onAttr(true)}>По входу</button><button type="button" data-us="email" ${onAttr(false)}>По e-mail</button></span></div>
     <div id="ul"></div>`;
   $("#uq").oninput=e=>{ f.q=e.target.value; draw(); };
-  $$("[data-us]").forEach(b=>b.onclick=()=>{ f.sort=b.dataset.us; $$("[data-us]").forEach(x=>x.classList.toggle("on",x===b)); draw(); });
+  $$("[data-us]").forEach(b=>b.onclick=()=>{ f.sort=b.dataset.us; $$("[data-us]").forEach(x=>setOn(x,x===b)); draw(); });
   draw();
 }
 

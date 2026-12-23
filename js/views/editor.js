@@ -8,7 +8,7 @@ import { setLeaveGuard } from "../router.js";
 import { isAdmin, store, user, alive } from "../state.js";
 import { getSetC, mySetsC, setCache } from "../store.js";
 import { addSettingTips, loading, noteHtml, seg } from "../ui.js";
-import { $, $$, MAX_CARDS, PREVIEW_ROWS, app, errText, esc, plural, toast } from "../util.js";
+import { $, $$, MAX_CARDS, PREVIEW_ROWS, app, errText, esc, plural, setOn, toast } from "../util.js";
 
 /* ---------- Редактор набора ---------- */
 // примеры и подсказки формата по типу набора: h2/p2 - два столбца, h3/p3 - с транскрипцией
@@ -77,7 +77,7 @@ export async function viewEditor(id,reopen){
     <div id="multi"></div>
     <textarea id="tx">${esc(text)}</textarea>
     <div class="row" style="margin-top:10px" id="spw"><span class="small muted">Разделитель:</span>
-      <select id="sp" style="width:auto"><option value="auto">Определить автоматически</option><option value="tab">Табуляция (Excel, Quizlet)</option>
+      <select id="sp" aria-label="Чем разделены слова в строке" style="width:auto"><option value="auto">Определить автоматически</option><option value="tab">Табуляция (Excel, Quizlet)</option>
       <option value="dash">Тире  -  или  —</option><option value="eq">Знак =</option><option value="semicolon">Точка с запятой ;</option><option value="colon">Двоеточие :</option><option value="comma">Запятая ,</option></select></div>
     ${isAdmin()?`<div class="note" style="margin-top:16px">Вы администратор: набор будет общим - его увидят пользователи, которым вы его выдадите (Администрирование → «Мои наборы» или карточка пользователя). Изменять его можете только вы, прогресс у каждого свой.</div><input type="checkbox" id="pb" checked hidden>`
       :`<label class="check"><input type="checkbox" id="pb" ${s.public?"checked":""}><span>Доступ по ссылке<br><span class="muted small">Любой, у кого есть ссылка, сможет учить этот набор. Изменять его можете только вы.</span></span></label>`}
@@ -89,7 +89,7 @@ export async function viewEditor(id,reopen){
   const setCols=c=>{ if(kind==="none") c=2; cols=c; const L=labels(kind||"mix"), k=kind==="phr"?"phr":code(), ex=EXAMPLES[k]||(kind?EXAMPLES[kind==="other"||isOther(kind)?"other":kind]:EXAMPLES.any);
     $("#colsw").hidden=$("#spw").hidden=kind==="phr";
     const [b2,b3]=$$("#cols button"); b2.textContent=`${L.t} - ${L.d}`; b3.textContent=`${L.t} - ${L.p} - ${L.d}`; b3.hidden=kind==="none";
-    $$("#cols button").forEach(b=>b.classList.toggle("on",+b.dataset.c===c));
+    $$("#cols button").forEach(b=>setOn(b,+b.dataset.c===c));
     $("#fh").innerHTML=c===3||kind==="phr"?ex.h3:ex.h2; $("#tx").placeholder=(c===3||kind==="phr"?ex.p3:ex.p2).join("\n");
     $("#nh").innerHTML=`Заметку или пример можно добавить в конце строки через <code> // </code>: <code>${esc(ex.note)}</code>`; };
   $$("#cols button").forEach(b=>b.onclick=()=>{ setCols(+b.dataset.c); upd(); });
