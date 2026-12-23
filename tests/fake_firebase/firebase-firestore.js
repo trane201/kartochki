@@ -103,6 +103,7 @@ export async function getCountFromServer(q) { const s = await getDocsFromServer(
 
 // ---------- слушатели ----------
 const listeners = new Set();
+window.__fsSubs = () => listeners.size;   // живые подписки - для проверки утечек
 function notifyLocal(paths) {
   for (const l of listeners) if (paths.some(p => l.covers(p))) l.emit(true);
 }

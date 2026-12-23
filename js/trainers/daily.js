@@ -3,7 +3,7 @@ import { DAILY_RETURNS_MAX, DAILY_RETURN_MAX, DAILY_RETURN_MIN, DAILY_TYPES, dLa
 import { fsOf } from "../deck.js";
 import { HANZI, loadHanzi } from "../hanzi.js";
 import { PH_TYPES, makePhQ, phDaily, phOpt, phTypesFor } from "../phrases.js";
-import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz, wrongTable } from "../quiz.js";
+import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz, wrongTable, warmFeats } from "../quiz.js";
 import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { fsDay, nextSrs } from "../srs.js";
@@ -34,6 +34,7 @@ export function viewDaily(){
       <div id="betabox" data-sgroup>${SB.beta()}</div></div>`;
     groupSettings($(".panel",app),{prefix:true});
     $("#go").onclick=()=>runDaily(deck,plan);
+    warmFeats(deck.cards);
     bindSeg(settings,()=>{ saveSettings(); viewDaily(); },$("#betabox"));
   });
 }

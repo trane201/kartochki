@@ -5,7 +5,7 @@ import { FSL, FSRS_LEECH, fsDay, fsFromCard, fsFromSm2, fsToCard, fsrsApi } from
 import { store, user } from "./state.js";
 import { getSetC, mySetsC, saveProgressAs } from "./store.js";
 import { saveSoon } from "./saver.js";
-import { PROGRESS_SAVE_MS, app, plural, today } from "./util.js";
+import { PROGRESS_SAVE_MS, STAR_SAVE_MS, app, plural, today } from "./util.js";
 
 /* ---------- Колода: один или несколько наборов + прогресс ---------- */
 export async function resolveIds(idsStr){
@@ -25,7 +25,7 @@ export async function loadDeck(idsStr, starOnly){
   if(starOnly){ cards=cards.filter(c=>progs[c.sid].starred.has(c.id));
     if(!cards.length){ if(lv()) app.innerHTML=`<p class="small"><a href="#/">← Назад</a></p><div class="panel">Отмеченных карточек нет. Отмечайте трудные карточки звёздочкой ☆ во время занятий или в списке карточек.</div>`; return null; } }
   // dirty[sid] - что изменилось с последней записи; на сервер уходят только эти изменения
-  const mark=(sid,kind,id)=>{ const d=dirty[sid]||={known:new Set(),starred:new Set(),srs:new Set(),fsrs:new Set(),miss:new Set()}; d[kind].add(id); saveSoon(flushAll,PROGRESS_SAVE_MS); };
+  const mark=(sid,kind,id)=>{ const d=dirty[sid]||={known:new Set(),starred:new Set(),srs:new Set(),fsrs:new Set(),miss:new Set()}; d[kind].add(id); saveSoon(flushAll,kind==="starred"?STAR_SAVE_MS:PROGRESS_SAVE_MS); };
   const fsPrev=new Map();   // состояние FSRS до последнего ответа по карточке - чтобы «засчитать» мог заменить оценку
   // старые данные без missAt: такие ошибки просто не считаются «недавними»
   const flush=sid=>{ const d=dirty[sid]; delete dirty[sid];

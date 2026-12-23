@@ -70,7 +70,7 @@ export function viewEndless(deck){
           if(B){
             // состояние FSRS в колоде обновляется сразу при ответе - верно отвеченная карточка уже опустилась в приоритете
             const weak=fsOrder(deck,ok.filter(x=>missed.has(x)||isDue(deck,x)),true);
-            const fresh=shuffle(ok.filter(x=>!lastAt.has(x))).sort((a,b)=>{ const x=fsOf(deck,a), y=fsOf(deck,b); return (x?x.last||1:0)-(y?y.last||1:0); });
+            const fresh=shuffle(ok.filter(x=>!lastAt.has(x))).map(x=>{ const f=fsOf(deck,x); return [x,f?f.last||1:0]; }).sort((a,b)=>a[1]-b[1]).map(x=>x[0]);   // без состояния, затем давно не виденные
             c=weak.length&&(Math.random()<ENDLESS_WEAK_SHARE||!fresh.length)?pickTop(weak):fresh.length?pickTop(fresh):pickTop(fsOrder(deck,ok,true));
           } else {
             if(!round.some(free)) round=[...round,...shuffle(cards.filter(x=>!round.includes(x)))];   // круг кончился - новый перемешанный

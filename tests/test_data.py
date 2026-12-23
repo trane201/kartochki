@@ -428,7 +428,22 @@ async def part_ends(b, url):
         await ctx.close()
 
 
-PARTS = {"id": part_id, "conflict": part_conflict, "size": part_size, "backup": part_backup, "dates": part_dates, "sync": part_sync, "local": part_local, "writes": part_writes, "ends": part_ends}
+async def part_refresh(b, url):
+    """Набор изменили на другом устройстве, а здесь он открыт и прокручен далеко вниз: страница обновляется тихо, прокрутка на месте."""
+    cards = [{"id": f"r{k}", "t": chr(0x4E00 + 31 * k), "p": "mā", "d": f"слово {k}"} for k in range(400)]
+    ctx, pg = await device(b, url, {"sets/s1": fs_set(UA, cards=cards)}, user=A); await open_page(pg, url, "#/set/s1", ".mode"); await pg.wait_for_timeout(600)
+    for _ in range(60):   # прокрутка до 300-й карточки: на телефоне список дорисовывается по мере прокрутки
+        if await pg.evaluate("document.querySelectorAll('#ctab tr[data-cid]').length") > 310: break
+        await pg.evaluate("scrollTo(0,1e7)"); await pg.wait_for_timeout(60)
+    await pg.evaluate("document.querySelector('[data-cid=r300]').scrollIntoView({block:'center'})"); await pg.wait_for_timeout(500)
+    y = await pg.evaluate("scrollY"); await pg.evaluate("window.__dim=0; new MutationObserver(()=>{ if(document.querySelector('#app.busy')) window.__dim++; }).observe(document.querySelector('#app'),{attributes:true})")
+    await pg.evaluate("s=>window.__fakeRemote('sets/s1',s)", fs_set(UA, "Переименован", cards=cards, updatedAt=99)); await pg.wait_for_function("document.querySelector('h1').textContent==='Переименован'", timeout=5000); await pg.wait_for_timeout(500)
+    y2, dim = await pg.evaluate("[scrollY,window.__dim]")
+    check(y > 5000 and abs(y - y2) < 60 and dim == 0 and not pg.errs, f"тихое обновление длинного набора: прокрутка на месте ({y} → {y2}), страница не тускнеет ({dim}) {pg.errs[:1]}")
+    await ctx.close()
+
+
+PARTS = {"id": part_id, "conflict": part_conflict, "size": part_size, "backup": part_backup, "dates": part_dates, "sync": part_sync, "local": part_local, "writes": part_writes, "ends": part_ends, "refresh": part_refresh}
 
 
 async def main():

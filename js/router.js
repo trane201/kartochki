@@ -79,7 +79,7 @@ export async function route(){
   closeSheet(); clearTimeout(scrollT); const onb=document.getElementById("onb"); if(onb){ onb.remove(); document.documentElement.classList.remove("sheet-open"); }
   const hstate=hs(), savedScroll=hstate.scroll;
   if(!hstate.v) setHs({v:1,from:prevHash!==location.hash?prevHash:(hstate.from||null)});   // новая запись: помним, откуда пришли
-  routeId++;
+  routeId++; loading.quiet=false;
   runCleanup();
   const p=(location.hash.slice(1)||"/").split("/").filter(Boolean), live=alive();
   window.scrollTo(0,0);
@@ -118,8 +118,8 @@ export function softRefresh(){ clearTimeout(softT); softT=setTimeout(async()=>{
   if(p.length&&!(p[0]==="set"&&p[1]&&!p[2])&&p[0]!=="stats") return;
   flushSaves();   // звёздочки, отмеченные на этой странице, - до перерисовки из общей копии данных
   const y=scrollY, live=alive(); loading.quiet=true;
-  let r; try{ r=p[0]==="set"?viewSet(p[1]):p[0]==="stats"?viewStats():viewHome(); }finally{ loading.quiet=false; }
-  try{ await r; }catch(e){ console.error(e); }
+  // quiet - до конца обновления: страницы загружаются через import(), и loading() вызывается позже; новый переход его снимает (route)
+  try{ await (p[0]==="set"?viewSet(p[1]):p[0]==="stats"?viewStats():viewHome()); }catch(e){ console.error(e); }finally{ if(live()) loading.quiet=false; }
   if(live()&&Math.abs(scrollY-y)>2) window.scrollTo(0,y);
 },SOFT_REFRESH_MS); }
 /* Предзагрузка в фоне: когда главная показана и браузер свободен, качаем код тренажёров и страницы набора и ts-fsrs -
@@ -139,5 +139,6 @@ export async function viewStudy(ids, mode, star){
   if(settings.beta){ await (await import("./beta.js")).betaDeck(deck); if(!lv()) return; }   // научный режим: похожие варианты ответов
   if(!deck.cards.length){ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">В наборе нет карточек - сначала добавьте их.</div>`; return; }
   run(deck);
+  (await import("./quiz.js")).warmFeats(deck.cards);
 }
 

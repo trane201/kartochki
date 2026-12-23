@@ -23,9 +23,9 @@ export const beta=deck=>betaOn(deck);   // научный режим для эт
 export function fsPrio(deck,c,t=today()){
   const x=fsOf(deck,c);
   if(!x) return [3,0];
-  const d=fsDay(x.due), r=Math.round(fsRetr(x)*20);   // вероятность вспомнить - ступенями по 5%
-  if(d<=t) return [0,r];
-  if(leech(x)||x.diff>=FSRS_HARD_DIFF) return [1,r];
+  const d=fsDay(x.due), r=()=>Math.round(fsRetr(x)*20);   // вероятность вспомнить - ступенями по 5%; считаем, только где нужна
+  if(d<=t) return [0,r()];
+  if(leech(x)||x.diff>=FSRS_HARD_DIFF) return [1,r()];
   if(d<=t+FSRS_SOON_DAYS) return [2,d];
   return [4,d];
 }

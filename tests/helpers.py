@@ -130,6 +130,6 @@ async def answer_q(pg, decide, nxt=True):
         await pg.fill("#ans", info["ans"] if ok else "zzz"); await pg.click("#chk")
     await pg.wait_for_timeout(40)
     for _ in range(2 if nxt else 0):   # в экзамене «Далее» подтверждает выбор, в остальных - переход к следующему вопросу
-        if not await pg.query_selector("#nx"): break
+        if not await pg.evaluate("!!document.querySelector('#nx')"): break   # не query_selector: ссылка на элемент держала бы его в памяти
         await pg.click("#nx"); await pg.wait_for_timeout(40)
     return info["c"], ok
