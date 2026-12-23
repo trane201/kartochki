@@ -12,7 +12,7 @@ export function hzInner(t){ const e=esc(t), m=settings.hwMode, P=`<span class="h
 // иероглиф с прописью; data-hz - чтобы кнопка переключения перерисовала его на месте
 let fontAsked=false;
 // kind - тип набора: пропись и печатный вариант с переключателем - только у китайского
-export const hz = (t,kind) => hasHan(t)&&(!kind||kind==="zh") ? (fontAsked||!settings.hand||(fontAsked=true,loadHandFont()),`<span class="hz hz-${settings.hwMode}" data-hz="${esc(t)}">${hzInner(t)}</span>`) : esc(t);
+export const hz = (t,kind) => hasHan(t)&&(!kind||kind==="zh") ? (fontAsked||!settings.hand||(fontAsked=true,loadHandFont()),`<span class="hz hz-${hwMode()[0]}" data-hz="${esc(t)}">${hzInner(t)}</span>`) : esc(t);
 // маленькая кнопка в углу: режимы по кругу; не переворачивает карточку и не считается ответом
 export const hwBtn = () => `<button class="hwb" data-hwb title="${esc(hwMode()[2])} - нажмите, чтобы переключить" aria-label="${esc(hwMode()[1])} - пропись: ${esc(hwMode()[2])}">${hwMode()[1]}</button>`;
 export function setHwMode(m){

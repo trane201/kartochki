@@ -106,10 +106,11 @@ function wireCards(x,first){
    Ту же карточку успели изменить или удалить там - выбирает пользователь. was - карточка до правки (null - новая),
    change(карточки) возвращает новый список или null (нельзя). false - не сохранено. */
 const sameCard=(a,b)=>["t","p","d","n"].every(k=>(a[k]||"")===(b[k]||""));
-async function saveCards({id,s},was,change){
+async function saveCards({id,s,lv},was,change){
   const latest=await store.latestSet(id), cur=latest===undefined?setCache.get(id)||s:latest;
   const now=was&&cur&&cur.cards.find(x=>x.id===was.id);
   if(!cur||was&&(!now||!sameCard(now,was))){
+    if(!lv()){ toast("Правка карточки не сохранена: набор изменили на другом устройстве. Откройте набор и повторите",6000); return false; }   // уже другая страница - вопрос поверх занятия не показываем
     const a=await askConflict({theirs:cur,mine:!cur?"":now?`Эта карточка теперь: ${esc(now.t)} - ${esc(now.d)}.`:"Этой карточки в наборе больше нет.",saveLabel:"Сохранить мою правку",openLabel:"Оставить как там"});
     if(a!=="mine"){ if(a==="theirs"){ if(cur) setCache.set(id,cur); else setCache.delete(id); route(); } return false; } }
   const base=cur||s, cards=change(base.cards); if(!cards) return false;
@@ -132,12 +133,12 @@ function editRow(x,tr,c){
     const b=tr.querySelector(".e-save"); b.disabled=true;
     const put=cards=>cards.some(x=>x.id===nc.id)?cards.map(x=>x.id===nc.id?nc:x):[...cards,nc];
     try{ if(!await saveCards(x,c||null,put)){ b.disabled=false; return; } }catch(e){ b.disabled=false; return toast(`Не удалось сохранить: ${errText(e)}`); }
-    toast("Сохранено"); viewSet(id);
+    toast("Сохранено"); if(x.lv()) viewSet(id);   // пока сохраняли, могли открыть другую страницу
   };
   const del=tr.querySelector(".e-del"); if(del) del.onclick=async()=>{ if(!confirm(`Удалить карточку «${c.t}»?`)) return;
     const drop=cards=>{ const rest=cards.filter(x=>x.id!==c.id); if(rest.length) return rest; toast("В наборе должна остаться хотя бы одна карточка"); return null; };
     try{ if(!await saveCards(x,c,drop)) return; }catch(e){ return toast(`Не удалось удалить: ${errText(e)}`); }
-    toast("Карточка удалена"); viewSet(id); };
+    toast("Карточка удалена"); if(x.lv()) viewSet(id); };
 }
 
 /* ---------- Кнопки: скачать, поделиться, скопировать, сбросить прогресс, удалить ---------- */

@@ -82,8 +82,10 @@ function leavePage(){
 }
 // прокрутка «как было»: длинный список дорисовывается частями - повторяем, пока страница не станет достаточно длинной
 function restoreScroll(y,live){
-  if(!(y>0)) return; let n=0;
-  const f=()=>{ if(!live()) return; window.scrollTo(0,y); if(Math.abs(scrollY-y)>2&&++n<30) setTimeout(f,50); };
+  if(!(y>0)) return; let n=0, was=0;
+  const f=()=>{ if(!live()) return; window.scrollTo(0,y);
+    const h=document.documentElement.scrollHeight; if(h>was){ was=h; n=0; }   // список ещё растёт - ждём, сколько нужно
+    if(Math.abs(scrollY-y)>2&&++n<30) setTimeout(f,50); };
   requestAnimationFrame(f);
 }
 /* Адрес → страница: [показать(части адреса), кому, {scroll:true}]. Кому: "all" - без входа, "auth" - после входа (иначе - страница входа).

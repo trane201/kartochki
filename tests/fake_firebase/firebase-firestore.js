@@ -50,15 +50,16 @@ export const arrayRemove = (...v) => ({ __op: "remove", v });
 export const increment = n => ({ __op: "inc", n });
 export const serverTimestamp = () => ({ __op: "ts" });   // в поддельной базе - число мс
 const plain = v => v && typeof v === "object" && !Array.isArray(v) && !v.__op;
-function resolve(base, v) {
+function resolve(base, v, top = false) {   // top - сам документ; пустой объект внутри него при merge стирает поле, как в настоящем Firestore
   if (v && v.__op === "union") { const a = Array.isArray(base) ? base.slice() : []; v.v.forEach(x => { if (!a.includes(x)) a.push(x); }); return a; }
   if (v && v.__op === "remove") return (Array.isArray(base) ? base : []).filter(x => !v.v.includes(x));
   if (v && v.__op === "inc") return (typeof base === "number" ? base : 0) + v.n;
   if (v && v.__op === "ts") return Date.now();
+  if (plain(v) && !top && !Object.keys(v).length) return {};
   if (plain(v)) { const o = plain(base) ? { ...base } : {}; for (const [k, x] of Object.entries(v)) { if (x === undefined) continue; o[k] = resolve(o[k], x); } return o; }
   return clone(v);
 }
-const applyTo = (base, data, merge) => merge ? resolve(base, data) : resolve(undefined, data);
+const applyTo = (base, data, merge) => merge ? resolve(base, data, true) : resolve(undefined, data, true);
 
 // ---------- снимки ----------
 function docSnap(ref, data, meta) { return { id: ref.id || ref.path.split("/").pop(), ref, exists: () => data != null, data: () => clone(data) ?? undefined, metadata: meta }; }

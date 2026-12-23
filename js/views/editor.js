@@ -142,8 +142,8 @@ export async function viewEditor(id,reopen){
   drawKind(); setCols(cols); upd(); addSettingTips($(".panel",app)); if(kind==="phr") loadSeg();
   const snap=()=>["#ti","#de","#fo","#tx","#sp"].map(x=>$(x).value).join("\u0001")+$("#pb").checked+cols+kind+code()+voice;
   const snap0=snap(), changed=()=>!!$("#tx")&&(snap()!==snap0||!!$("#draft")); setLeaveGuard(changed);
-  if(draft) $("#drb").onclick=()=>{ $("#ti").value=draft.title; $("#de").value=draft.description; $("#fo").value=draft.folder; $("#tx").value=draft.text; $("#sp").value=draft.sep;
-    kind=draft.kind; if(isOther(kind)) other=kind; voice=draft.voice; drawKind(); edited=true; setCols(draft.cols); $("#draft").remove(); upd(); };
+  if(draft) $("#drb").onclick=()=>{ $("#ti").value=draft.title; $("#de").value=draft.description; $("#fo").value=draft.folder; $("#tx").value=draft.text; $("#sp").value=draft.sep; $("#pb").checked=draft.open;
+    kind=draft.kind; if(isOther(kind)) other=kind; voice=draft.voice; drawKind(); edited=true; setCols(draft.cols); $("#draft").remove(); upd(); if(kind==="phr") loadSeg(); };
   $("#impb").onclick=()=>$("#impf").click();
   $("#impf").onchange=async ev=>{
     const f=ev.target.files[0]; if(!f) return; ev.target.value="";
@@ -181,7 +181,7 @@ export async function viewEditor(id,reopen){
       const theirs=x.theirs, a=await askConflict({theirs,mine:`В вашей правке: ${plural(cards.length,"карточка","карточки","карточек")}.`}); if(!lv()) return;
       if(a==="mine") return save(theirs?theirs.updatedAt||0:undefined);
       if(a==="theirs"&&!theirs){ setLeaveGuard(null); location.hash="#/"; return; }
-      if(a==="theirs") return viewEditor(id,{set:theirs,draft:{title:$("#ti").value,description:$("#de").value,folder:$("#fo").value,text:$("#tx").value,sep:$("#sp").value,kind,voice,cols}});
+      if(a==="theirs") return viewEditor(id,{set:theirs,draft:{title:$("#ti").value,description:$("#de").value,folder:$("#fo").value,text:$("#tx").value,sep:$("#sp").value,open:$("#pb").checked,kind,voice,cols}});
       e.innerHTML=`<div class="err">Не сохранено: набор изменён на другом устройстве. Нажмите «Сохранить», чтобы выбрать версию.</div>`; }
   };
   $("#sv").onclick=()=>save(s.updatedAt||0);

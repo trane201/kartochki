@@ -512,7 +512,70 @@ async def part_html(b, url):
     check(not bad, f"разметка в названии, папке, описании и карточках нигде не исполняется {bad[:6]}")
 
 
-PARTS = {"id": part_id, "conflict": part_conflict, "size": part_size, "backup": part_backup, "dates": part_dates, "sync": part_sync, "local": part_local, "writes": part_writes, "ends": part_ends, "refresh": part_refresh, "marks": part_marks, "html": part_html}
+async def part_restore(b, url):
+    """Восстановление в новый аккаунт: статистика видна сразу, наборы по ссылке - в списке; чужой файл копии не выполняет код."""
+    now = int(time.time() * 1000); td = now // DAY; d1 = time.strftime("%Y-%m-%d", time.gmtime((td - 1) * 86400)); d2 = time.strftime("%Y-%m-%d", time.gmtime((td - 2) * 86400))
+    X = "\"><img src=x onerror=window.__xss=1>"; run = {"mode": "normal", "n": 30, "acc": .8, "retN": 1, "retOk": 1, "t": 111}
+    server = {"sets/lnk": fs_set("someone", "По ссылке", public=True), "sets/s1": fs_set(UA, "Свой"), f"users/{UA}/meta/prefs": {"welcomeSeen": True, "seenVersion": "999"}}
+    opts = {"kartochki_phrases_opts": {"off": ["s1"], "known": X, "n": X}, "kartochki_exam_opts": {"n": X, "match": False}, "kartochki_endless_opts": {"ts": [X, "td"], "sel": 5}, "kartochki_test_opts": {"type": X, "dir": X, "__proto__": {"a": 1}},
+            "kartochki_write_opts2": {"dir": X}, "kartochki_numbers_opts": {"lv": X, "levels": [X], "n": X}}
+    data = {"app": "kartochki", "version": 2, "sets": [{"id": "s1", "title": "Свой", "lang": "zh", "cards": server["sets/s1"]["cards"], "progress": {}}], "others": [{"id": "lnk", "title": "По ссылке", "progress": {}}],
+            "stats": {"days": {d1: {"n": 20, "ok": 15}}, "daily": {d2: {"runs": [run]}}}, "settings": {"hwMode": X, "front": X, "nOpts": X, "enVoice": X, "sound": False, "revFront": "d"}, "opts": opts}
+    ctx, pg = await device(b, url, server, user=A); await open_page(pg, url, "#/", "#rsb"); await restore(pg, data)
+    sv = await wait_server(pg, lambda s: f"users/{UA}/meta/stats" in s and len([k for k in s if k.startswith("sets/")]) == 3, 8); await pg.wait_for_timeout(300); sv = await server_get(pg)
+    st = sv[f"users/{UA}/meta/stats"]; check(st["days"].get(d1) == {"n": 20, "ok": 15} and st["daily"].get(d2, {}).get("runs"), "новый аккаунт: дни и результаты ежедневных тестов записаны вместе")
+    mem = await pg.evaluate("import('./js/stats.js').then(m=>[m.stats.days,m.stats.daily])"); check(d1 in mem[0] and d2 in (mem[1] or {}), "восстановленная статистика видна сразу, без перезагрузки")
+    check(sv.get(f"users/{UA}/progress/lnk", {}).get("title") == "По ссылке", "набор по ссылке без прогресса снова в списке")
+    set_ = await pg.evaluate("JSON.parse(localStorage.kartochki_settings)"); o = await pg.evaluate("Object.fromEntries(Object.entries(localStorage).filter(x=>x[0].includes('_opts')))")
+    check(set_["hwMode"] == "both" and set_["front"] == "t" and set_["nOpts"] == "6" and set_["sound"] is False and set_["revFront"] == "d", "настройки из файла: недопустимые значения пропущены, допустимые применены")
+    check("<img" not in json.dumps(o) and json.loads(o["kartochki_exam_opts"]) == {"match": False}, "настройки тренажёров из файла: разметка пропущена, допустимое применено")
+    off = json.loads(o["kartochki_phrases_opts"])["off"]; check("s1" in off and len(off) == 2, f"«Предложения»: выключены и прежний набор, и его копия {off}")
+    for h in ("#/set/s1", "#/study/s1/test", "#/study/s1/write", "#/study/s1/exam", "#/study/s1/endless", "#/study/s1/cards", "#/numbers/build", "#/phrases", "#/phrases/go", "#/stats"):
+        await pg.evaluate("h=>{location.hash=h}", h); await settle(pg)
+        if await pg.locator("#go").count(): await pg.click("#go"); await settle(pg)
+    check(not await pg.evaluate("window.__xss||document.querySelectorAll('img[src=x]').length") and not pg.errs, f"чужой файл копии не выполняет код и не ломает тренажёры {pg.errs[:2]}")
+    # статистика уже есть, а в копии недостаёт только одного вида записей - второй не стирается
+    for stats, name in (({"days": {d2: {"n": 5, "ok": 5}}}, "дней"), ({"daily": {d1: {"runs": [{**run, "t": 222}]}}}, "ежедневных тестов")):
+        await pg.evaluate("location.hash='#/'"); await pg.wait_for_selector("#rsb", state="attached"); await settle(pg); await restore(pg, {"version": 2, "stats": stats})
+        new = await wait_server(pg, lambda s: (d2 in s[f"users/{UA}/meta/stats"]["days"]) if "days" in stats else (d1 in s[f"users/{UA}/meta/stats"].get("daily", {}))); new = new[f"users/{UA}/meta/stats"]
+        check(d1 in new["days"] and d2 in new.get("daily", {}), f"в копии недостаёт только {name} - остальная статистика не стёрта")
+    await ctx.close()
+
+
+async def part_away(b, url):
+    """Медленная сеть и уход со страницы: сохранение карточки не возвращает на набор; прокрутка в длинном наборе; выход в соседнем окне; доступ по ссылке в правке."""
+    cards = [{"id": f"r{k}", "t": chr(0x4E00 + 9 * k), "p": "mā", "d": f"слово {k}"} for k in range(2000)]
+    ctx, pg = await device(b, url, {"sets/s1": fs_set(UA, cards=cards), "sets/s2": fs_set(UA, "Второй")}, user=A, latency=900); await open_page(pg, url, "#/set/s2", "[data-edit]")
+    await pg.click("[data-edit] >> nth=0"); await pg.fill(".e-d", "вода!"); await pg.click(".e-save"); await pg.evaluate("location.hash='#/study/s2/test'"); await pg.wait_for_selector("#go")
+    sv = await wait_server(pg, lambda s: s["sets/s2"]["cards"][0]["d"] == "вода!", 9); await pg.wait_for_timeout(300)
+    check(sv["sets/s2"]["cards"][0]["d"] == "вода!" and await pg.locator("#go").count() == 1, "карточка сохранена, а открытый тем временем тест не заменён страницей набора")
+    # то же, но карточку успели изменить: вопрос не появляется поверх занятия
+    await open_page(pg, url, "#/set/s2", "[data-edit]"); await settle(pg); await pg.click("[data-edit] >> nth=1"); await pg.fill(".e-d", "моё"); r = (await server_get(pg))["sets/s2"]; r["cards"][1]["d"] = "чужое"; r["updatedAt"] += 9
+    await pg.evaluate("d=>window.__fakeRemote('sets/s2',d)", r); await pg.click(".e-save"); await pg.evaluate("location.hash='#/study/s2/test'"); await pg.wait_for_selector("#go"); await pg.wait_for_timeout(2500)
+    check(not await pg.query_selector("#sheet") and "не сохранена" in await pg.inner_text("#toast") and (await server_get(pg))["sets/s2"]["cards"][1]["d"] == "чужое", "конфликт после ухода со страницы: сообщение, а не вопрос поверх занятия")
+    # «Назад» в конец длинного набора
+    await open_page(pg, url, "#/set/s1", ".mode")
+    for _ in range(90):
+        if await pg.evaluate("document.querySelectorAll('#ctab tr[data-cid]').length") >= 2000: break
+        await pg.evaluate("scrollTo(0,1e7)"); await pg.wait_for_timeout(50)
+    await pg.evaluate("document.querySelector('[data-cid=r1900]').scrollIntoView({block:'center'})"); await pg.wait_for_timeout(400); y = await pg.evaluate("scrollY")
+    await pg.evaluate("location.hash='#/stats'"); await settle(pg); await pg.go_back(); await pg.wait_for_selector("#ctab")
+    try: await pg.wait_for_function("y=>Math.abs(scrollY-y)<5", arg=y, timeout=9000)
+    except Exception: pass
+    y2 = await pg.evaluate("scrollY"); check(y > 100000 and abs(y - y2) < 5, f"«Назад» в набор из 2000 карточек: прокрутка восстановлена ({y} → {y2})"); await ctx.close()
+
+    # два окна: в одном занятие с несохранёнными ответами, в другом - «Выйти»
+    ctx, p1 = await device(b, url, {"sets/s1": fs_set(UA)}, user=A); await open_page(p1, url, "#/study/s1/test", "#go"); await p1.click("#go"); await p1.wait_for_selector("#qp"); await answer_q(p1, lambda c: True)
+    n0 = await p1.evaluate("window.__fsLog.filter(x=>x.op==='write'&&/progress.s1/.test(x.target)).length"); p2 = await ctx.new_page(); await open_page(p2, url, "#/help", "#out"); await p2.click("#out"); await p1.wait_for_timeout(700)
+    w = await p1.evaluate("window.__fsLog.filter(x=>x.op==='write').map(x=>x.target).join()"); check(n0 == 0 and "progress/s1" in w and "meta/stats" in w, f"выход в соседнем окне: ответы первого окна дописаны до выхода {n0} {w[:80]}"); await ctx.close()
+
+    # снятый «Доступ по ссылке» не теряется при «Вернуть мою правку»
+    ctx, pg = await device(b, url, {"sets/s1": fs_set(UA, "Урок", public=True)}, user=A); await open_page(pg, url, "#/", ".setcard"); await edit_title(pg, url, "s1", "Моё"); await pg.uncheck("#pb")
+    await pg.evaluate("d=>window.__fakeRemote('sets/s1',d)", fs_set(UA, "Чужое", updatedAt=3000, public=True)); await pg.wait_for_timeout(200); await pg.click("#sv"); await pg.click("#cft"); await pg.click("#drb"); await pg.click("#sv")
+    sv = await wait_server(pg, lambda s: s["sets/s1"]["title"] == "Моё"); check(sv["sets/s1"]["title"] == "Моё" and sv["sets/s1"]["public"] is False, "снятый «Доступ по ссылке» возвращается вместе с правкой"); await ctx.close()
+
+
+PARTS = {"id": part_id, "conflict": part_conflict, "size": part_size, "backup": part_backup, "dates": part_dates, "sync": part_sync, "local": part_local, "writes": part_writes, "ends": part_ends, "refresh": part_refresh, "marks": part_marks, "html": part_html, "restore": part_restore, "away": part_away}
 
 
 async def main():

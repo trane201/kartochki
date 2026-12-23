@@ -1,4 +1,5 @@
 import { capPatch, normProg, checkProg, dupIds } from "./progfix.js";
+import { flushOtherTabs } from "./saver.js";
 import { sizeProblem } from "./size.js";
 import { store, user } from "./state.js";
 import { ADMIN_EMAIL, FB_VERSION, LS, errText, hash, rid, sleep, toast, userErr } from "./util.js";
@@ -205,6 +206,7 @@ export async function firebaseStore(cfg){
     // выход: ждём отправки изменений; затем очищаем офлайн-кэш базы на устройстве (чтобы следующий человек
     // не открыл без сети чужие наборы) и перезагружаем страницу - в памяти ничего не остаётся
     async signOut(){
+      await flushOtherTabs();   // занятие в соседней вкладке дописывает ответы, пока вход ещё действует
       const sent=await Promise.race([F.waitForPendingWrites(db).then(()=>true,()=>true),sleep(SIGNOUT_WAIT_MS).then(()=>false)]);
       if(!sent&&!confirm("Часть изменений ещё не отправлена на сервер (нет интернета). Если выйти сейчас, они пропадут. Выйти?")) return false;
       stopLive(); await A.signOut(auth);
@@ -370,8 +372,10 @@ export async function firebaseStore(cfg){
        Частями по STATS_PART_DAYS дней: в одной записи Firestore допускает до 500 операций increment/arrayUnion. */
     async addStats(days,daily){
       const all=[...new Set([...Object.keys(days),...Object.keys(daily)])].sort();
-      for(let k=0;k<all.length;k+=STATS_PART_DAYS){ const a={days:{},daily:{}};
-        all.slice(k,k+STATS_PART_DAYS).forEach(d=>{ if(days[d]) a.days[d]={n:F.increment(days[d].n),ok:F.increment(days[d].ok)}; if(daily[d]) a.daily[d]={runs:F.arrayUnion(...daily[d])}; });
+      for(let k=0;k<all.length;k+=STATS_PART_DAYS){ const part=all.slice(k,k+STATS_PART_DAYS), dd=part.filter(d=>days[d]), rr=part.filter(d=>daily[d]);
+        // только непустые поля: пустой объект при merge стёр бы в базе всё поле days или daily
+        const a={...(dd.length?{days:Object.fromEntries(dd.map(d=>[d,{n:F.increment(days[d].n),ok:F.increment(days[d].ok)}]))}:{}),
+          ...(rr.length?{daily:Object.fromEntries(rr.map(d=>[d,{runs:F.arrayUnion(...daily[d])}]))}:{})};
         bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),a,{merge:true})); } },
     saveStats(pend){ if(!me) return localStats.add(pend);
       const days={}; for(const [d,v] of Object.entries(pend)) days[d]={n:F.increment(v.n),ok:F.increment(v.ok)};   // прибавляем, а не перезаписываем
