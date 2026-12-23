@@ -21,7 +21,7 @@ export function viewDaily(){
     const beta=!!settings.beta;
     if(beta&&!HANZI&&deck.hasZh) await loadHanzi();   // похожие варианты и разбор иероглифов
     if(!lv()) return;
-    deck.similar=beta;
+    deck.similar=beta; // eslint-disable-line require-atomic-updates -- колода создана в этом же вызове
     const plan=beta?dailyPlanBeta(deck):dailyPlanNormal(deck);
     if(ph){ plan.ph=ph; plan.parts=[...plan.parts,["Предложения",ph.cards.length]]; }
     const total=plan.N+(ph?ph.cards.length:0);

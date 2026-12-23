@@ -5,7 +5,6 @@ import { $$, esc, toast } from "./util.js";
 
 /* ---------- Озвучка ---------- */
 export const canSpeak = "speechSynthesis" in window;
-export const LANGS=[["auto","Автоматически"],["zh-CN","Китайский"],["en-US","Английский"],["fr-FR","Французский"],["de-DE","Немецкий"],["es-ES","Испанский"],["it-IT","Итальянский"],["ja-JP","Японский"],["ko-KR","Корейский"],["ru-RU","Русский"],["off","Без озвучки"]];
 export function langFor(text, setLang){
   if(setLang&&setLang!=="auto") return setLang;
   if(/[\u3040-\u30ff]/.test(text)) return "ja-JP";
@@ -32,9 +31,9 @@ export const loadVoices=()=>{ try{ voices=(speechSynthesis.getVoices()||[]).slic
 export const voicesReady=!canSpeak?Promise.resolve():new Promise(res=>{
   if(loadVoices().length) return res();
   let n=0; const t=setInterval(()=>{ if(loadVoices().length||++n>=12){ clearInterval(t); res(); } },250);   // ждём до 3 с
-  try{ speechSynthesis.addEventListener("voiceschanged",()=>{ if(loadVoices().length){ clearInterval(t); res(); } }); }catch{}
+  try{ speechSynthesis.addEventListener("voiceschanged",()=>{ if(loadVoices().length){ clearInterval(t); res(); } }); }catch{ /* старые Safari: событие не поддерживается, голоса опрашивает таймер */ }
 });
-if(canSpeak) try{ speechSynthesis.addEventListener("voiceschanged",loadVoices); }catch{}
+if(canSpeak) try{ speechSynthesis.addEventListener("voiceschanged",loadVoices); }catch{ /* то же */ }
 export const vLang=v=>String(v.lang||"").replace(/_/g,"-").toLowerCase().replace(/^cmn(-hans|-hant)?/,"zh");
 export function pickVoice(lang){
   const L=lang.toLowerCase(), base=L.split("-")[0];
@@ -52,9 +51,9 @@ export const LANG_RU={zh:"китайский",ja:"японский",ko:"коре
 export const NO_VOICE_KEY="kartochki_novoice";
 export function noVoice(lang, manual){   // голоса нужного языка в системе нет - объясняем один раз за сеанс, дальше коротко
   const base=lang.split("-")[0], name=LANG_RU[base]||lang;
-  let shown=[]; try{ shown=JSON.parse(sessionStorage.getItem(NO_VOICE_KEY)||"[]"); }catch{}
+  let shown=[]; try{ shown=JSON.parse(sessionStorage.getItem(NO_VOICE_KEY)||"[]"); }catch{ /* хранилище недоступно - объясним ещё раз */ }
   if(!shown.includes(base)){
-    shown.push(base); try{ sessionStorage.setItem(NO_VOICE_KEY,JSON.stringify(shown)); }catch{}
+    shown.push(base); try{ sessionStorage.setItem(NO_VOICE_KEY,JSON.stringify(shown)); }catch{ /* то же */ }
     const how=/Windows/.test(navigator.userAgent)
       ? `Windows: Параметры → Время и язык → Речь → Добавить голоса → ${name}, затем перезапустите браузер.`
       : `Добавьте голос «${name}» в настройках речи системы и перезапустите браузер.`;
@@ -71,7 +70,7 @@ export function speak(text, lang, manual, rate){
   if(!manual&&sheetOpen()) return;   // занятие на паузе под панелью
   try{
     const id=speak.id=(speak.id||0)+1;
-    let busy=false; try{ busy=speechSynthesis.speaking||speechSynthesis.pending; if(busy) speechSynthesis.cancel(); }catch{}
+    let busy=false; try{ busy=speechSynthesis.speaking||speechSynthesis.pending; if(busy) speechSynthesis.cancel(); }catch{ /* нечего останавливать */ }
     // Chromium теряет фразу, если speak() идёт сразу за cancel(), - даём ему паузу; на iPhone говорим сразу (в рамках нажатия)
     const wait=Math.max(sfxEnd-Date.now(), busy&&!isIOS?80:0);
     const go=()=>{ if(speak.id===id) speakNow(text,lang,id,manual,rate); };
@@ -89,7 +88,7 @@ export function speakNow(text, lang, id, manual, rate){
     if(!voices.length) loadVoices();
     const v=pickVoice(lang);
     if(!v&&voices.length){ setPlaying(null); return noVoice(lang,manual); }   // голоса этого языка нет - не читаем чужим голосом
-    try{ if(speechSynthesis.speaking||speechSynthesis.pending) speechSynthesis.cancel(); }catch{}
+    try{ if(speechSynthesis.speaking||speechSynthesis.pending) speechSynthesis.cancel(); }catch{ /* нечего останавливать */ }
     const u=new SpeechSynthesisUtterance(text); u.lang=v?v.lang:lang; if(v) u.voice=v; u.rate=(lang.startsWith("zh")?0.8:0.95)*(rate||1);   // rate - «медленно» в «Предложениях»
     setPlaying(text);
     let started=false;
@@ -97,7 +96,7 @@ export function speakNow(text, lang, id, manual, rate){
     u.onend=()=>{ if(speak.id===id) setPlaying(null); };
     u.onerror=e=>{ if(speak.id===id) setPlaying(null);
       if(manual&&!["interrupted","canceled"].includes(e.error)) speakFail(e.error); };
-    try{ if(speechSynthesis.paused) speechSynthesis.resume(); }catch{}   // Chromium иногда «застревает» на паузе
+    try{ if(speechSynthesis.paused) speechSynthesis.resume(); }catch{ /* озвучка не обязательна */ }   // Chromium иногда «застревает» на паузе
     speechSynthesis.speak(u);
     if(manual) setTimeout(()=>{ if(speak.id===id&&!started&&!speechSynthesis.speaking){ setPlaying(null); speakFail(); } },4000);   // браузер так и не начал говорить
   }catch(e){ setPlaying(null); if(manual) speakFail(e&&e.message); }

@@ -31,7 +31,7 @@ export function errReport(e,where){
 
 let shown=0;
 export function reportErr(e,where){
-  try{ console.error(where?`[${where}]`:"", e); }catch{}
+  try{ console.error(where?`[${where}]`:"", e); }catch{ /* журнал недоступен - плашка всё равно покажется */ }
   if(!document.body) return;
   const text=errReport(e,where);
   let bar=document.getElementById("errbar");

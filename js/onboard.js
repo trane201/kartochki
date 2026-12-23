@@ -25,7 +25,7 @@ export async function maybeOnboard(o = {}){
     if(!pr.welcomeSeen) return showWelcome(o);
     if(!pr.seenVersion){ markSeen({ seenVersion: APP_VERSION }); return; }
     if(verCmp(APP_VERSION, pr.seenVersion) > 0) return showWhatsNew(pr.seenVersion);
-  } finally { busy = false; }
+  } finally { busy = false; } // eslint-disable-line require-atomic-updates -- второй вызов отсекает проверка busy в начале
 }
 
 /* ---------- Иллюстрации (SVG, цвета - из темы) ---------- */
@@ -73,7 +73,7 @@ export function showWelcome(o = {}){
     if(b("onbmine")) b("onbmine").onclick = done;
     if(b("onbnew")) b("onbnew").onclick = () => { done(); location.hash = "#/new"; };
     if(b("onbshared")) b("onbshared").onclick = e => { e.preventDefault(); done(); const h = [...document.querySelectorAll("#sets h2")].find(x => /Общие/.test(x.textContent)); if(h) h.scrollIntoView({ block: "start" }); };
-    const f = b("onbnext") || b("onbmine") || b("onbnew"); try{ f && f.focus({ preventScroll: true }); }catch{}
+    const f = b("onbnext") || b("onbmine") || b("onbnew"); try{ f && f.focus({ preventScroll: true }); }catch{ /* фокус - удобство */ }
   };
   const go = d => { const k = i + d; if(k < 0 || k >= N) return; i = k; draw(d); };
   const key = e => { if(e.key === "ArrowRight"){ e.preventDefault(); go(1); } else if(e.key === "ArrowLeft"){ e.preventDefault(); go(-1); } else if(e.key === "Escape"){ e.preventDefault(); e.stopImmediatePropagation(); done(); } };
@@ -103,6 +103,6 @@ export async function showWhatsNew(seen){
   const key = e => { if(e.key === "Escape"){ e.preventDefault(); e.stopImmediatePropagation(); close(); } };
   document.addEventListener("keydown", key, true);
   $("#wnok", w).onclick = close; $("#wnall", w).onclick = close; $(".onb-bg", w).onclick = close;
-  try{ $("#wnok", w).focus({ preventScroll: true }); }catch{}
+  try{ $("#wnok", w).focus({ preventScroll: true }); }catch{ /* фокус - удобство */ }
 }
 export const fmtDate = d => { const x = new Date(d + "T12:00:00"); return isNaN(x) ? d : x.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" }); };

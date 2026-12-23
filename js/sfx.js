@@ -7,7 +7,7 @@ import { setSfxEnd } from "./tts.js";
    а если приложение было свёрнуто или контекст не ожил - создаём новый. */
 export let actx=null, actxStale=false;
 export const AC=window.AudioContext||window.webkitAudioContext;
-export function newActx(){ try{ if(actx&&actx.state!=="closed") actx.close(); }catch{} actx=null; actxStale=false; try{ actx=new AC(); }catch{} return actx; }
+export function newActx(){ try{ if(actx&&actx.state!=="closed") actx.close(); }catch{ /* уже закрыт системой */ } actx=null; actxStale=false; try{ actx=new AC(); }catch{ /* звука не будет, занятие идёт дальше */ } return actx; }
 export function wakeActx(){   // вызывается в обработчике нажатия - там iOS разрешает запуск звука
   if(!AC) return null;
   if(!actx||actx.state==="closed"||actxStale||actx.state==="interrupted") return newActx();
@@ -15,8 +15,8 @@ export function wakeActx(){   // вызывается в обработчике 
   return actx;
 }
 document.addEventListener("visibilitychange",()=>{
-  if(document.hidden){ if(actx) actxStale=true; try{ speechSynthesis.cancel(); }catch{} }
-  else if(actx&&actx.state!=="running"){ try{ actx.resume().catch(()=>{ actxStale=true; }); }catch{} }
+  if(document.hidden){ if(actx) actxStale=true; try{ speechSynthesis.cancel(); }catch{ /* озвучки нет */ } }
+  else if(actx&&actx.state!=="running"){ try{ actx.resume().catch(()=>{ actxStale=true; }); }catch{ actxStale=true; } }
 });
 window.addEventListener("pageshow",e=>{ if(e.persisted&&actx) actxStale=true; });   // страница вернулась из кэша «назад/вперёд»
 document.addEventListener("pointerdown",()=>{ if(actx&&(actx.state!=="running"||actxStale)) wakeActx(); },true);
@@ -34,5 +34,5 @@ export function sfx(ok){
       g.gain.setValueAtTime(0.0001,t0+d); g.gain.exponentialRampToValueAtTime(ok?0.32:0.1,t0+d+0.015); g.gain.exponentialRampToValueAtTime(0.0001,t0+d+len);
       o.connect(g); g.connect(actx.destination); o.start(t0+d); o.stop(t0+d+len+0.03);
     }
-  }catch{}
+  }catch(e){ console.warn("звук ответа",e); }   // без звука занятие идёт дальше
 }

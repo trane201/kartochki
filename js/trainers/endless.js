@@ -1,7 +1,6 @@
 import { BETA_RETURNS, BETA_RET_MAX, BETA_RET_MIN, LEECH_BADGE, beta, familiar, fsOrder, isLeech } from "../beta.js";
 import { fsOf, isDue } from "../deck.js";
 import { isZhCard } from "../hanzi.js";
-import { labels } from "../kinds.js";
 import { QT, RECALL_TYPES, enoughOpts, makeQ, qName, renderResult, runQuiz } from "../quiz.js";
 import { HZ_OFF_NOTE, SB, bindSeg, groupSettings, modeHead, needTwo, optsSeg, soundSeg } from "../ui.js";
 import { $, $$, LS, app, shuffle, toast } from "../util.js";

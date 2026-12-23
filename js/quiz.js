@@ -126,7 +126,7 @@ export function checkWrite(q,given,tonesReq){
   if(q.numeric){ const g=String(given).replace(/\s+/g,""); return {ok:/^\d{1,3}$/.test(g)&&+g===+q.ans,note:/^\d+$/.test(g)?"":"Введите число цифрами."}; }
   const k=q.card&&q.card.kind;
   if(q.dir==="tp"&&(!isZhCard(q.card)||!isPinyin(q.ans))){   // транскрипция вроде [ˈæpəl] - сравниваем как текст, без скобок и знаков ударения
-    const clean=v=>String(v).replace(/[\[\]\/ˈˌ]/g," ");
+    const clean=v=>String(v).replace(/[[\]/ˈˌ]/g," ");
     const m=answerMatches(clean(given),clean(q.ans)); return {ok:!!m,note:m==="typo"?"Засчитано с опечаткой.":""}; }
   if(q.dir==="tp"){ const a0=pinyinKey(given,false), b0=pinyinKey(q.ans,false);
     const ok=tonesReq?pinyinKey(given,true)===pinyinKey(q.ans,true):a0===b0;
@@ -143,7 +143,7 @@ export function runQuiz(deck,cfg){
   let i=0, q=null, answered=false, selK=null, right=0, done=false, shownAt=0;
   const wrong=[], log=[];
   // действие, которое не должно мешать ответу: ошибка - плашка (errors.js), занятие продолжается; fail - запасной вариант
-  const safe=(where,fn,fail)=>{ try{ fn(); }catch(e){ reportErr(e,where); if(fail) try{ fail(); }catch{} } };
+  const safe=(where,fn,fail)=>{ try{ fn(); }catch(e){ reportErr(e,where); if(fail) try{ fail(); }catch(x){ console.error(x); } } };
   const safeStr=(fn,dflt)=>{ try{ const v=fn(); return v==null?dflt:v; }catch(e){ reportErr(e,"HTML ответа"); return dflt; } };
   // кнопка озвучки у слова в разборе ответа
   function show(){
@@ -163,13 +163,13 @@ export function runQuiz(deck,cfg){
         :`<form id="af" autocomplete="off">${q.inLabel?`<div class="inlab in-${q.field}" id="inlab">${esc(q.inLabel)}</div>`:""}<input type="text" class="answer-in${q.field?" in-"+q.field:""}" id="ans" placeholder="${esc(q.placeholder)}" autocomplete="off" ${q.field==="d"?'autocapitalize="sentences"':'autocapitalize="off" autocorrect="off" spellcheck="false"'} enterkeyhint="done"${q.numeric?' inputmode="numeric" maxlength="3"':""}>
           <div class="row" style="margin-top:12px"><button class="btn primary" type="submit" id="chk">${cfg.exam?"Далее":"Ответить"}</button>${cfg.exam?"":`<button class="btn ghost" type="button" id="idk">Не знаю</button>`}</div></form>`}
       <div id="fb"></div><div id="nxw" class="row" style="margin-top:12px"></div>`;
-    try{ document.activeElement&&document.activeElement.blur(); }catch{}
+    try{ document.activeElement&&document.activeElement.blur(); }catch{ /* фокус - удобство, не обязателен */ }
     $("#qp").__q=q;   // для автотестов: текущий вопрос (правильный ответ - q.ans)
     setErrCtx({deck,q});   // для сообщения об ошибке: карточка, вид вопроса, прогресс
     fitTop(); fitOpts();
     if(!cfg.exam&&!q.deck) wireStar($(".study-top .starb"),deck,q.card);
     const stopBtn=$("#stop"); if(stopBtn) stopBtn.onclick=finish;
-    const gr=$("#gear"); if(gr) gr.onclick=()=>openSheet(cfg.settings,()=>{ const inp=$("#ans"); if(inp&&!answered) try{ inp.focus({preventScroll:true}); }catch{} });
+    const gr=$("#gear"); if(gr) gr.onclick=()=>openSheet(cfg.settings,()=>{ const inp=$("#ans"); if(inp&&!answered) try{ inp.focus({preventScroll:true}); }catch{ /* фокус - удобство */ } });
     if(q.kind==="choice") $$(".opt").forEach(b=>b.onclick=()=>choose(+b.dataset.k));
     else if(q.kind==="recall") $("#rshow").onclick=showRecall;
     else if(q.kind==="tiles") q.wire({submit,isAnswered:()=>answered,next});   // свой вид ввода (плашки «Предложений»)
@@ -236,7 +236,7 @@ export function runQuiz(deck,cfg){
     safe("подсветка ответа",()=>{
       $("#qp").classList.add(ok?"right":"wrong");
       if(q.kind==="choice") $$(".opt").forEach((b,j)=>{ b.disabled=true; if(q.options[j]===q.ans) b.classList.add("right"); else if(q.options[j]===given) b.classList.add("wrong"); });
-      else if(q.kind==="recall"){}
+      else if(q.kind==="recall"){ /* «вспомни сам» - ответ размечает кнопка оценки */ }
       else if(q.kind==="tiles") q.lock(ok);
       else if(q.kind==="build"){ $("#nbd").classList.add(ok?"right":"wrong"); $$("#af .keypad button").forEach(b=>b.disabled=true); $("#chk").style.display="none"; const idk=$("#idk"); if(idk) idk.style.display="none"; }
       else { const inp=$("#ans"); inp.readOnly=true; inp.blur(); inp.classList.add(ok?"right":"wrong"); $("#chk").style.display="none"; const idk=$("#idk"); if(idk) idk.style.display="none"; }
@@ -248,7 +248,7 @@ export function runQuiz(deck,cfg){
     },()=>{ const fb=$("#fb"); if(fb) fb.innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":"Правильный ответ"}</b><div class="reveal-card">${esc(c.t)} - ${esc(c.d)}</div></div>`; });
     const nxw=$("#nxw");
     if(nxw){ nxw.innerHTML=`<button class="btn primary" id="nx">Далее</button>${!ok&&given&&q.kind==="write"&&!q.numeric?`<button class="btn ghost" id="ovr">Я ответил верно - засчитать</button>`:""}`;
-      $("#nx").onclick=next; try{ $("#nx").focus({preventScroll:true}); }catch{} }
+      $("#nx").onclick=next; try{ $("#nx").focus({preventScroll:true}); }catch{ /* фокус - удобство */ } }
     const ov=$("#ovr"); if(ov) ov.onclick=()=>{ wrong.pop(); right++; entry.ok=true;
       safe("засчитать",()=>{ deck.unmiss(c); recordAnswer(true,true); if(deck.fsrsReview) deck.fsrsReview(c,2,true); sfx(true); }); next(); };
     // звук и озвучка - после того, как ответ показан
