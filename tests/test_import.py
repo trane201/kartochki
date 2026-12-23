@@ -77,6 +77,38 @@ async def xlsx(pg, sheets):
     return base64.b64decode(b64)
 
 
+async def xls(pg, sheets):
+    """Старый Excel (.xls, BIFF8) - полная сборка SheetJS из lib/."""
+    b64 = await pg.evaluate("""async sheets=>{ const X=await (await import('./js/files.js')).loadXLSXFull(), wb=X.utils.book_new();
+      for(const [n,rows] of Object.entries(sheets)) X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet(rows),n);
+      return X.write(wb,{type:'base64',bookType:'biff8'}); }""", sheets)
+    return base64.b64decode(b64)
+
+
+async def excel(browser, url):
+    """SheetJS: версия, старый .xls, первый лист в редакторе, .csv, экспорт в Excel и обратно."""
+    ctx, pg = await demo_page(browser, IPHONE[1], True); await pg.goto(url + "#/import"); await pg.wait_for_selector("#iff", state="attached")
+    v = await pg.evaluate("import('./js/files.js').then(m=>m.loadXLSX()).then(X=>X.version)")
+    check(v == "0.20.3", f"SheetJS для .xlsx - 0.20.3 (в 0.18.5 известные уязвимости): {v}")
+    two = {"Урок 1": [["Термин", "Транскрипция", "Перевод"], ["你好", "nǐ hǎo", "привет"], ["谢谢", "xièxie", "спасибо"]], "Урок 2": [["再见", "zàijiàn", "до свидания"]]}
+    old = await xls(pg, two); v = await pg.evaluate("window.XLSX.version")
+    check(v == "0.20.3" and old[:4] == b"\xd0\xcf\x11\xe0", f"SheetJS для .xls - 0.20.3: {v}")
+    await pg.reload(); await pg.wait_for_selector("#iff", state="attached")
+    it = await files(pg, [write("old.xls", old)])
+    check([(x["title"], x["n"]) for x in it] == [("Урок 1", 2), ("Урок 2", 1)] and it[0]["cards"][0][:3] == ["你好", "nǐ hǎo", "привет"], f"импорт .xls: листы - наборы {[(x['title'], x['n']) for x in it]}")
+    for name, data in (("old.xls", old), ("new.xlsx", await xlsx(pg, two)), ("t.csv", "\ufeffТермин,Перевод\n你好,\"привет, здравствуй\"\n谢谢,спасибо\n")):
+        await pg.evaluate("location.hash='#/'"); await pg.wait_for_selector("#sets"); await pg.evaluate("location.hash='#/new'"); await pg.wait_for_selector("#impf", state="attached")
+        await pg.set_input_files("#impf", [write(name, data)]); await pg.wait_for_function("document.querySelector('#impi').textContent.startsWith('Загружено')", timeout=8000)
+        t = await pg.input_value("#tx"); check("你好" in t and "谢谢" in t and "再见" not in t and "Термин" not in t, f"редактор, {name}: первый лист, без заголовка")
+    await pg.evaluate(put_set("ex1", [{"id": "a", "t": "你好", "p": "nǐ hǎo", "d": "привет", "n": "=1+1"}, {"id": "b", "t": "-5", "d": "минус пять"}], "Экспорт"))
+    await pg.evaluate("location.hash='#/'"); await pg.wait_for_selector("#sets"); await pg.evaluate("location.hash='#/set/ex1'"); await pg.wait_for_selector("#xx")
+    async with pg.expect_download() as dl: await pg.click("#xx")
+    path = await (await dl.value).path(); d = await dl.value
+    rows = await pg.evaluate("async b=>{ const X=await (await import('./js/files.js')).loadXLSX(); const wb=X.read(b,{type:'base64',cellFormula:true}); const ws=wb.Sheets[wb.SheetNames[0]]; return [X.utils.sheet_to_json(ws,{header:1,raw:false}), Object.values(ws).some(c=>c&&c.f)]; }", base64.b64encode(open(path, "rb").read()).decode())
+    check(d.suggested_filename == "Экспорт.xlsx" and rows[0][1][:4] == ["你好", "nǐ hǎo", "привет", "=1+1"] and not rows[1], f"экспорт в Excel читается обратно, «=…» - текст, а не формула {rows[0][1:]}")
+    check(not pg.errs, f"Excel: без ошибок в консоли {pg.errs[:3]}"); await ctx.close()
+
+
 async def reset(pg, url, sets=()):
     await pg.evaluate(f"localStorage.setItem('{SETS_KEY}','{{}}')")
     for s in sets: await pg.evaluate(s)
@@ -281,6 +313,7 @@ async def main():
     with server() as url:
         async with async_playwright() as p:
             browser = await launch(p)
+            await excel(browser, url)
             await run(browser, url)
             await browser.close()
     sys.exit(check.finish("Импорт наборов"))
