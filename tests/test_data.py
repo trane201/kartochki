@@ -6,7 +6,7 @@
 """
 import asyncio, datetime, json, sys, time
 from playwright.async_api import async_playwright
-from helpers import DESKTOP, Checks, answer_q, launch
+from helpers import DESKTOP, Checks, answer_q, demo_page, launch, server
 from fakefb import ADMIN, device, fake_site, server_get, uid_of
 
 check = Checks()
@@ -332,7 +332,23 @@ async def part_sync(b, url):
         await ctx.close()
 
 
-PARTS = {"id": part_id, "conflict": part_conflict, "size": part_size, "backup": part_backup, "dates": part_dates, "sync": part_sync}
+async def part_local(b, url):
+    """Демо-режим: в браузере закончилось место - сообщение, а не тихая потеря. Медленная отправка отзыва не закрывает чужую панель."""
+    with server() as demo:
+        ctx, pg = await demo_page(b, DESKTOP[1], False); await pg.goto(demo + "#/new"); await pg.wait_for_selector("#sv")
+        await pg.evaluate("()=>{ const o=Storage.prototype.setItem; Storage.prototype.setItem=function(k,v){ if(/sets_v1|progress_v1/.test(k)) throw new DOMException('x','QuotaExceededError'); return o.call(this,k,v); }; }")
+        await pg.fill("#ti", "Не поместится"); await pg.fill("#tx", "a - а\nb - б"); await pg.click("#sv"); await pg.wait_for_timeout(500)
+        ok = await pg.query_selector("#tx") is not None
+        check(ok and "место" in await pg.inner_text("#e") and "a - а" in await pg.input_value("#tx"), "браузер переполнен: набор не «сохранён» молча, текст остался")
+        await ctx.close()
+    ctx, pg = await device(b, url, {"sets/s1": fs_set(UA)}, user=A, latency=600)
+    await open_page(pg, url, "#/", ".setcard"); await pg.wait_for_selector("#fbopen"); await pg.click("#fbopen"); await pg.wait_for_selector("#fbt"); await pg.fill("#fbt", "проверка"); await pg.click("#fbgo")
+    await pg.click("#shok"); await pg.evaluate("import('./js/ui.js').then(m=>m.openSheet(r=>{r.innerHTML='<p id=other>другая панель</p>'}))"); await pg.wait_for_timeout(2500)
+    check(await pg.query_selector("#other") is not None, "отзыв отправился позже - открытая другая панель не закрылась")
+    await ctx.close()
+
+
+PARTS = {"id": part_id, "conflict": part_conflict, "size": part_size, "backup": part_backup, "dates": part_dates, "sync": part_sync, "local": part_local}
 
 
 async def main():

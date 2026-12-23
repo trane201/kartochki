@@ -19,4 +19,4 @@ let statsDone; export let statsReady=Promise.resolve();
 export function loadStats(cur){ statsReady=new Promise(r=>statsDone=r); const done=statsDone;
   store.getStats().then(s=>{ if(!cur()) return; const days={...(s.days||{})};
     for(const [d,v] of Object.entries(statsPend)) bumpDay(days,d,v.n,v.ok);
-    setStats({days,daily:{...(s.daily||{})}}); },()=>{}).finally(done); }
+    setStats({days,daily:{...(s.daily||{})}}); },e=>console.warn("статистика",e)).finally(done); }

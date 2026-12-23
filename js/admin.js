@@ -29,7 +29,11 @@ export async function viewAdmin(tab="users",arg){
 
 /* ---------- Пользователи ---------- */
 let usersCache=null;   // список на время сеанса страницы: из карточки пользователя «Назад» не грузит заново
-async function loadUsers(force){ if(usersCache&&!force) return usersCache; usersCache=await store.adminUsers(); usersCache.forEach(u=>{ u.streak=streakOf(u.stats); }); return usersCache; }
+async function loadUsers(force){
+  if(usersCache&&!force) return usersCache;
+  const list=await store.adminUsers(); list.forEach(u=>{ u.streak=streakOf(u.stats); });
+  usersCache=list; // eslint-disable-line require-atomic-updates -- каждый вызов возвращает свой список, кэш - последний загруженный
+  return list; }
 async function viewUsers(){
   loading(); const lv=alive();
   let list; try{ list=await loadUsers(true); }catch(e){ if(lv()) app.innerHTML=adminHead("users")+errBox("пользователей",e); return; }

@@ -31,18 +31,22 @@ const netErr = e => Object.assign(new Error("Нет связи с серверо
 // служебные записи прогресса (не наборы): "_phrases" - «Предложения»; в списках изучаемых наборов их нет
 export const isSvcProg = id => id.startsWith("_");
 export const PH_PROG = "_phrases";   // прогресс «Предложений» (js/phrases.js)
+// данные занятий в браузере (без входа и в демо-режиме): не поместились - говорим сразу, а не теряем молча
+let fullShown=0;
+function keepLocal(k,v){ if(LS.set(k,v)) return; if(Date.now()-fullShown<60000) return; fullShown=Date.now();
+  toast("Прогресс не сохраняется: в браузере закончилось место для данных сайта",6000); }
 export const localProg = {
   K: "kartochki_progress_v1",
   all(){ return LS.get(this.K, {}); },
   get(id){ return normProg(this.all()[id] || { known: [] }, id); },   // битые записи по карточкам сбрасываются (progfix.js)
-  set(id, p){ const a=this.all(); a[id]=applyPatch(a[id]||{known:[]},p); LS.set(this.K,a); },
-  reset(id, p){ const a=this.all(); a[id]=p; LS.set(this.K,a); },
+  set(id, p){ const a=this.all(); a[id]=applyPatch(a[id]||{known:[]},p); keepLocal(this.K,a); },
+  reset(id, p){ const a=this.all(); a[id]=p; keepLocal(this.K,a); },
   list(){ return Object.entries(this.all()).filter(([id])=>!isSvcProg(id)).map(([id,v])=>({...normProg(v,id),id})); },
   remove(id){ const a=this.all(); delete a[id]; LS.set(this.K,a); }
 };
 export const localStats = { get(){ return LS.get("kartochki_stats_v1",{days:{}}); },
-  addDaily(d,run){ const a=this.get(); a.daily=a.daily||{}; const x=a.daily[d]||{runs:[]}; x.runs=[...(x.runs||[]),run]; a.daily[d]=x; LS.set("kartochki_stats_v1",a); },
-  add(pend){ const a=this.get(); for(const [d,v] of Object.entries(pend)){ const c=a.days[d]||{n:0,ok:0}; a.days[d]={n:c.n+v.n,ok:c.ok+v.ok}; } LS.set("kartochki_stats_v1",a); } };
+  addDaily(d,run){ const a=this.get(); a.daily=a.daily||{}; const x=a.daily[d]||{runs:[]}; x.runs=[...(x.runs||[]),run]; a.daily[d]=x; keepLocal("kartochki_stats_v1",a); },
+  add(pend){ const a=this.get(); for(const [d,v] of Object.entries(pend)){ const c=a.days[d]||{n:0,ok:0}; a.days[d]={n:c.n+v.n,ok:c.ok+v.ok}; } keepLocal("kartochki_stats_v1",a); } };
 /* Изменения прогресса передаются «разницей», а не целыми списками: так iPhone и компьютер не затирают отметки друг друга.
    patch: {knownAdd, knownDel, starAdd, starDel: [id карточек], srs:{id:{...}}, miss:{id:n}, title?, opened?} */
 export function applyPatch(p, patch){
@@ -87,7 +91,7 @@ export function demoStore(){
     async latestSet(id){ return normalizeSet(LS.get(K,{})[id]); },
     async saveSet(s,opts={}){ checkSize(s); if(s.id&&"base" in opts) checkBase(await this.latestSet(s.id),opts.base);
       const all=LS.get(K,{}); const id=s.id||rid();
-      all[id]={...s,id,ownerId:u.uid,createdAt:s.createdAt||Date.now(),updatedAt:Date.now()}; LS.set(K,all); return id; },
+      all[id]={...s,id,ownerId:u.uid,createdAt:s.createdAt||Date.now(),updatedAt:Date.now()}; if(!LS.set(K,all)) throw userErr("в браузере закончилось место для данных сайта"); return id; },
     async deleteSet(id){ const all=LS.get(K,{}); delete all[id]; LS.set(K,all); localProg.remove(id); },
     async getProgress(id){ return localProg.get(id); },
     saveProgress(id,p){ localProg.set(id,capPatch(p)); },
@@ -173,7 +177,7 @@ export async function firebaseStore(cfg){
       stats:live(F.doc(db,"users",uid,"meta","stats"),"stats",d=>d.exists()?d.data():{},{}),
       prefs:live(F.doc(db,"users",uid,"meta","prefs"),"prefs",d=>d.exists()?d.data():{},{})};
   }
-  function stopLive(){ if(!L) return; for(const k of ["mine","shared","prog","stats","prefs"]) try{ L[k].stop(); }catch{} L=null; }
+  function stopLive(){ if(!L) return; for(const k of ["mine","shared","prog","stats","prefs"]) try{ L[k].stop(); }catch(e){ console.warn(e); } L=null; }
   // ошибка подписки (нет прав, нет сети без кэша) - как раньше: исключение у списков наборов, пустые данные у остального
   const val=async(k,strict)=>{ const x=L&&L[k]; if(!x) return undefined; await x.ready; if(strict&&x.err&&!x.ok) throw x.err; return x.data; };
   // свой ответ виден сразу, не дожидаясь снимка подписки: счётчики на главной верны и в первую секунду после занятия, и без сети
@@ -184,7 +188,7 @@ export async function firebaseStore(cfg){
      Пишется при входе и открытии сайта, не чаще раза в PROFILE_EVERY_MS с одного устройства. */
   function touchProfile(u){
     const k="kartochki_profile_"+u.uid, last=+(localStorage.getItem(k)||0); if(Date.now()-last<PROFILE_EVERY_MS) return;
-    try{ localStorage.setItem(k,String(Date.now())); }catch{}
+    try{ localStorage.setItem(k,String(Date.now())); }catch{ /* хранилище недоступно - профиль запишется ещё раз */ }
     const created=Date.parse(u.metadata&&u.metadata.creationTime)||Date.now();
     F.setDoc(F.doc(db,"users",u.uid),{email:u.email||"",created,lastLogin:F.serverTimestamp()}).catch(e=>console.warn("профиль",e));
   }
@@ -220,8 +224,8 @@ export async function firebaseStore(cfg){
         try{ const c=await F.getDocFromCache(ref);
           if(c.exists()){ fresh.add(id);
             F.getDoc(ref).then(s=>{ const n=s.exists()?toSet(s):null, o=toSet(c);
-              if(JSON.stringify(n)!==JSON.stringify(o)){ if(n) setCache.set(id,n); else setCache.delete(id); emit("sets"); } },()=>{});
-            return toSet(c); } }catch{}
+              if(JSON.stringify(n)!==JSON.stringify(o)){ if(n) setCache.set(id,n); else setCache.delete(id); emit("sets"); } },()=>{ /* нет связи - остаётся копия с устройства */ });
+            return toSet(c); } }catch{ /* в кэше устройства набора нет - берём с сервера */ }
       }
       try{ const s=await get(ref); fresh.add(id); return s.exists()?toSet(s):null; }
       catch(e){ if(e.code==="permission-denied") return null; console.error(e); throw netErr(e); }   // закрыт или удалён - «не найден»; иначе - нет связи
@@ -306,7 +310,7 @@ export async function firebaseStore(cfg){
       await Promise.all(list.map(async x=>{
         const [o,f]=await Promise.all([F.getCountFromServer(F.query(F.collection(db,"sets"),F.where("ownerId","==",x.uid))).catch(()=>null),
           F.getCountFromServer(F.query(F.collection(db,"feedback"),F.where("uid","==",x.uid))).catch(()=>null)]);
-        x.ownSets=o?o.data().count:null; x.feedback=f?f.data().count:null; }));
+        Object.assign(x,{ownSets:o?o.data().count:null,feedback:f?f.data().count:null}); }));
       return list;
     },
     // карточка пользователя: прогресс (название, когда открывал, выучено), свои наборы (название и число карточек), доступ
@@ -321,7 +325,7 @@ export async function firebaseStore(cfg){
       const pr=await F.getDocs(F.collection(db,"users",uid,"progress"));
       return Promise.all(pr.docs.map(async d=>{
         const raw=d.data(), svc=isSvcProg(d.id);
-        let set=null; if(!svc) try{ const s=await F.getDoc(F.doc(db,"sets",d.id)); if(s.exists()) set=toSet(s); }catch{}
+        let set=null; if(!svc){ const s=await F.getDoc(F.doc(db,"sets",d.id)); if(s.exists()) set=toSet(s); }   // нет связи - ошибка всей проверки, а не «набора нет»
         const {p,issues}=checkProg(raw,set?set.cards.map(c=>c.id):null);
         return {id:d.id,title:set?set.title:raw.title||"",svc,missing:!svc&&!set,cards:set?set.cards:[],dups:set?dupIds(set.cards):[],issues,p};
       }));

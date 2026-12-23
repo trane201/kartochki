@@ -20,15 +20,13 @@ const nSets=n=>plural(n,"набор","набора","наборов");
 export async function makeBackup(){
   flushStats();
   const [mine,studying]=await Promise.all([mySetsC(),store.studying(),statsReady]), own=new Set(mine.map(s=>s.id));
-  const out={app:"kartochki",version:2,exported:new Date().toISOString(),sets:[],others:[]};
-  for(const set of mine) out.sets.push({id:set.id,title:set.title,description:set.description||"",folder:set.folder||"",lang:set.lang||"auto",
+  const sets=[], opts={};
+  for(const set of mine) sets.push({id:set.id,title:set.title,description:set.description||"",folder:set.folder||"",lang:set.lang||"auto",
     ...(set.voice===false?{voice:false}:{}),...(set.phrases?{phrases:true}:{}),public:!!set.public,cards:set.cards,progress:progOf(await store.getProgress(set.id))});
-  studying.filter(p=>!own.has(p.id)&&p.title).forEach(p=>out.others.push({id:p.id,title:p.title,progress:progOf(p)}));
-  out.phrases=progOf(await store.getProgress(PH_PROG));
-  out.stats={days:stats.days,daily:stats.daily||{}};
-  out.settings={...settings}; out.opts={};
-  OPT_KEYS.forEach(k=>{ const v=LS.get(k,null); if(isObj(v)) out.opts[k]=v; });
-  return out;
+  const others=studying.filter(p=>!own.has(p.id)&&p.title).map(p=>({id:p.id,title:p.title,progress:progOf(p)}));
+  const phrases=progOf(await store.getProgress(PH_PROG));
+  OPT_KEYS.forEach(k=>{ const v=LS.get(k,null); if(isObj(v)) opts[k]=v; });
+  return {app:"kartochki",version:2,exported:new Date().toISOString(),sets,others,phrases,stats:{days:stats.days,daily:stats.daily||{}},settings:{...settings},opts};
 }
 export async function backupAll(){
   const { download }=await import("./files.js"), out=await makeBackup();

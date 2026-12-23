@@ -40,7 +40,7 @@ export function renderHeader(){
   // во время занятия статистика открывается поверх него, занятие не прерывается
   const hst=$("#hstats"); if(hst) hst.onclick=e=>{ if(!inSession()) return; e.preventDefault(); e.stopPropagation(); openStats(); };
   const o=$("#out"); if(o) o.onclick=async()=>{
-    if(cleanup){ try{ cleanup(); }catch{} setCleanup(null); }   // дописываем прогресс и статистику, пока пользователь ещё вошёл
+    runCleanup();   // дописываем прогресс и статистику, пока пользователь ещё вошёл
     flushStats(); o.disabled=true;
     try{ if(await store.signOut()===false){ o.disabled=false; return; } }catch(e){ o.disabled=false; return toast(`Не удалось выйти: ${errText(e)}`); }
     setCache.clear(); location.hash="#/"; };
@@ -48,6 +48,8 @@ export function renderHeader(){
 window.addEventListener("online",()=>{ renderHeader(); toast("Снова онлайн - изменения синхронизируются"); });
 window.addEventListener("offline",()=>{ renderHeader(); toast("Нет интернета - можно заниматься дальше, прогресс сохранится позже"); });
 /* ---------- Маршруты ---------- */
+// уход со страницы: снять обработчики, дописать прогресс; ошибка здесь не должна мешать переходу, но в журнал попадает
+export function runCleanup(){ const f=cleanup; setCleanup(null); if(f) try{ f(); }catch(e){ console.error("уход со страницы",e); } }
 export let routeId=0;
 export const alive=()=>{ const r=routeId; return ()=>r===routeId; };   // отложенные действия выполняются, только если страница не сменилась
 export let leaveGuard=null, curHash=location.hash;   // leaveGuard() -> true (или текст вопроса), если на странице есть несохранённые изменения
@@ -57,7 +59,7 @@ window.addEventListener("beforeunload",e=>{ if(leaveGuard&&leaveGuard()){ e.prev
    «Назад» (кнопка браузера или ссылка «←») возвращает страницу в том виде, в каком с неё ушли;
    новый переход (логотип, ссылка вперёд) - это новая запись, страница открывается в начальном виде. */
 export const hs=()=>history.state||{};
-export function setHs(patch){ try{ history.replaceState({...hs(),...patch},""); }catch{} }   // URL не меняется
+export function setHs(patch){ try{ history.replaceState({...hs(),...patch},""); }catch{ /* Safari: не чаще 100 раз за 30 с - потеряется только прокрутка */ } }   // URL не меняется
 export let scrollT=null;
 window.addEventListener("scroll",()=>{ clearTimeout(scrollT); scrollT=setTimeout(()=>setHs({scroll:Math.round(scrollY)}),150); },{passive:true});
 document.addEventListener("click",e=>{
@@ -78,7 +80,7 @@ export async function route(){
   const hstate=hs(), savedScroll=hstate.scroll;
   if(!hstate.v) setHs({v:1,from:prevHash!==location.hash?prevHash:(hstate.from||null)});   // новая запись: помним, откуда пришли
   routeId++;
-  if(cleanup){ try{ cleanup(); }catch{} setCleanup(null); }
+  runCleanup();
   const p=(location.hash.slice(1)||"/").split("/").filter(Boolean), live=alive();
   window.scrollTo(0,0);
   // прокрутка «как было»: длинный список дорисовывается частями - повторяем, пока страница не станет достаточно длинной
@@ -126,7 +128,7 @@ export function prefetchLater(){
   if(prefetched) return; prefetched=true;
   const c=navigator.connection; if(c&&(c.saveData||/2g/.test(c.effectiveType||""))) return;
   const idle=window.requestIdleCallback||(f=>setTimeout(f,1));
-  setTimeout(()=>idle(()=>{ loadFSRS(); Promise.all(PREFETCH.map(f=>import(f).catch(()=>{}))); },{timeout:3000}),PREFETCH_DELAY_MS);
+  setTimeout(()=>idle(()=>{ loadFSRS(); Promise.all(PREFETCH.map(f=>import(f).catch(()=>{ /* загрузится при переходе */ }))); },{timeout:3000}),PREFETCH_DELAY_MS);
 }
 const PREFETCH=["./views/set.js","./trainers/basic.js","./trainers/cards.js","./trainers/review.js","./quiz.js","./trainers/daily.js","./views/stats.js"];
 export function needAuth(){ if(user) return true; setAfterLogin(location.hash); location.hash="#/login"; return false; }

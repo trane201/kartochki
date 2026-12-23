@@ -37,7 +37,7 @@ export async function viewHome(fromRoute){
   const otherSets=(await Promise.all(other.map(s=>getSetC(s.id,true)))); other.forEach((s,k)=>{ s.gone=otherSets[k]===null; });
   if(!lv()) return;
   const avail=otherSets.filter(Boolean);
-  if(isAdmin()) mine.filter(s=>s.shared!==true).forEach(s=>store.saveSet(s).catch(()=>{}));   // старые наборы администратора делаем общими
+  if(isAdmin()) mine.filter(s=>s.shared!==true).forEach(s=>store.saveSet(s).catch(e=>console.warn("набор администратора",s.id,e)));   // старые наборы администратора делаем общими
   // к повторению сегодня: по прогрессу всех наборов
   const t=today(), stMap=Object.fromEntries(studying.map(x=>[x.id,x]));
   let due=0;
@@ -94,7 +94,7 @@ export async function viewHome(fromRoute){
   if(keepY) window.scrollTo(0,keepY);
   bindFootLinks();
   // приветствие (один раз) или «Что нового» - только на главной, когда она показана
-  if(fromRoute&&!sel) import("../onboard.js").then(m=>{ if(lv()) m.maybeOnboard({hasSets:mine.length>0,hasShared:shared.length>0}); }).catch(()=>{});
+  if(fromRoute&&!sel) import("../onboard.js").then(m=>{ if(lv()) m.maybeOnboard({hasSets:mine.length>0,hasShared:shared.length>0}); }).catch(e=>console.warn("приветствие",e));
   const q=$("#q"); if(q){ let tm; q.oninput=()=>{ clearTimeout(tm); tm=setTimeout(()=>search(q.value,[...mine,...shared],other),150); }; }
   const bk=$("#bk"); if(bk) bk.onclick=()=>backupAll().catch(e=>toast(`Не удалось сделать копию: ${errText(e)}`));
   const rsb=$("#rsb"); if(rsb){ rsb.onclick=()=>$("#rsf").click(); $("#rsf").onchange=e=>{ const f=e.target.files[0]; if(f) restoreBackup(f).catch(x=>toast(`Не удалось восстановить: ${errText(x)}`)); }; }

@@ -28,7 +28,7 @@ const keyed=src=>{ src.sets.forEach((x,k)=>{ x.key=src.id+":"+k; }); return src;
    «Без названия», название нужно ввести). Пустые строки пропускаются; номера строк - по исходному тексту. */
 export function headerSets(src,text,base){
   const out=[]; let cur=null;
-  String(text||"").replace(/^﻿/,"").split(/\r?\n/).forEach((s,i)=>{
+  String(text||"").replace(/^\ufeff/,"").split(/\r?\n/).forEach((s,i)=>{
     const h=s.match(IMPORT_HEAD);
     if(h){ cur=rawSet(src,{...splitTitle(h[1]),lines:[]}); out.push(cur); return; }
     if(!s.trim()) return;
@@ -72,7 +72,7 @@ export function setLines(raw,kind){
 }
 const sepOf=raw=>raw.lines?(raw.src.sep?raw.src.sep():"auto"):"tab";
 // транскрипция в средней части: [ˈæpl], /…/ или латиница без кириллицы и иероглифов (пиньинь, ромадзи)
-const TRANSCR=m=>/^[\[\/]/.test(m)||(!/[Ѐ-ӿ぀-ヿ㐀-鿿가-힯]/.test(m)&&/\p{L}/u.test(m));
+const TRANSCR=m=>/^[[/]/.test(m)||(!/[Ѐ-ӿ぀-ヿ㐀-鿿가-힯]/.test(m)&&/\p{L}/u.test(m));
 // три части (термин - транскрипция - перевод) или две: по средним частям строк, где частей три
 export function guessCols(text,sep,kind){
   if(kind==="none") return 2;

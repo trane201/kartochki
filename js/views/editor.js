@@ -116,7 +116,7 @@ export async function viewEditor(id,reopen){
   const setKindTo=k=>{ kind=k; if(isOther(k)) other=k; drawKind(); setCols(cols); upd(); if(k==="phr") loadSeg(); };
   // разбивка фраз на слова в предпросмотре - как в тренажёре «Предложения» (банк слов грузится при выборе типа)
   const loadSeg=()=>{ if(segFn) return; import("../phrases.js").then(async m=>{ await m.loadBank(); if(!lv()) return; const dict=m.termDict(mine);
-    segFn=t=>m.phraseLines(t).map(l=>m.segText(l,dict).filter(w=>!m.PUNCT_RE.test(w)).map(w=>`<span lang="zh-CN">${esc(w)}</span>`).join(" · ")).join(" | "); if($("#tx")) upd(); }).catch(()=>{}); };
+    segFn=t=>m.phraseLines(t).map(l=>m.segText(l,dict).filter(w=>!m.PUNCT_RE.test(w)).map(w=>`<span lang="zh-CN">${esc(w)}</span>`).join(" · ")).join(" | "); if($("#tx")) upd(); }).catch(e=>console.warn("разбивка фраз на слова",e)); };
   // строки «# Название» - похоже, здесь несколько наборов: текст переносится в импорт наборов
   function multiHint(){
     const box=$("#multi"); if(!box) return;
@@ -125,7 +125,8 @@ export async function viewEditor(id,reopen){
     if($("#tomulti")) return;
     box.innerHTML=`<div class="note row" style="justify-content:space-between;gap:8px;margin:0 0 8px"><span>Похоже, здесь несколько наборов: строки «# …» - их названия.</span>
       <button class="btn small primary" type="button" id="tomulti">Открыть импорт наборов</button></div>`;
-    $("#tomulti").onclick=()=>{ try{ sessionStorage.setItem(IMPORT_TEXT_KEY,$("#tx").value); }catch{} setLeaveGuard(null); location.hash="#/import"; };
+    $("#tomulti").onclick=()=>{ try{ sessionStorage.setItem(IMPORT_TEXT_KEY,$("#tx").value); }catch{ return toast("Текст слишком большой - скопируйте его и вставьте на странице «Импорт наборов»",5000); }
+      setLeaveGuard(null); location.hash="#/import"; };
   }
   // автоподсказка по полю термина: у нового набора - сразу, у старого - после правки списка; отклонённую не повторяем
   function suggest(cards){

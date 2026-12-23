@@ -1,7 +1,7 @@
 import { installErrHandlers } from "./errors.js";
-import { renderHeader, route, softRefresh } from "./router.js";
+import { renderHeader, route, runCleanup, softRefresh } from "./router.js";
 import { saveSettings, settings } from "./settings.js";
-import { cleanup, setStore, setUser, store } from "./state.js";
+import { setStore, setUser, store } from "./state.js";
 import { flushStats, loadStats, resetStatsPend, setStats } from "./stats.js";
 import { demoStore, firebaseStore, localProg, moveGuestProgress, setCache } from "./store.js";
 import { APP_VERSION, LS, SW_CHECK_DELAY_MS, SW_RECHECK_MS, app, errText, esc, firebaseConfig } from "./util.js";
@@ -17,7 +17,7 @@ if("serviceWorker" in navigator&&window.isSecureContext) setupSW();
    при следующем открытии сайта. Посреди занятия страница сама не перезагружается. */
 function setupSW(){
   const sw=navigator.serviceWorker, had=!!sw.controller;
-  sw.register("sw.js?v="+encodeURIComponent(APP_VERSION)).catch(()=>{});   // новая версия сайта - новый service worker и кэш
+  sw.register("sw.js?v="+encodeURIComponent(APP_VERSION)).catch(e=>console.warn("service worker",e));   // новая версия сайта - новый service worker и кэш
   const ask=()=>{ if(sw.controller) sw.controller.postMessage("check"); };
   setTimeout(ask,SW_CHECK_DELAY_MS);
   let hiddenAt=0;
@@ -33,18 +33,18 @@ function updateBar(){
   const d=document.createElement("div"); d.id="upd"; d.setAttribute("role","status");
   d.innerHTML=`<span>Доступна новая версия</span><button class="btn small primary" id="updgo">Обновить</button><button class="iconb" id="updx" aria-label="Позже" title="Позже - обновится при следующем открытии">×</button>`;
   document.body.appendChild(d);
-  d.querySelector("#updgo").onclick=()=>{ try{ if(cleanup) cleanup(); }catch{} flushStats();   // дописываем прогресс
+  d.querySelector("#updgo").onclick=()=>{ runCleanup(); flushStats();   // дописываем прогресс
     const c=navigator.serviceWorker.controller; if(c){ c.postMessage("apply"); setTimeout(()=>location.reload(),1500); } else location.reload(); };
   d.querySelector("#updx").onclick=()=>d.remove();
 }
 window.addEventListener("hashchange",route);
 document.addEventListener("touchstart",()=>{},{passive:true});   // без этого Safari на iPhone не показывает :active (отклик на нажатие)
-window.addEventListener("pagehide",()=>{ try{ flushStats(); }catch{} });
+window.addEventListener("pagehide",()=>{ try{ flushStats(); }catch(e){ console.error(e); } });
 // настройки из профиля (сейчас - переключатель беты): поменялись - перерисовываем открытую страницу
 function loadPrefs(cur){ store.getPrefs().then(pr=>{
   if(cur()&&Array.isArray(pr.phOff)) import("./phrases.js").then(m=>{ if(String(pr.phOff)!==String([...m.phOff()].sort())) m.setPhOff(pr.phOff,true); });   // «Предложения»: выключенные наборы
   if(cur()&&typeof pr.beta==="boolean"&&pr.beta!==settings.beta){
-  settings.beta=pr.beta; saveSettings.beta=pr.beta; LS.set("kartochki_settings",settings); softRefresh(); } },()=>{}); }
+  settings.beta=pr.beta; saveSettings.beta=pr.beta; LS.set("kartochki_settings",settings); softRefresh(); } },e=>console.warn("настройки профиля",e)); }
 (async()=>{
   try{ setStore(/^AIza/.test(firebaseConfig.apiKey)&&firebaseConfig.projectId?await firebaseStore(firebaseConfig):demoStore()); }
   catch(e){ console.error(e); app.innerHTML=`<div class="err">Не удалось подключиться к Firebase: ${esc(errText(e))}. Проверьте интернет и обновите страницу.</div>`; return; }

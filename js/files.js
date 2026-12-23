@@ -26,7 +26,7 @@ export async function exportXlsx(set){
 export function exportCsv(set){
   const q=v=>{ v=String(v??""); if(/^[=+\-@\t\r]/.test(v)) v="'"+v;   // иначе Excel выполнит «=…» как формулу
     return /[",\n;]/.test(v)?`"${v.replace(/"/g,'""')}"`:v; };
-  download(new Blob(["﻿"+setRows(set).map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}),safeName(set.title)+".csv");
+  download(new Blob(["\ufeff"+setRows(set).map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}),safeName(set.title)+".csv");
 }
 // первая ячейка строки заголовков колонок
 export const TABLE_HEAD=/^(термин|иероглиф|term|word|слово|hanzi|汉字|front|понятие|вопрос)/i;
@@ -87,7 +87,7 @@ export function parseCards(text, sep, cols){
 /* Набор фраз: «фраза=пиньинь - перевод», пиньинь необязателен; в переводе могут быть тире («- Приятно познакомиться. - Мне тоже.»),
    поэтому фраза - это начало строки из иероглифов, знаков, пробелов и «|», а перевод - всё после первого разделителя после пиньиня.
    Пара в одной карточке: «реплика | ответ» во фразе и так же в переводе. Слова можно разделить пробелами: «我 叫 萨沙。». */
-const PHR_HEAD=/^[\s|　-〿㐀-鿿豈-﫿＀-￯0-9·…?!,.]+/;
+const PHR_HEAD=/^[\s|\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef0-9·…?!,.]+/;
 const PY_LIKE=/^[a-zA-ZüÜāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙ'’\s.,?!|0-9:-]+$/;
 export function parsePhraseLine(raw){
   let line=raw.replace(/\s+$/,"");
@@ -106,7 +106,7 @@ export function parsePhraseLine(raw){
 }
 export function parsePhrases(text){
   const cards=[], bad=[];
-  text.replace(/^﻿/,"").split(/\r?\n/).forEach((raw,i)=>{
+  text.replace(/^\ufeff/,"").split(/\r?\n/).forEach((raw,i)=>{
     if(!raw.trim()) return;
     let note=""; const ni=raw.indexOf(" // "); if(ni>=0){ note=raw.slice(ni+4).trim(); raw=raw.slice(0,ni); }
     const r=parsePhraseLine(raw); if(!r) return bad.push(i+1);

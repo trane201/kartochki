@@ -29,7 +29,7 @@ export async function viewImport(){
   loading(); const lv=alive();
   let mine=await mySetsC(); if(!lv()) return;
   const folders=()=>[...new Set(mine.map(x=>(x.folder||"").trim()).filter(Boolean))].sort();
-  let text=""; try{ text=sessionStorage.getItem(IMPORT_TEXT_KEY)||""; sessionStorage.removeItem(IMPORT_TEXT_KEY); }catch{}
+  let text=""; try{ text=sessionStorage.getItem(IMPORT_TEXT_KEY)||""; sessionStorage.removeItem(IMPORT_TEXT_KEY); }catch{ /* текста из редактора нет */ }
   let files=[], textSrc=null, busy=false;
   const over=new Map();   // правки в предпросмотре по ключу набора: {include, title, folder, kind, dup}
   const sopt=new Map();   // выбор по источнику (id): {opt:{term, card, termC, cardC} - только изменённое, maps:{тип заметок: роли}, open}
