@@ -37,7 +37,9 @@ export const sleep = ms => new Promise(r=>setTimeout(r,ms));
 // ошибка Firebase или сети -> короткое объяснение по-русски
 const ERR_RU={"permission-denied":"нет прав","unavailable":"нет связи с сервером","resource-exhausted":"превышен дневной лимит бесплатного тарифа - попробуйте завтра",
   "invalid-argument":"неверные данные","deadline-exceeded":"сервер не ответил вовремя","unauthenticated":"нужно войти заново","failed-precondition":"сайт открыт в другой вкладке"};
-export const errText = e => ERR_RU[e&&e.code] || (navigator.onLine?(e&&e.message)||String(e):"нет интернета");
+// ошибка с готовым текстом для пользователя (errText показывает его как есть, и без интернета)
+export const userErr = (msg, x={}) => Object.assign(new Error(msg),{ru:true,...x});
+export const errText = e => (e&&e.ru&&e.message) || ERR_RU[e&&e.code] || (navigator.onLine?(e&&e.message)||String(e):"нет интернета");
 export const LS = {
   get(k, d){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch{ return d; } },
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch{} }

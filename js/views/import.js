@@ -1,4 +1,4 @@
-import { restoreBackup } from "../files.js";
+import { restoreBackup } from "../backup.js";
 import { IMPORT_EXT, IMPORT_TEXT_KEY, buildPlan, findExisting, guessKind, parseSet, readImportFiles, runPlan, textSource } from "../import.js";
 import { LANG_LIST } from "../kinds.js";
 import { pHtml } from "../pinyin.js";
@@ -68,8 +68,8 @@ export async function viewImport(){
     return (it.include&&!it.title.trim()?`<div class="err small">Введите название набора</div>`:"")
       +(ex?`<div class="note small impdup">Набор «${esc(ex.title)}»${ex.folder?` в папке «${esc(ex.folder)}»`:""} уже есть (${plural(ex.cards.length,"карточка","карточки","карточек")}).
         <select data-f="dup" aria-label="Что сделать">${DUP_OPTS.map(([v,l])=>`<option value="${v}" ${v===it.dup?"selected":""}>${l}</option>`).join("")}</select>
-        ${it.dup==="add"&&n.added!=null?`<br>Добавится ${plural(n.added,"карточка","карточки","карточек")}${n.skipped?`, повторов пропущено: ${n.skipped}`:""}.${n.rest?` Не помещаются в набор (больше ${MAX_CARDS}): ${n.rest} - будут отдельным набором.`:""}`:""}</div>`:"")
-      +(n.parts?`<div class="note small">Больше ${MAX_CARDS} карточек - набор будет разделён на ${n.parts} части: «${esc(it.title)} (1)», «${esc(it.title)} (2)»…</div>`:"")
+        ${it.dup==="add"&&n.added!=null?`<br>Добавится ${plural(n.added,"карточка","карточки","карточек")}${n.skipped?`, повторов пропущено: ${n.skipped}`:""}.${n.rest?` Не помещаются в набор (предел - ${MAX_CARDS} карточек или 1 МБ): ${n.rest} - будут отдельным набором.`:""}`:""}</div>`:"")
+      +(n.parts?`<div class="note small">Больше ${MAX_CARDS} карточек или 1 МБ - набор будет разделён на ${n.parts} части: «${esc(it.title)} (1)», «${esc(it.title)} (2)»…</div>`:"")
       +(it.cards.length?`<table class="impcards">${it.cards.slice(0,PREVIEW_CARDS).map(c=>cardRow(c,it.kind)).join("")}</table>${it.cards.length>PREVIEW_CARDS?`<p class="muted small" style="margin:2px 0 0">…и ещё ${it.cards.length-PREVIEW_CARDS}</p>`:""}`
         :`<p class="muted small">Карточки не найдены</p>`)
       +(it.bad.length?`<div class="err small impbad">Не распознаны строки (${it.bad.length}): ${it.bad.slice(0,BAD_SHOWN).map(b=>`${b.n} «${esc(b.s.length>40?b.s.slice(0,40)+"…":b.s)}»`).join(", ")}${it.bad.length>BAD_SHOWN?"…":""}</div>`:"");

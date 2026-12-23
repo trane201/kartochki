@@ -1,6 +1,6 @@
 import { dailyTile } from "../daily.js";
 import { progDue } from "../deck.js";
-import { backupAll, restoreBackup } from "../files.js";
+import { backupAll, restoreBackup } from "../backup.js";
 import { setKind, setLabel } from "../kinds.js";
 import { pHtml, pinyinKey } from "../pinyin.js";
 import { alive, hs, route, setHs } from "../router.js";

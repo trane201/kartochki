@@ -1,13 +1,16 @@
 import { capPatch, normProg, checkProg, dupIds } from "./progfix.js";
+import { sizeProblem } from "./size.js";
 import { store, user } from "./state.js";
-import { ADMIN_EMAIL, FB_VERSION, LS, errText, hash, rid, sleep, toast } from "./util.js";
+import { ADMIN_EMAIL, FB_VERSION, LS, errText, hash, rid, sleep, toast, userErr } from "./util.js";
 
 const PROFILE_EVERY_MS = 60 * 60 * 1000;   // профиль (последний вход) пишется не чаще раза в час с устройства
 const SAVE_WAIT_MS = 5000;      // сколько ждать подтверждения записи набора при интернете (дальше - в фоне)
-const SIGNOUT_WAIT_MS = 5000;
+const LATEST_WAIT_MS = 4000;    // сколько ждать с сервера свежую версию набора перед сохранением правки
+const SIGNOUT_WAIT_MS = 5000;    // сколько ждать отправки изменений перед выходом
+const STATS_PART_DAYS = 100;     // восстановление статистики - столько дней одной записью
 const PREFS_KEY = "kartochki_demo_prefs", FB_KEY = "kartochki_demo_feedback";
 const PREFS_SURE_MS = 8000;      // сколько ждать отметок профиля с сервера (приветствие не показываем, пока не уверены)
-const FEEDBACK_WAIT_MS = 8000;   // сколько ждать отправки обратной связи (без сети - уйдёт позже)   // сколько ждать отправки изменений перед выходом
+const FEEDBACK_WAIT_MS = 8000;   // сколько ждать отправки обратной связи (без сети - уйдёт позже)
 
 /* ---------- Хранилища ---------- */
 /* Набор из базы приводим к ожидаемому виду: созданный не через редактор (или старой версией) набор
@@ -56,6 +59,22 @@ export function applyPatch(p, patch){
   return p;
 }
 
+/* Правка набора с двух устройств или вкладок. saveSet пишет документ целиком, поэтому перед записью правки сравнивается updatedAt:
+   opts.base - значение при открытии набора. Набор с тех пор изменён или удалён - исключение {conflict:true, theirs - свежая
+   версия или null}; что делать, решает пользователь (conflict.js). Без opts.base запись идёт без сравнения. */
+const stamp = v => v&&v.toMillis?v.toMillis():+v||0;
+const checkBase = (latest, base) => { if(latest!==undefined&&(latest===null||stamp(latest.updatedAt)!==stamp(base)))
+  throw userErr(latest?"набор изменён на другом устройстве или в другой вкладке":"набор удалён на другом устройстве или в другой вкладке",{conflict:true,theirs:latest}); };
+// набор больше предела базы не отправляем: сервер отклонил бы его целиком
+const checkSize = s => { const p=sizeProblem(s); if(p) throw userErr(p); };
+
+/* Запись прогресса из колоды, загруженной пользователем uid (null - гость). Вошёл другой пользователь (например, в соседней
+   вкладке) - ответы прежнего в чужой прогресс не попадают; ответы гостя остаются на устройстве и переносятся как обычно. */
+export function saveProgressAs(uid, id, patch){
+  if((user?user.uid:null)===uid) return store.saveProgress(id,patch);
+  if(uid===null) localProg.set(id,capPatch(patch));
+}
+
 export function demoStore(){
   const K="kartochki_demo_sets_v1";
   const u={ uid:"demo", email:"демо-режим" };
@@ -65,7 +84,9 @@ export function demoStore(){
     async signIn(){}, async signUp(){}, async signOut(){ toast("В демо-режиме выход не нужен"); }, async reset(){},
     async mySets(){ return Object.values(LS.get(K,{})).map(normalizeSet).sort((a,b)=>b.updatedAt-a.updatedAt); },
     async getSet(id){ return normalizeSet(LS.get(K,{})[id]); },
-    async saveSet(s){ const all=LS.get(K,{}); const id=s.id||rid();
+    async latestSet(id){ return normalizeSet(LS.get(K,{})[id]); },
+    async saveSet(s,opts={}){ checkSize(s); if(s.id&&"base" in opts) checkBase(await this.latestSet(s.id),opts.base);
+      const all=LS.get(K,{}); const id=s.id||rid();
       all[id]={...s,id,ownerId:u.uid,createdAt:s.createdAt||Date.now(),updatedAt:Date.now()}; LS.set(K,all); return id; },
     async deleteSet(id){ const all=LS.get(K,{}); delete all[id]; LS.set(K,all); localProg.remove(id); },
     async getProgress(id){ return localProg.get(id); },
@@ -77,6 +98,7 @@ export function demoStore(){
     async getStats(){ return localStats.get(); },
     saveStats(pend){ localStats.add(pend); },
     saveDaily(d,run){ localStats.addDaily(d,run); },
+    async addStats(days,daily){ localStats.add(days); for(const [d,runs] of Object.entries(daily)) runs.forEach(r=>localStats.addDaily(d,r)); },
     // настройки профиля и отметки (приветствие, просмотренная версия) - в браузере
     async getPrefs(){ return LS.get(PREFS_KEY,{}); }, savePrefs(pr){ LS.set(PREFS_KEY,{...LS.get(PREFS_KEY,{}),...pr}); },
     async prefsSure(){ return LS.get(PREFS_KEY,{}); },
@@ -154,6 +176,8 @@ export async function firebaseStore(cfg){
   function stopLive(){ if(!L) return; for(const k of ["mine","shared","prog","stats","prefs"]) try{ L[k].stop(); }catch{} L=null; }
   // ошибка подписки (нет прав, нет сети без кэша) - как раньше: исключение у списков наборов, пустые данные у остального
   const val=async(k,strict)=>{ const x=L&&L[k]; if(!x) return undefined; await x.ready; if(strict&&x.err&&!x.ok) throw x.err; return x.data; };
+  // свой ответ виден сразу, не дожидаясь снимка подписки: счётчики на главной верны и в первую секунду после занятия, и без сети
+  const setProgLive=(id,p)=>{ if(L&&L.prog.ok){ const m=new Map(L.prog.data); m.set(id,normProg(p,id)); L.prog.data=m; } };
   const findLive=id=>L&&(L.mine.data.find(s=>s.id===id)||L.shared.data.find(s=>s.id===id));
   const fresh=new Set();   // наборы по ссылке, уже обновлённые с сервера за этот сеанс
   /* Профиль users/{uid}: e-mail, дата регистрации (из аккаунта), последний вход - только эти поля (firestore.rules).
@@ -202,7 +226,17 @@ export async function firebaseStore(cfg){
       try{ const s=await get(ref); fresh.add(id); return s.exists()?toSet(s):null; }
       catch(e){ if(e.code==="permission-denied") return null; console.error(e); throw netErr(e); }   // закрыт или удалён - «не найден»; иначе - нет связи
     },
-    async saveSet(s){
+    /* Свежая версия набора перед записью правки: с сервера (не дольше LATEST_WAIT_MS), без связи - известная на устройстве.
+       null - набора больше нет, undefined - узнать не удалось (тогда сохраняем, как без интернета). */
+    async latestSet(id){
+      const known=()=>findLive(id)||undefined;
+      if(!navigator.onLine) return known();
+      try{ const d=await Promise.race([F.getDocFromServer(F.doc(db,"sets",id)),sleep(LATEST_WAIT_MS)]); return d?d.exists()?toSet(d):null:known(); }
+      catch(e){ if(e.code==="permission-denied") return null;   // удалённый набор правила базы не отдают
+        console.warn("свежая версия набора",e); return known(); }
+    },
+    async saveSet(s,opts={}){
+      checkSize(s); if(s.id&&"base" in opts) checkBase(await this.latestSet(s.id),opts.base);
       const adm=(me.email||"").toLowerCase()===ADMIN_EMAIL;   // наборы администратора - общие для всех
       const data={title:s.title,description:s.description||"",folder:s.folder||"",lang:s.lang||"auto",...(s.voice===false?{voice:false}:{}),...(s.phrases?{phrases:true}:{}),cards:s.cards,public:adm||!!s.public,shared:adm,
         ownerId:me.uid,createdAt:s.createdAt||Date.now(),updatedAt:Date.now()};
@@ -233,8 +267,9 @@ export async function firebaseStore(cfg){
       if(patch.title!=null) a.title=patch.title;
       if(patch.opened!=null) a.opened=patch.opened;
       const w=F.writeBatch(db); w.set(progDoc(id),a,{merge:true}); if(has(b)) w.set(progDoc(id),b,{merge:true}); bg(w.commit());
+      setProgLive(id,applyPatch(structuredClone(L&&L.prog.data.get(id)||{known:[]}),patch));
     },
-    async resetProgress(id,p){ capPatch(p); if(!me) return localProg.reset(id,p); bg(F.setDoc(progDoc(id),p)); },
+    async resetProgress(id,p){ capPatch(p); if(!me) return localProg.reset(id,p); bg(F.setDoc(progDoc(id),p)); setProgLive(id,structuredClone(p)); },
     async sharedSets(){ const l=await val("shared",true); return l?l.slice():[]; },
     async studying(){
       if(!me) return localProg.list();
@@ -327,6 +362,13 @@ export async function firebaseStore(cfg){
     },
     saveDaily(d,run){ if(!me) return localStats.addDaily(d,run);   // попытки дня копятся списком
       bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),{daily:{[d]:{runs:F.arrayUnion(run)}}},{merge:true})); },
+    /* Статистика из резервной копии: days - сколько прибавить по дням, daily - недостающие результаты тестов.
+       Частями по STATS_PART_DAYS дней: в одной записи Firestore допускает до 500 операций increment/arrayUnion. */
+    async addStats(days,daily){
+      const all=[...new Set([...Object.keys(days),...Object.keys(daily)])].sort();
+      for(let k=0;k<all.length;k+=STATS_PART_DAYS){ const a={days:{},daily:{}};
+        all.slice(k,k+STATS_PART_DAYS).forEach(d=>{ if(days[d]) a.days[d]={n:F.increment(days[d].n),ok:F.increment(days[d].ok)}; if(daily[d]) a.daily[d]={runs:F.arrayUnion(...daily[d])}; });
+        bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),a,{merge:true})); } },
     saveStats(pend){ if(!me) return localStats.add(pend);
       const days={}; for(const [d,v] of Object.entries(pend)) days[d]={n:F.increment(v.n),ok:F.increment(v.ok)};   // прибавляем, а не перезаписываем
       bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),{days},{merge:true})); }

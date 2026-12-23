@@ -96,3 +96,19 @@ export function dupIds(cards){
   (cards||[]).forEach(c=>{ if(!c) return; const o=seen.get(c.id); if(o) out.push({id:c.id,a:o.t,b:c.t}); else seen.set(c.id,c); });
   return out;
 }
+
+/* Прогресс из резервной копии (old) поверх нынешнего (cur): возвращает patch только с тем, чего нет или что свежее.
+   Свежесть карточки: FSRS - по дате последнего повторения, SM-2 - по дню последнего ответа (due - int), ошибки - по missAt.
+   «Знаю» дописывается, только если по карточке нет таких же или более новых данных; звёздочки - добавляются. */
+export function mergeProg(cur,old){
+  const c=normProg(cur), o=normProg(old), g=(p,f)=>p[f]||{}, smDay=r=>r?r.due-r.int:-Infinity, fsAt=x=>x?x.last||0:-Infinity;
+  const patch={knownAdd:[],starAdd:[],srs:{},fsrs:{},miss:{},missAt:{}};
+  for(const [k,v] of Object.entries(g(o,"srs"))) if(smDay(v)>smDay(g(c,"srs")[k])) patch.srs[k]=v;
+  for(const [k,v] of Object.entries(g(o,"fsrs"))) if(fsAt(v)>fsAt(g(c,"fsrs")[k])) patch.fsrs[k]=v;
+  for(const [k,v] of Object.entries(g(o,"miss"))) if(v>(g(c,"miss")[k]||0)&&(g(o,"missAt")[k]||0)>=(g(c,"missAt")[k]||0)) patch.miss[k]=v;
+  for(const [k,v] of Object.entries(g(o,"missAt"))) if(v>(g(c,"missAt")[k]||0)) patch.missAt[k]=v;
+  const known=new Set(c.known), star=new Set(c.starred||[]), touched=k=>!!(g(c,"srs")[k]&&!patch.srs[k]||g(c,"fsrs")[k]&&!patch.fsrs[k]);
+  patch.knownAdd=o.known.filter(k=>!known.has(k)&&!touched(k)); patch.starAdd=(o.starred||[]).filter(k=>!star.has(k));
+  return patch;
+}
+export const emptyPatch=p=>Object.values(p).every(v=>!(Array.isArray(v)?v.length:Object.keys(v).length));

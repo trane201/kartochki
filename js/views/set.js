@@ -1,3 +1,4 @@
+import { askConflict } from "../conflict.js";
 import { dueInfo, forecast7, forecastHtml, fsOf, leech, loadDeck } from "../deck.js";
 import { exportCsv, exportXlsx } from "../files.js";
 import { HANZI, decompHtml, hasPron, hz, loadHanzi, pronHtml } from "../hanzi.js";
@@ -73,7 +74,18 @@ export async function viewSet(id){
       [...tb.querySelectorAll("tr[data-cid]")].slice(i).forEach(bindRow); i+=part.length;
       if(i<deck.cards.length) setTimeout(step,SET_ROWS_PAUSE_MS); else if(settings.decomp) showDecomp(); };
     requestAnimationFrame(()=>setTimeout(step,SET_ROWS_PAUSE_MS)); }   // сначала браузер показывает страницу, потом дорисовываем
-  const saveCards=async cards=>{ const cur=setCache.get(id)||s; const upd={...cur,cards}; await store.saveSet(upd); setCache.set(id,{...upd,updatedAt:Date.now()}); };
+  /* Правка одной карточки вносится в самую свежую версию набора - карточки, изменённые на другом устройстве, остаются.
+     Ту же карточку успели изменить или удалить там - выбирает пользователь. was - карточка до правки (null - новая),
+     change(карточки) возвращает новый список или null (нельзя). false - не сохранено. */
+  const sameCard=(a,b)=>["t","p","d","n"].every(k=>(a[k]||"")===(b[k]||""));
+  const saveCards=async(was,change)=>{
+    const latest=await store.latestSet(id), cur=latest===undefined?setCache.get(id)||s:latest;
+    const now=was&&cur&&cur.cards.find(x=>x.id===was.id);
+    if(!cur||was&&(!now||!sameCard(now,was))){
+      const a=await askConflict({theirs:cur,mine:!cur?"":now?`Эта карточка теперь: ${esc(now.t)} - ${esc(now.d)}.`:"Этой карточки в наборе больше нет.",saveLabel:"Сохранить мою правку",openLabel:"Оставить как там"});
+      if(a!=="mine"){ if(a==="theirs"){ if(cur) setCache.set(id,cur); else setCache.delete(id); route(); } return false; } }
+    const base=cur||s, cards=change(base.cards); if(!cards) return false;
+    const upd={...base,cards}; await store.saveSet(upd); setCache.set(id,{...upd,updatedAt:Date.now()}); return true; };
   const editRow=(tr,c)=>{
     const isNew=!c;
     tr.innerHTML=`<td colspan="3"><div class="cedit">
@@ -87,15 +99,15 @@ export async function viewSet(id){
     tr.querySelector(".e-save").onclick=async()=>{
       const t=tr.querySelector(".e-t").value.trim(), pr=(tr.querySelector(".e-p")?.value||c?.p||"").trim(), d=tr.querySelector(".e-d").value.trim(), n=tr.querySelector(".e-n").value.trim();
       if(!t||!d) return toast(`Нужны ${L.t} и ${L.d}`);
-      const cur=(setCache.get(id)||s).cards;
       const nc={id:c?.id||hash(t+"\u0001"+d+Date.now()),t,d,...(pr?{p:pr}:{}),...(n?{n}:{})};
       const b=tr.querySelector(".e-save"); b.disabled=true;
-      try{ await saveCards(isNew?[...cur,nc]:cur.map(x=>x.id===c.id?nc:x)); }catch(e){ b.disabled=false; return toast(`Не удалось сохранить: ${errText(e)}`); }
+      const put=cards=>cards.some(x=>x.id===nc.id)?cards.map(x=>x.id===nc.id?nc:x):[...cards,nc];
+      try{ if(!await saveCards(c||null,put)){ b.disabled=false; return; } }catch(e){ b.disabled=false; return toast(`Не удалось сохранить: ${errText(e)}`); }
       toast("Сохранено"); viewSet(id);
     };
     const del=tr.querySelector(".e-del"); if(del) del.onclick=async()=>{ if(!confirm(`Удалить карточку «${c.t}»?`)) return;
-      const cur=(setCache.get(id)||s).cards; if(cur.length<=1) return toast("В наборе должна остаться хотя бы одна карточка");
-      try{ await saveCards(cur.filter(x=>x.id!==c.id)); }catch(e){ return toast(`Не удалось удалить: ${errText(e)}`); }
+      const drop=cards=>{ const rest=cards.filter(x=>x.id!==c.id); if(rest.length) return rest; toast("В наборе должна остаться хотя бы одна карточка"); return null; };
+      try{ if(!await saveCards(c,drop)) return; }catch(e){ return toast(`Не удалось удалить: ${errText(e)}`); }
       toast("Карточка удалена"); viewSet(id); };
   };
   const addc=$("#addc"); if(addc) addc.onclick=()=>{ const tr=document.createElement("tr"); $("#ctab tbody").appendChild(tr); addc.style.display="none"; editRow(tr,null); tr.scrollIntoView({block:"center"}); };

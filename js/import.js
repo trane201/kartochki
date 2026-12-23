@@ -1,8 +1,9 @@
 import { detectKind } from "./kinds.js";
 import { loadXLSX, loadXLSXFull, parseCards, parsePhrases, sheetRows, TABLE_HEAD } from "./files.js";
+import { fitCards, splitCards } from "./size.js";
 import { store } from "./state.js";
 import { setCache } from "./store.js";
-import { MAX_CARDS } from "./util.js";
+import { MAX_CARDS, errText, userErr } from "./util.js";
 
 /* ---------- Импорт нескольких наборов: разбор ----------
    Источник (src) - вставленный текст или один файл; он даёт один или несколько «сырых» наборов:
@@ -280,7 +281,7 @@ export async function apkgSource(file){
    items: [{raw, include, title, folder, kind, dup, cards}] - что показано в предпросмотре; mine - свои наборы.
    Набор с тем же названием в той же папке: dup = "add" (новые карточки в существующий, точные дубли пропускаются;
    не помещается в MAX_CARDS - остаток отдельным набором «Название (2)»), "new" (новый набор «Название (2)»), "skip".
-   Набор больше MAX_CARDS делится на части «Название (1)», «Название (2)»… */
+   Набор больше MAX_CARDS или предела базы по размеру (size.js) делится на части «Название (1)», «Название (2)»… */
 export const setKey=(folder,title)=>String(folder||"").trim().toLowerCase()+"\u0001"+String(title||"").trim().toLowerCase();
 const cardKey=c=>c.t+"\u0001"+(c.p||"")+"\u0001"+c.d;
 export function findExisting(mine,folder,title){ const k=setKey(folder,title); return mine.find(s=>setKey(s.folder,s.title)===k)||null; }
@@ -288,7 +289,7 @@ export function buildPlan(items,mine){
   const taken=new Set(mine.map(s=>setKey(s.folder,s.title))), ops=[];
   const uniq=(folder,t,from)=>{ if(from==null&&!taken.has(setKey(folder,t))) return t; for(let k=from||2;;k++){ const x=`${t} (${k})`; if(!taken.has(setKey(folder,x))) return x; } };
   const create=(it,base,cards,split)=>{
-    const parts=[]; for(let i=0;i<cards.length;i+=MAX_CARDS) parts.push(cards.slice(i,i+MAX_CARDS));
+    const parts=splitCards(cards,MAX_CARDS);
     parts.forEach((p,k)=>{ const title=parts.length>1||split?uniq(it.folder,base,split?split+k:k+1):uniq(it.folder,base); taken.add(setKey(it.folder,title));
       ops.push({type:"create",item:it,title,folder:it.folder,cards:p,kind:it.kind}); });
     return parts.length;
@@ -300,7 +301,7 @@ export function buildPlan(items,mine){
     if(ex&&it.dup==="add"){
       const have=new Set(ex.cards.map(cardKey)), used=new Set(ex.cards.map(c=>c.id)), fresh=[];
       it.cards.forEach((c,k)=>{ const key=cardKey(c); if(have.has(key)) return; have.add(key); const x={...c}; if(used.has(x.id)) x.id=x.id+"_n"+k; used.add(x.id); fresh.push(x); });
-      const room=Math.max(0,MAX_CARDS-ex.cards.length), add=fresh.slice(0,room), rest=fresh.slice(room);
+      const room=fitCards(ex,fresh,MAX_CARDS), add=fresh.slice(0,room), rest=fresh.slice(room);
       it.note={skipped:it.cards.length-fresh.length,added:add.length,rest:rest.length};
       if(add.length) ops.push({type:"add",item:it,title:ex.title,folder:ex.folder||"",cards:add,target:ex});
       if(rest.length) it.note.restSets=create(it,it.title,rest,2);
@@ -319,11 +320,15 @@ export async function runPlan(plan,onStep){
     if(onStep) onStep(k,plan.ops.length,o);
     try{
       let id;
-      if(o.type==="add"){ const s=o.target; id=await store.saveSet({...s,cards:[...s.cards,...o.cards]}); }
+      if(o.type==="add"){
+        const now=await store.latestSet(o.target.id), s=now===undefined?o.target:now; if(!s) throw userErr("набор удалён на другом устройстве");   // пока смотрели предпросмотр, набор могли изменить
+        const have=new Set(s.cards.map(cardKey)), ids=new Set(s.cards.map(c=>c.id)), add=o.cards.filter(c=>!have.has(cardKey(c))).map((c,i)=>ids.has(c.id)?{...c,id:c.id+"_m"+i}:c);
+        if(s.cards.length+add.length>MAX_CARDS) throw userErr(`в наборе стало бы больше ${MAX_CARDS} карточек`);
+        id=await store.saveSet({...s,cards:[...s.cards,...add]}); }
       else{ const cards=o.cards.map(({id,t,p,d,n})=>({id,t,d,...(p&&o.kind!=="none"?{p}:{}),...(n?{n}:{})}));
         id=await store.saveSet({title:o.title.slice(0,200),description:"",folder:o.folder.slice(0,80),...kindFields(o.kind),cards,public:false}); }
       setCache.delete(id); res.push({...o,id,ok:true});
-    }catch(e){ res.push({...o,ok:false,err:e.message||String(e)}); }
+    }catch(e){ res.push({...o,ok:false,err:errText(e)}); }
   }
   return res;
 }

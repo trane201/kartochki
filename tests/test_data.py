@@ -4,7 +4,7 @@
 
     python tests/test_data.py [часть …]
 """
-import asyncio, json, sys, time
+import asyncio, datetime, json, sys, time
 from playwright.async_api import async_playwright
 from helpers import DESKTOP, Checks, answer_q, launch
 from fakefb import ADMIN, device, fake_site, server_get, uid_of
@@ -50,7 +50,289 @@ async def part_id(b, url):
     await ctx.close()
 
 
-PARTS = {"id": part_id}
+async def edit_title(pg, url, sid, title, line=None):
+    """Открыть редактор набора и поменять название (и добавить строку карточки), не сохраняя."""
+    await open_page(pg, url, f"#/edit/{sid}", "#sv")
+    await pg.fill("#ti", title)
+    if line: await pg.evaluate("l=>{const t=document.querySelector('#tx'); t.value+='\\n'+l; t.oninput();}", line)
+
+
+async def part_conflict(b, url):
+    """Правка набора на двух устройствах и в двух вкладках: молча чужая правка не теряется."""
+    ctx, pg = await device(b, url, {"sets/s1": fs_set(UA, "Урок")}, user=A)
+    await open_page(pg, url, "#/", ".setcard")
+    # 1. другое устройство изменило набор, пока он открыт в редакторе
+    await edit_title(pg, url, "s1", "Моё название", "王 - wáng - король")
+    remote = fs_set(UA, "Название с телефона", updatedAt=2000); remote["cards"].append({"id": "r1", "t": "木", "p": "mù", "d": "дерево"})
+    await pg.evaluate("d=>window.__fakeRemote('sets/s1',d)", remote); await pg.wait_for_timeout(200)
+    await pg.click("#sv"); dlg = await pg.wait_for_selector("#sheet #cfm", timeout=4000) if await seen(pg, "#sheet #cfm") else None
+    sv = await server_get(pg)
+    check(dlg and sv["sets/s1"]["title"] == "Название с телефона", "набор изменён на другом устройстве: вопрос, чужая правка не перезаписана")
+    if dlg:
+        check("7 карточек" in await pg.inner_text("#sheet"), "в вопросе видно, сколько карточек в новой версии и в правке")
+        await pg.keyboard.press("Escape"); await pg.wait_for_timeout(100)
+        check("Моё название" == await pg.input_value("#ti") and "王" in await pg.input_value("#tx"), "вопрос закрыт - введённое осталось в редакторе")
+        # 2. открыть новую версию: правка показана рядом и возвращается в поля
+        await pg.click("#sv"); await pg.click("#cft"); await pg.wait_for_selector("#draft")
+        check(await pg.input_value("#ti") == "Название с телефона" and "木" in await pg.input_value("#tx"), "«Открыть новую версию» - в полях новая версия")
+        check("王" in await pg.input_value("#drt"), "введённый список сохранён рядом")
+        await pg.click("#drb"); check(await pg.input_value("#ti") == "Моё название" and "王" in await pg.input_value("#tx"), "«Вернуть мою правку» возвращает введённое")
+        # 3. сохранить мою версию
+        await pg.click("#sv"); sv = await wait_server(pg, lambda s: s["sets/s1"]["title"] == "Моё название")
+        check(sv["sets/s1"]["title"] == "Моё название" and any(c["t"] == "王" for c in sv["sets/s1"]["cards"]), "после выбора новой версии сохранение проходит без вопроса")
+    await ctx.close()
+
+    # 4. две вкладки одного браузера, «Сохранить мою версию»
+    ctx, p1 = await device(b, url, {"sets/s1": fs_set(UA, "Урок")}, user=A)
+    await open_page(p1, url, "#/", ".setcard"); await edit_title(p1, url, "s1", "Из первой вкладки")
+    d = fs_set(UA, "Из второй вкладки", updatedAt=3000); await p1.evaluate("d=>window.__fakeRemote('sets/s1',d)", d); await p1.wait_for_timeout(200)
+    await p1.click("#sv")
+    if await seen(p1, "#cfm"):
+        await p1.click("#cfm"); sv = await wait_server(p1, lambda s: s["sets/s1"]["title"] == "Из первой вкладки")
+        check(sv["sets/s1"]["title"] == "Из первой вкладки", "«Сохранить мою версию» сохраняет правку")
+    # 5. набор удалён, пока его правят
+    await edit_title(p1, url, "s1", "Правка удалённого"); await p1.evaluate("window.__fakeRemote('sets/s1',null)"); await p1.wait_for_timeout(200)
+    await p1.click("#sv"); ok = await seen(p1, "#cfm")
+    check(ok and "удалили" in await p1.inner_text("#sheet"), "набор удалён на другом устройстве: вопрос перед сохранением")
+    if ok: await p1.click("#cfm"); sv = await wait_server(p1, lambda s: "sets/s1" in s); check("sets/s1" in sv, "«Всё равно сохранить» создаёт набор снова")
+    check(not p1.errs, f"нет ошибок в консоли {p1.errs[:2]}")
+    await ctx.close()
+
+    # 6. правка одной карточки на странице набора: чужие карточки остаются, та же карточка - вопрос
+    ctx, pg = await device(b, url, {"sets/s1": fs_set(UA, "Урок")}, user=A)
+    await open_page(pg, url, "#/set/s1", "[data-edit]")
+    async def edit_card(cid, val):
+        await pg.click(f"#ctab tr[data-cid='{cid}'] [data-edit]"); await pg.fill(".e-d", val)
+    await edit_card("c0", "вода (моя)")
+    r = fs_set(UA, "Урок", updatedAt=4000); r["cards"][1]["d"] = "огонь (с телефона)"
+    await pg.evaluate("d=>window.__fakeRemote('sets/s1',d)", r); await pg.wait_for_timeout(200)
+    await pg.click(".e-save"); sv = await wait_server(pg, lambda s: s["sets/s1"]["cards"][0]["d"] == "вода (моя)")
+    ds = [c["d"] for c in sv["sets/s1"]["cards"]]
+    check(ds[0] == "вода (моя)" and ds[1] == "огонь (с телефона)", f"правка карточки не затирает другую, изменённую на телефоне {ds[:2]}")
+    await pg.wait_for_selector("#ctab tr[data-cid='c0'] [data-edit]"); await pg.wait_for_timeout(600); await edit_card("c2", "гора (моя)")
+    r = sv["sets/s1"]; r["cards"][2]["d"] = "гора (с телефона)"; r["updatedAt"] = r["updatedAt"] + 5
+    await pg.evaluate("d=>window.__fakeRemote('sets/s1',d)", r); await pg.wait_for_timeout(200)
+    await pg.click(".e-save"); ok = await seen(pg, "#cfm")
+    check(ok and "гора (с телефона)" in await pg.inner_text("#sheet"), "та же карточка изменена на телефоне - вопрос с её новым видом")
+    if ok: await pg.click("#cfm"); sv = await wait_server(pg, lambda s: s["sets/s1"]["cards"][2]["d"] == "гора (моя)"); check(sv["sets/s1"]["cards"][2]["d"] == "гора (моя)", "«Сохранить мою правку» записывает карточку")
+    await ctx.close()
+
+    # 7. без интернета сохранение работает как раньше
+    ctx, pg = await device(b, url, {"sets/s1": fs_set(UA, "Урок")}, user=A)
+    await open_page(pg, url, "#/", ".setcard"); await edit_title(pg, url, "s1", "Без сети"); await ctx.set_offline(True)
+    t0 = time.time(); await pg.click("#sv"); await pg.wait_for_function("location.hash==='#/set/s1'", timeout=4000)
+    check(time.time() - t0 < 2 and not await pg.query_selector("#cfm"), "без интернета сохраняется сразу, без вопросов")
+    await ctx.set_offline(False); sv = await wait_server(pg, lambda s: s["sets/s1"]["title"] == "Без сети"); check(sv["sets/s1"]["title"] == "Без сети", "когда сеть появилась, правка ушла на сервер")
+    await ctx.close()
+
+
+async def seen(pg, sel, timeout=2500):
+    try: await pg.wait_for_selector(sel, timeout=timeout); return True
+    except Exception: return False
+
+
+async def part_size(b, url):
+    """Предел документа Firestore 1 МБ: понятное сообщение до отправки, импорт делит набор."""
+    note = "очень подробная заметка с примерами употребления " * 6   # ~300 букв, 2 байта на букву
+    big = [{"id": f"c{k}", "t": f"слово{k}", "d": f"перевод{k}", "n": note} for k in range(1900)]
+    ctx, pg = await device(b, url, {"sets/s1": fs_set(UA, "Малый")}, user=A)
+    await open_page(pg, url, "#/new", "#sv"); await pg.fill("#ti", "Большой")
+    await pg.evaluate("l=>{const t=document.querySelector('#tx'); t.value=l; t.oninput();}", "\n".join(f"{c['t']} - {c['d']} // {c['n']}" for c in big))
+    await pg.click("#sv"); await pg.wait_for_timeout(700); err = await pg.inner_text("#e") if await pg.query_selector("#e") else ""
+    sv = await server_get(pg)
+    check("слишком большой" in err and "заметки" in err and "разделите" in err.lower(), f"редактор: понятное сообщение о размере ({err[:120]})")
+    check(len([k for k in sv if k.startswith("sets/")]) == 1, "слишком большой набор не отправлен")
+    check(await pg.query_selector("#tx") is not None and len(await pg.input_value("#tx") if await pg.query_selector("#tx") else "") > 100000, "введённый список остался в редакторе")
+    n = await pg.evaluate("""async()=>{ const m=await import('./js/size.js'); return [m.docBytes('дом'),m.docBytes({a:1,b:[true,null,'x']}),m.docBytes({u:undefined})]; }""")
+    check(n == [7, 2 + 8 + 2 + 1 + 1 + 2, 0], f"размер считается по правилам Firestore {n}")
+    # импорт: большой набор делится на части, которые помещаются
+    await pg.evaluate("window.onbeforeunload=null"); await open_page(pg, url, "#/import", "#itx")
+    await pg.evaluate("l=>{const t=document.querySelector('#itx'); t.value=l; t.oninput();}", "# Большой\n" + "\n".join(f"{c['t']} - {c['d']} // {c['n']}" for c in big))
+    await pg.wait_for_selector("#igo:not([disabled])", timeout=8000); await pg.click("#igo"); await pg.wait_for_selector(".impdone", timeout=20000)
+    sv = await wait_server(pg, lambda s: sum(len(v["cards"]) for k, v in s.items() if k.startswith("sets/")) == 1906, 10)
+    sets = [v for k, v in sv.items() if k.startswith("sets/") and v["title"].startswith("Большой")]
+    sizes = [len(json.dumps(v["cards"], ensure_ascii=False).encode()) for v in sets]
+    check(len(sets) >= 2 and sum(len(v["cards"]) for v in sets) == 1900 and max(sizes) < 1.1e6, f"импорт: набор разделён на части, карточки все на месте {[(v['title'], len(v['cards'])) for v in sets]}")
+    # восстановление копии со слишком большим набором: остальные восстанавливаются, про этот - сообщение
+    await open_page(pg, url, "#/", "#rsb")
+    msgs = []; pg.on("dialog", lambda d: msgs.append(d.message))
+    data = {"app": "kartochki", "version": 1, "sets": [{"title": "Огромный", "cards": big, "progress": {}}, {"title": "Обычный", "cards": big[:3], "progress": {}}]}
+    await pg.set_input_files("#rsf", {"name": "k.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
+    sv = await wait_server(pg, lambda s: any(v.get("title") == "Обычный" for v in s.values() if isinstance(v, dict)), 6); await pg.wait_for_timeout(300)
+    t = [v.get("title") for k, v in sv.items() if k.startswith("sets/")]
+    check("Обычный" in t and "Огромный" not in t and any("Огромный" in m and "слишком большой" in m for m in msgs), f"восстановление копии: слишком большой набор назван в сообщении, остальные восстановлены")
+    await ctx.close()
+
+
+DAY = 86400000
+fs = lambda last, due, **x: {"due": due, "stab": 5, "diff": 5, "reps": 3, "lapses": 0, "state": 2, "last": last, "step": 0, **x}
+sm = lambda due, i=3: {"reps": 3, "int": i, "ease": 2.5, "lapses": 0, "due": due}
+
+
+async def restore(pg, data):
+    await pg.set_input_files("#rsf", {"name": "k.json", "mimeType": "application/json", "buffer": json.dumps(data).encode()})
+
+
+async def part_backup(b, url):
+    """Полная копия: статистика, настройки, «Предложения», прогресс выданных наборов; восстановление ничего не удваивает и не затирает."""
+    now = int(time.time() * 1000); td = now // DAY; ds = lambda k: time.strftime("%Y-%m-%d", time.gmtime((td - k) * 86400))
+    ADM = uid_of(ADMIN); P = f"users/{UA}/progress/"
+    run = {"mode": "normal", "n": 30, "acc": 80, "retN": 1, "retOk": 1, "t": 111}
+    server = {"sets/s1": fs_set(UA, "Свой"), "sets/ph1": fs_set(UA, "Мои фразы", [{"id": "f1", "t": "我叫萨沙。", "d": "Меня зовут Саша."}], phrases=True),
+              "sets/adm1": fs_set(ADM, "Выданный", public=True, shared=True), "sets/adm2": fs_set(ADM, "Второй выданный", public=True, shared=True),
+              f"access/{UA}": {"sets": ["adm1", "adm2"]},
+              P + "s1": {"known": ["c0"], "srs": {"c0": sm(td + 2)}, "fsrs": {"c0": fs(now - DAY, now + 5 * DAY)}, "miss": {"c1": 2}, "missAt": {"c1": td}, "starred": ["c2"]},
+              P + "adm1": {"known": ["c0", "c1"], "srs": {"c0": sm(td + 2), "c1": sm(td + 1)}, "fsrs": {"c0": fs(now - 2 * DAY, now), "c1": fs(now - 2 * DAY, now)}, "title": "Выданный", "opened": 5},
+              P + "adm2": {"known": ["c3"], "title": "Второй выданный", "opened": 5},
+              P + "_phrases": {"known": ["s001", "ph1~f1"], "srs": {"s001": sm(td + 1), "ph1~f1": sm(td + 1)}},
+              f"users/{UA}/meta/stats": {"days": {ds(1): {"n": 20, "ok": 15}, ds(3): {"n": 7, "ok": 7}}, "daily": {ds(1): {"runs": [run]}}},
+              f"users/{UA}/meta/prefs": {"welcomeSeen": True, "seenVersion": "999"}}
+    ctx, pg = await device(b, url, server, user=A, settings={"nOpts": "8", "sound": False})
+    await open_page(pg, url, "#/", "#bk")
+    await pg.evaluate("localStorage.setItem('kartochki_phrases_opts',JSON.stringify({known:'learned',off:['ph1']}))")
+    async with pg.expect_download() as dl: await pg.click("#bk")
+    data = json.load(open(await (await dl.value).path(), encoding="utf-8"))
+    check(data.get("version") == 2 and len(data["sets"]) == 2, "копия версии 2, свои наборы на месте")
+    check(data.get("stats", {}).get("days", {}).get(ds(1)) == {"n": 20, "ok": 15} and data.get("stats", {}).get("daily"), "в копии есть статистика")
+    check(data.get("settings", {}).get("nOpts") == "8" and "kartochki_phrases_opts" in data.get("opts", {}), "в копии есть настройки")
+    check("ph1~f1" in str(data.get("phrases")), "в копии есть прогресс «Предложений»")
+    check({x["id"] for x in data.get("others", [])} == {"adm1", "adm2"}, "в копии есть прогресс выданных наборов")
+    check("AIza" not in json.dumps(data) and A not in json.dumps(data), "в копии нет почты и ключа")
+    if data.get("version") != 2: return await ctx.close()
+
+    # восстановление в тот же аккаунт: ничего не удвоилось; более свежее не затёрто; доступ ко второму набору отозван
+    sv = await server_get(pg); sv[P + "adm1"]["fsrs"]["c0"] = fs(now - 1000, now + 9 * DAY, reps=9); sv[P + "adm1"]["srs"]["c0"] = sm(td + 9); sv[P + "adm1"]["known"] = ["c1"]
+    del sv[P + "adm1"]["fsrs"]["c1"]; sv[f"users/{UA}/meta/stats"]["days"][ds(1)] = {"n": 25, "ok": 18}; sv[f"users/{UA}/meta/stats"]["days"].pop(ds(3))
+    sv[f"access/{UA}"] = {"sets": ["adm1"], "revoked": ["adm2"]}; del sv[P + "adm2"]
+    await ctx.close(); ctx, pg = await device(b, url, sv, user=A); msgs = []; pg.on("dialog", lambda d: msgs.append(d.message))
+    await open_page(pg, url, "#/", "#rsb"); await restore(pg, data)
+    ok = lambda s: ds(3) in s[f"users/{UA}/meta/stats"]["days"] and len([k for k in s if k.startswith("sets/")]) == 6
+    s1 = await wait_server(pg, ok, 8); await pg.wait_for_timeout(400); s1 = await server_get(pg); st = s1[f"users/{UA}/meta/stats"]
+    check(st["days"][ds(1)] == {"n": 25, "ok": 18} and st["days"][ds(3)] == {"n": 7, "ok": 7} and len(st["daily"][ds(1)]["runs"]) == 1, f"статистика не удвоилась, недостающий день добавлен {st}")
+    p1 = s1[P + "adm1"]
+    check(p1["fsrs"]["c0"]["reps"] == 9 and p1["srs"]["c0"]["due"] == td + 9 and "c0" not in p1["known"], "более свежий прогресс выданного набора не затёрт")
+    check("c1" in p1["fsrs"], "недостающий прогресс выданного набора восстановлен")
+    check(P + "adm2" not in s1 and any("Второй выданный" in m and "недоступен" in m for m in msgs), "прогресс забранного набора не восстановлен, об этом сказано")
+    nid = {v["title"]: k[5:] for k, v in s1.items() if k.startswith("sets/") and k[5:] not in ("s1", "ph1", "adm1", "adm2")}
+    pr = s1.get(P + nid.get("Свой", "-"), {})
+    check(pr.get("known") == ["c0"] and pr.get("starred") == ["c2"] and pr.get("fsrs", {}).get("c0"), "свой набор восстановлен с прогрессом")
+    check(f"{nid['Мои фразы']}~f1" in s1[P + "_phrases"]["srs"], "прогресс своих фраз привязан к восстановленному набору")
+    opt = await pg.evaluate("[JSON.parse(localStorage.kartochki_settings).nOpts, JSON.parse(localStorage.kartochki_phrases_opts).off]")
+    check(opt[0] == "8" and nid["Мои фразы"] in opt[1], f"настройки восстановлены {opt}")
+    await restore(pg, data); await wait_server(pg, lambda s: len([k for k in s if k.startswith("sets/")]) == 8, 8); await pg.wait_for_timeout(500)
+    s2 = await server_get(pg); check(s2[f"users/{UA}/meta/stats"] == st and s2[P + "adm1"]["fsrs"] == p1["fsrs"], "повторное восстановление статистику и прогресс не меняет")
+    check(not pg.errs, f"нет ошибок в консоли {pg.errs[:2]}")
+    # старый файл (версия 1)
+    old = {"app": "kartochki", "version": 1, "sets": [{"title": "Старая копия", "lang": "zh", "cards": server["sets/s1"]["cards"], "progress": {"known": ["c1"]}}]}
+    await restore(pg, old); s3 = await wait_server(pg, lambda s: any(v.get("title") == "Старая копия" for v in s.values() if isinstance(v, dict)), 6)
+    k = next((k[5:] for k, v in s3.items() if isinstance(v, dict) and v.get("title") == "Старая копия" and k.startswith("sets/")), None)
+    await pg.wait_for_timeout(300); s3 = await server_get(pg); check(k and s3.get(P + k, {}).get("known") == ["c1"], "файл версии 1 читается")
+    # испорченный файл не ломает страницу
+    for bad in ([], {"version": 2, "sets": "x", "stats": 5, "phrases": [], "opts": {"kartochki_phrases_opts": 3}, "settings": {"nOpts": {}}}): await restore(pg, bad); await pg.wait_for_timeout(200)
+    check(not pg.errs and await pg.query_selector("#bk") is not None, f"испорченная копия: без ошибок {pg.errs[:2]}")
+    await ctx.close()
+
+
+async def start(pg, url, h, sel="#go"):
+    await open_page(pg, url, h, sel); await pg.click(sel); await pg.wait_for_selector("#qp")
+
+
+async def device_tz(b, url, data, tz, at):
+    """Устройство в часовом поясе tz с часами at (местное время)."""
+    new = b.new_context
+    async def nc(**k): return await new(**{**k, "timezone_id": tz})
+    b.new_context = nc
+    try: ctx, pg = await device(b, url, data, user=A)
+    finally: b.new_context = new
+    await set_clock(pg, at); return ctx, pg
+
+
+async def set_clock(pg, at): await pg.clock.set_system_time(datetime.datetime.fromisoformat(at))
+
+
+async def part_dates(b, url):
+    """Смена дня во время занятия, перевод часов, летнее время, крайние часовые пояса."""
+    P = f"users/{UA}/progress/s1"
+    # полночь во время занятия (Москва)
+    ctx, pg = await device_tz(b, url, {"sets/s1": fs_set(UA)}, "Europe/Moscow", "2026-05-10T23:59:00+03:00")
+    await start(pg, url, "#/study/s1/test")
+    for _ in range(2): await answer_q(pg, lambda c: True)
+    await set_clock(pg, "2026-05-11T00:01:00+03:00")
+    while await answer_q(pg, lambda c: True): pass
+    await pg.evaluate("location.hash='#/'"); sv = await wait_server(pg, lambda s: sum(d["n"] for d in s.get(f"users/{UA}/meta/stats", {}).get("days", {}).values()) == 6)
+    d = sv.get(f"users/{UA}/meta/stats", {}).get("days", {})
+    check(d.get("2026-05-10") == {"n": 2, "ok": 2} and d.get("2026-05-11") == {"n": 4, "ok": 4}, f"полночь во время занятия: ответы разнесены по дням {d}")
+    check(len(sv[P]["fsrs"]) == 6 and not pg.errs, f"полночь во время занятия: прогресс по всем карточкам, ошибок нет {pg.errs[:1]}")
+    # часы переведены назад на два дня: занятие идёт, дата последнего повторения не в будущем
+    await set_clock(pg, "2026-05-09T12:00:00+03:00"); await pg.reload(); await start(pg, url, "#/study/s1/test")
+    while await answer_q(pg, lambda c: True): pass
+    await pg.evaluate("location.hash='#/'"); sv = await wait_server(pg, lambda s: s[f"users/{UA}/meta/stats"]["days"].get("2026-05-09", {}).get("n") == 6)
+    lim = datetime.datetime.fromisoformat("2026-05-09T12:10:00+03:00").timestamp() * 1000
+    check(sv[f"users/{UA}/meta/stats"]["days"].get("2026-05-09", {}).get("n") == 6 and all(x["last"] <= lim for x in sv[P]["fsrs"].values()) and not pg.errs, f"часы переведены назад: ответы приняты, даты не в будущем {pg.errs[:1]}")
+    await ctx.close()
+    # крайние пояса и переход на летнее и зимнее время: «Повторение» сегодня - завтра карточки ждут
+    for tz, at, nxt in [("Pacific/Honolulu", "2026-03-10T23:30:00-10:00", "2026-03-11T08:00:00-10:00"), ("Pacific/Tongatapu", "2026-03-10T00:20:00+13:00", "2026-03-11T00:10:00+13:00"),
+                        ("Europe/Berlin", "2026-03-28T23:30:00+01:00", "2026-03-29T08:00:00+02:00"), ("Europe/Berlin", "2026-10-24T23:30:00+02:00", "2026-10-25T08:00:00+01:00")]:
+        ctx, pg = await device_tz(b, url, {"sets/s1": fs_set(UA)}, tz, at)
+        await start(pg, url, "#/study/s1/test")
+        while await answer_q(pg, lambda c: True): pass
+        days = await pg.evaluate("""async nxt=>{ const s=await import('./js/srs.js'), u=await import('./js/util.js'); const t=u.today(), g=s.nextSrs(null,2); return {t:u.dayStr(t), due:u.dayStr(g.due), ms:s.fsDay(s.dayMs(t))-t}; }""", nxt)
+        await set_clock(pg, nxt); t2 = await pg.evaluate("import('./js/util.js').then(u=>u.dayStr(u.today()))")
+        check(days["t"] == at[:10] and days["due"] == nxt[:10] == t2 and days["ms"] == 0 and not pg.errs, f"{tz} {at[:10]}: день местный, «завтра» - завтра {days} {t2} {pg.errs[:1]}")
+        await ctx.close()
+
+
+async def part_sync(b, url):
+    """Ответы офлайн на двух устройствах; набор удалён или доступ отозван во время занятия; выход и вход под другим пользователем."""
+    P = f"users/{UA}/progress/s1"; ST = f"users/{UA}/meta/stats"; base = {"sets/s1": fs_set(UA)}
+    # два устройства без сети отвечают на один набор: первое - верно на всё, второе - ошибается на c0 и c1
+    async def offline_session(decide):
+        ctx, pg = await device(b, url, base, user=A); await open_page(pg, url, "#/", ".setcard"); await start(pg, url, "#/study/s1/test")
+        await ctx.set_offline(True)
+        while await answer_q(pg, decide): pass
+        return ctx, pg
+    c1, p1 = await offline_session(lambda c: True)
+    c2, p2 = await offline_session(lambda c: c not in ("c0", "c1"))
+    await c1.set_offline(False); s1 = await wait_server(p1, lambda s: s.get(ST, {}).get("days") and P in s)
+    for k in (P, ST): await p2.evaluate("([k,d])=>window.__fakeRemote(k,d)", [k, s1.get(k)])
+    await c2.set_offline(False); s2 = await wait_server(p2, lambda s: sum(d["n"] for d in s.get(ST, {}).get("days", {}).values()) == 12 and s.get(P, {}).get("miss"))
+    d = list(s2[ST]["days"].values())
+    check(sum(x["n"] for x in d) == 12 and sum(x["ok"] for x in d) == 10, f"офлайн на двух устройствах: счётчики сложились {d}")
+    check(set(s2[P]["fsrs"]) == {f"c{k}" for k in range(6)} and s2[P].get("miss") == {"c0": 1, "c1": 1}, "офлайн на двух устройствах: прогресс объединён по карточкам")
+    await c1.close(); await c2.close()
+
+    # набор удалён на другом устройстве посреди занятия
+    ctx, pg = await device(b, url, base, user=A); await open_page(pg, url, "#/", ".setcard"); await start(pg, url, "#/study/s1/test"); await answer_q(pg, lambda c: True)
+    await pg.evaluate(f"window.__fakeRemote('sets/s1',null); window.__fakeRemote('{P}',null)"); await pg.wait_for_timeout(200)
+    n = 1
+    while await answer_q(pg, lambda c: True): n += 1
+    check(n == 6 and not pg.errs, f"набор удалён во время занятия: занятие доходит до итога ({n}) {pg.errs[:1]}")
+    await pg.evaluate("location.hash='#/'"); await pg.wait_for_timeout(900)
+    check(await pg.query_selector(".setcard[data-id='s1']") is None and "Набор" not in await pg.inner_text("#sets") and not pg.errs, "после удаления набора на главной его нет")
+    await ctx.close()
+
+    # доступ к общему набору отозван посреди занятия: занятие продолжается, прогресс остаётся
+    ADM = uid_of(ADMIN); PA = f"users/{UA}/progress/adm1"
+    ctx, pg = await device(b, url, {"sets/adm1": fs_set(ADM, "Общий", public=True, shared=True), f"access/{UA}": {"sets": ["adm1"]}}, user=A)
+    await open_page(pg, url, "#/", ".setcard"); await start(pg, url, "#/study/adm1/test"); await answer_q(pg, lambda c: True)
+    await pg.evaluate("window.__fakeRemote('access/%s',{sets:[],revoked:['adm1']})" % UA); await pg.wait_for_timeout(200); n = 1
+    while await answer_q(pg, lambda c: True): n += 1
+    await pg.evaluate("location.hash='#/'"); sv = await wait_server(pg, lambda s: len(s.get(PA, {}).get("fsrs", {})) == 6); await pg.wait_for_timeout(400)
+    check(n == 6 and len(sv.get(PA, {}).get("fsrs", {})) == 6 and "Общий" not in await pg.inner_text("#sets") and not pg.errs, f"доступ отозван во время занятия: ответы сохранены, набора на главной нет {pg.errs[:1]}")
+    await ctx.close()
+
+    # вход под другим пользователем (в соседней вкладке) с несохранёнными ответами
+    B = "boris@example.com"; UB = uid_of(B)
+    for via_out in (False, True):
+        ctx, pg = await device(b, url, {**base, "sets/b1": fs_set(UB, "Набор Бориса")}, user=A); await open_page(pg, url, "#/", ".setcard"); await start(pg, url, "#/study/s1/test"); await answer_q(pg, lambda c: True)
+        await pg.evaluate("""async ([mail,out])=>{ const m=await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js'); if(out) await m.signOut(); await m.signInWithEmailAndPassword({},mail); }""", [B, via_out])
+        await pg.evaluate("location.hash='#/'"); await pg.wait_for_selector(".setcard[data-id='b1']", timeout=5000); await pg.wait_for_timeout(2600); sv = await server_get(pg)
+        mine = [k for k in sv if k.startswith(f"users/{UB}/progress/")]
+        check(not mine and not sv.get(f"users/{UB}/meta/stats", {}).get("days"), f"другой пользователь{' после выхода' if via_out else ''}: чужие ответы к нему не попали {mine}")
+        await ctx.close()
+
+
+PARTS = {"id": part_id, "conflict": part_conflict, "size": part_size, "backup": part_backup, "dates": part_dates, "sync": part_sync}
 
 
 async def main():

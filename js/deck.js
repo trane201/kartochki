@@ -3,7 +3,7 @@ import { alive } from "./router.js";
 import { settings } from "./settings.js";
 import { FSL, FSRS_LEECH, fsDay, fsFromCard, fsFromSm2, fsToCard, fsrsApi } from "./srs.js";
 import { store, user } from "./state.js";
-import { getSetC, mySetsC } from "./store.js";
+import { getSetC, mySetsC, saveProgressAs } from "./store.js";
 import { PROGRESS_SAVE_MS, app, plural, today } from "./util.js";
 
 /* ---------- Колода: один или несколько наборов + прогресс ---------- */
@@ -13,7 +13,7 @@ export async function resolveIds(idsStr){
   return [...new Set([...m.map(s=>s.id),...studying.map(s=>s.id)])];
 }
 export async function loadDeck(idsStr, starOnly){
-  const lv=alive();
+  const lv=alive(), uid=user?user.uid:null;
   const ids=await resolveIds(idsStr);
   const sets=(await Promise.all(ids.map(id=>getSetC(id,ids.length>1)))).filter(Boolean);   // из нескольких наборов недоступные пропускаем
   if(!sets.length){ if(lv()) notFound(); return null; }
@@ -36,7 +36,7 @@ export async function loadDeck(idsStr, starOnly){
     if(d.miss.size){ patch.miss=Object.fromEntries([...d.miss].map(x=>[x,p.miss[x]||0]));
       const at=[...d.miss].filter(x=>p.missAt[x]!=null); if(at.length) patch.missAt=Object.fromEntries(at.map(x=>[x,p.missAt[x]])); }
     if(!own[sid]){ patch.title=s.title; patch.opened=Date.now(); }
-    store.saveProgress(sid,patch); };
+    saveProgressAs(uid,sid,patch); };
   const deck={
     ids:sets.map(s=>s.id), sets, cards, ...deckKinds(cards), progs, idsStr, starOnly:!!starOnly, q:starOnly?"/star":"",
     title: (idsStr==="all"?"Все наборы":sets.length===1?sets[0].title:plural(sets.length,"набор","набора","наборов"))+(starOnly?" · ★":""),

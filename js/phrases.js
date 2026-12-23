@@ -6,7 +6,7 @@ import { SYL_RE, toneHtml } from "./pinyin.js";
 import { loadHandFont, settings } from "./settings.js";
 import { FSL, fsDay, fsFromCard, fsFromSm2, fsToCard, fsrsApi, nextSrs } from "./srs.js";
 import { store, user } from "./state.js";
-import { PH_PROG, mySetsC, sharedSetsC } from "./store.js";
+import { PH_PROG, mySetsC, saveProgressAs, sharedSetsC } from "./store.js";
 export { PH_PROG };   // запись прогресса (не набор: в списках наборов её нет, isSvcProg)
 import { canSpeak, spkBtn, voiceOk } from "./tts.js";
 import { LS, PROGRESS_SAVE_MS, esc, shuffle, today, toast } from "./util.js";
@@ -221,7 +221,7 @@ export async function phDaily(){
 /* ---------- Прогресс «Предложений» ---------- */
 // «колода» для runQuiz/runBetaQuiz: состояние FSRS и SM-2 по id предложения; первый ответ в занятии обновляет SM-2 и «выучено»
 export async function phDeck(){
-  const p=await store.getProgress(PH_PROG);
+  const uid=user?user.uid:null, p=await store.getProgress(PH_PROG);
   const pr={known:new Set(p.known||[]),srs:p.srs||{},fsrs:p.fsrs||{},miss:p.miss||{},missAt:p.missAt||{}};
   const dirty={known:new Set(),srs:new Set(),fsrs:new Set(),miss:new Set()}, first=new Set();
   let timer=null;
@@ -231,7 +231,7 @@ export async function phDeck(){
     if(dirty.fsrs.size) patch.fsrs=Object.fromEntries([...dirty.fsrs].map(x=>[x,pr.fsrs[x]]));
     if(dirty.miss.size){ patch.miss=Object.fromEntries([...dirty.miss].map(x=>[x,pr.miss[x]||0])); patch.missAt=Object.fromEntries([...dirty.miss].filter(x=>pr.missAt[x]!=null).map(x=>[x,pr.missAt[x]])); }
     Object.values(dirty).forEach(s=>s.clear());
-    if(Object.keys(patch).length) store.saveProgress(PH_PROG,patch); };
+    if(Object.keys(patch).length) saveProgressAs(uid,PH_PROG,patch); };
   const mark=(k,id)=>{ dirty[k].add(id); clearTimeout(timer); timer=setTimeout(flush,PROGRESS_SAVE_MS); };
   return {title:"Предложения",back:"#/phrases",backLabel:"К предложениям",cards:[],progs:{},noStar:true,kind:"zh",hasZh:true,phrases:true,pr,
     isStar:()=>false,toggleStar:()=>false,isKnown:c=>pr.known.has(c.id),setKnown(){},
