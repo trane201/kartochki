@@ -1,11 +1,11 @@
 import { loadDeck } from "./deck.js";
-import { cleanup, setAfterLogin, setCleanup, store, user } from "./state.js";
+import { alive, cleanup, nextPage, setAfterLogin, setCleanup, store, user } from "./state.js";
 import { settings } from "./settings.js";
 import { loadFSRS } from "./srs.js";
 import { flushSaves } from "./saver.js";
 import { setCache } from "./store.js";
-import { closeSheet, loading, openSheet, sheetOpen } from "./ui.js";
-import { $, PREFETCH_DELAY_MS, SOFT_REFRESH_MS, app, errText, esc, toast } from "./util.js";
+import { closeSheet, loading, openSheet } from "./ui.js";
+import { $, PREFETCH_DELAY_MS, SOFT_REFRESH_MS, app, errText, esc, toast, sheetOpen } from "./util.js";
 import { viewHome } from "./views/home.js";
 
 /* Страницы и тренажёры загружаются по требованию: на первом экране (главная) их код не нужен */
@@ -50,8 +50,6 @@ window.addEventListener("offline",()=>{ renderHeader(); toast("Нет интер
 /* ---------- Маршруты ---------- */
 // уход со страницы: снять обработчики, дописать прогресс; ошибка здесь не должна мешать переходу, но в журнал попадает
 export function runCleanup(){ const f=cleanup; setCleanup(null); if(f) try{ f(); }catch(e){ console.error("уход со страницы",e); } flushSaves(); }
-export let routeId=0;
-export const alive=()=>{ const r=routeId; return ()=>r===routeId; };   // отложенные действия выполняются, только если страница не сменилась
 export let leaveGuard=null, curHash=location.hash;   // leaveGuard() -> true (или текст вопроса), если на странице есть несохранённые изменения
 export const setLeaveGuard=f=>{ leaveGuard=f; };
 window.addEventListener("beforeunload",e=>{ if(leaveGuard&&leaveGuard()){ e.preventDefault(); e.returnValue=""; } });
@@ -80,7 +78,7 @@ function stays(){
 function leavePage(){
   leaveGuard=null; closeSheet(); clearTimeout(scrollT);
   const onb=document.getElementById("onb"); if(onb){ onb.remove(); document.documentElement.classList.remove("sheet-open"); }
-  routeId++; loading.quiet=false; runCleanup();
+  nextPage(); loading.quiet=false; runCleanup();
 }
 // прокрутка «как было»: длинный список дорисовывается частями - повторяем, пока страница не станет достаточно длинной
 function restoreScroll(y,live){

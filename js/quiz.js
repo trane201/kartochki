@@ -4,17 +4,16 @@ import { HANZI, compsOf, decompHtml, fitOpts, hwBtn, hz, hzPy, isZhCard, pronHtm
 import { inLang, labels } from "./kinds.js";
 import { NUM_KEYS_D, NUM_PY, buildHtml, joinPy, makeNumQ } from "./numbers.js";
 import { answerMatches, enMatch, isPinyin, normAns, pHtml, pinyinKey, toneHtml, toneOptions, toneable } from "./pinyin.js";
-import { alive } from "./router.js";
 import { flushSaves } from "./saver.js";
-import { settings } from "./settings.js";
+import { settings, nOpts } from "./settings.js";
 import { sfx } from "./sfx.js";
 import { fsRating } from "./srs.js";
-import { cleanup, setCleanup } from "./state.js";
+import { cleanup, setCleanup, alive } from "./state.js";
 import { reportErr, setErrCtx } from "./errors.js";
 import { recordAnswer } from "./stats.js";
 import { SPK_SVG, autoSay, canHear, canSpeak, langFor, speak, spkBtn } from "./tts.js";
-import { SB, backLabel, bindSeg, fitTop, gearBtn, groupSettings, modeHead, nOpts, nSeg, noTypes, openSheet, sheetOpen, soundSeg, starHtml, topLink, wireStar } from "./ui.js";
-import { $, $$, LS, app, esc, shuffle, toast } from "./util.js";
+import { SB, backLabel, bindSeg, fitTop, gearBtn, groupSettings, modeHead, nSeg, noTypes, openSheet, soundSeg, starHtml, topLink, wireStar } from "./ui.js";
+import { $, $$, LS, app, esc, shuffle, toast, sheetOpen } from "./util.js";
 
 /* ---------- Типы вопросов ---------- */
 export const QT={

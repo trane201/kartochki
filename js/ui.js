@@ -37,7 +37,6 @@ export const GLOBAL_KEYS=new Set(["hwMode","beta","hzInput","hand","front","pron
 export const bindSeg=(obj,onChange,root=document)=>$$("[data-o]",root).forEach(b=>b.onclick=()=>{ const k=b.dataset.o, v=b.dataset.v, val=v==="true"?true:v==="false"?false:v;
   const target=GLOBAL_KEYS.has(k)?settings:obj; target[k]=val; if(target===settings) saveSettings(); onChange(k); });
 
-export const nOpts=()=>Math.max(2,+settings.nOpts||6);   // сколько вариантов показывать в вопросах с выбором
 export const optsSeg=()=>`<label>Вариантов ответа</label>${seg(settings,"nOpts",[["4","4"],["6","6"],["8","8"]])}`;
 /* Блоки настроек - общие для экранов «Начать», бесконечного режима и панели-шестерёнки во время занятия */
 const noZh=deck=>!!deck&&deck.hasZh===false;
@@ -115,7 +114,6 @@ export function openSheet(render, onClose, o={}){
 export function closeSheet(){ closeTip(); const w=$("#sheet"); if(!w) return; w.remove(); document.documentElement.classList.remove("sheet-open"); closeSheet.cur=null;
   document.dispatchEvent(new Event("kartochki:resume")); }
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&closeSheet.cur){ e.preventDefault(); e.stopImmediatePropagation(); closeSheet.cur(); } },true);
-export function sheetOpen(){ return !!document.getElementById("sheet"); }
 /* Раскладывает подряд идущие настройки контейнера по группам .sgroup (линия между ними - в CSS).
    Новая группа - с подписи настройки (label), группы видов вопросов (.etype), заголовка (h3) или [data-sgroup];
    после заголовка h3 («Общие») всё до следующего заголовка - одна группа; подпись без своих кнопок

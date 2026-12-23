@@ -12,3 +12,7 @@ export const setUser = v => { user = v; };
 export const setCleanup = f => { cleanup = f; };
 export const setAfterLogin = h => { afterLogin = h; };
 export const isAdmin = () => !!user && (user.email||"").toLowerCase()===ADMIN_EMAIL;
+// номер открытой страницы: отложенные действия (таймеры, ответы сервера) выполняются, только если страница не сменилась
+let pageNo = 0;
+export const nextPage = () => { pageNo++; };   // только route()
+export const alive = () => { const n=pageNo; return ()=>n===pageNo; };

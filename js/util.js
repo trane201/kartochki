@@ -51,4 +51,5 @@ export const tzMs = () => new Date().getTimezoneOffset()*6e4;
 export const today = () => Math.floor((Date.now()-tzMs())/864e5);              // номер текущего дня (локально)
 export const dayStr = n => new Date(n*864e5).toISOString().slice(0,10);         // номер дня -> "2026-11-24"
 export const fmtDay = n => new Date(n*864e5).toLocaleDateString("ru-RU",{day:"numeric",month:"short",timeZone:"UTC"});
-
+// открыта ли панель снизу (openSheet в ui.js): пока открыта, горячие клавиши и автоозвучка занятия молчат
+export function sheetOpen(){ return !!document.getElementById("sheet"); }

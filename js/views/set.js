@@ -3,9 +3,9 @@ import { dueInfo, forecast7, forecastHtml, fsOf, leech, loadDeck } from "../deck
 import { exportCsv, exportXlsx } from "../files.js";
 import { HANZI, decompHtml, hasPron, hz, loadHanzi, pronHtml } from "../hanzi.js";
 import { kindName, labels, setLabel } from "../kinds.js";
-import { alive, route } from "../router.js";
+import { route } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
-import { store, user } from "../state.js";
+import { store, user, alive } from "../state.js";
 import { emptyProgress, setCache } from "../store.js";
 import { LANG_RU, canSpeak, spkBtn, voiceOk, voicesReady } from "../tts.js";
 import { STAR_MODES, betaToggle, bindSeg, hasCJK, loading, modeOk, modesFor, noteHtml, seg, starHtml, tipBtn, switchStar } from "../ui.js";

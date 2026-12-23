@@ -1,8 +1,8 @@
 import { forecast7, forecastHtml, progDue, progFs } from "../deck.js";
 import { pronHtml } from "../hanzi.js";
-import { alive, needAuth } from "../router.js";
+import { needAuth } from "../router.js";
 import { settings } from "../settings.js";
-import { store, user } from "../state.js";
+import { store, user, alive } from "../state.js";
 import { flushStats, stats, statsReady, streak } from "../stats.js";
 import { getSetC, mySetsC } from "../store.js";
 import { closeSheet, loading } from "../ui.js";

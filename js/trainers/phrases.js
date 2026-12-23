@@ -2,10 +2,10 @@ import { beta, runBetaQuiz } from "../beta.js";
 import { PH_MIN, PH_TYPES, canListen, hintHtml, makePhQ, namesHtml, phCard, phDeck, phDue, phLoad, phOff, phOpt, phOrder, phTypesFor, savePhOpt, setPhOff } from "../phrases.js";
 import { isPhraseSet } from "../kinds.js";
 import { renderResult, runQuiz } from "../quiz.js";
-import { alive } from "../router.js";
 import { loadFSRS } from "../srs.js";
 import { SB, bindSeg, groupSettings, loading, seg, soundSeg, tipBtn } from "../ui.js";
 import { $, $$, app, esc, plural, toast } from "../util.js";
+import { alive } from "../state.js";
 
 /* ---------- Раздел «Предложения» (#/phrases) и занятие (#/phrases/go) ---------- */
 const PH_N=[["10","10"],["20","20"],["30","30"]];

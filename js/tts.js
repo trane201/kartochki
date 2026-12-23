@@ -1,7 +1,6 @@
-import { alive } from "./router.js";
 import { settings } from "./settings.js";
-import { sheetOpen } from "./ui.js";
-import { $$, esc, toast } from "./util.js";
+import { $$, esc, toast, sheetOpen } from "./util.js";
+import { alive } from "./state.js";
 
 /* ---------- Озвучка ---------- */
 export const canSpeak = "speechSynthesis" in window;

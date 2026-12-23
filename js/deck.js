@@ -1,8 +1,7 @@
 import { kindTts, setKind, setVoice } from "./kinds.js";
-import { alive } from "./router.js";
 import { settings } from "./settings.js";
 import { FSL, FSRS_LEECH, fsDay, fsFromCard, fsFromSm2, fsToCard, fsrsApi } from "./srs.js";
-import { store, user } from "./state.js";
+import { store, user, alive } from "./state.js";
 import { getSetC, mySetsC, saveProgressAs } from "./store.js";
 import { saveSoon } from "./saver.js";
 import { PROGRESS_SAVE_MS, STAR_SAVE_MS, app, plural, today } from "./util.js";

@@ -1,6 +1,5 @@
 import { viewFeedbackAdmin } from "./feedback.js";
-import { alive } from "./router.js";
-import { isAdmin, store } from "./state.js";
+import { isAdmin, store, alive } from "./state.js";
 import { loading } from "./ui.js";
 import { $, $$, app, dayStr, errText, esc, plural, toast, today } from "./util.js";
 

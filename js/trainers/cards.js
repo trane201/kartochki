@@ -2,16 +2,15 @@ import { LEECH_BADGE, beta, fsOrder, isLeech, leechBtn, wireLeech } from "../bet
 import { labels } from "../kinds.js";
 import { HANZI, decompHtml, hasPron, hwBtn, hz, loadHanzi, pronHtml, termCls, zhHan } from "../hanzi.js";
 import { pHtml } from "../pinyin.js";
-import { alive } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { flushSaves } from "../saver.js";
-import { setCleanup } from "../state.js";
+import { setCleanup, alive } from "../state.js";
 import { safely } from "../errors.js";
 import { recordAnswer } from "../stats.js";
 import { autoSay, canSpeak, langFor, speak, spkBtn } from "../tts.js";
 import { RECALL_GRADES } from "../quiz.js";
-import { SB, bindSeg, fitTop, gearBtn, hasCJK, noteHtml, openSheet, seg, sheetOpen, starHtml, topLink, wireStar } from "../ui.js";
-import { $, app, esc, shuffle, toast } from "../util.js";
+import { SB, bindSeg, fitTop, gearBtn, hasCJK, noteHtml, openSheet, seg, starHtml, topLink, wireStar } from "../ui.js";
+import { $, app, esc, shuffle, toast, sheetOpen } from "../util.js";
 
 /* ---------- Режим «Карточки» ---------- */
 // смахивание: сдвиг (px), после которого жест считается горизонтальным или вертикальным; сдвиг, после которого карточка улетает

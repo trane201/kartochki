@@ -22,4 +22,4 @@ if(typeof LS.get("kartochki_settings",{}).hzInput!=="boolean"){
   settings.hzInput=w.dir==="wdt"||(Array.isArray(e.ts)?e.ts.includes("wdt"):(e.sel||[]).includes("write"));
   LS.set("kartochki_settings",settings);
 }
-
+export const nOpts=()=>Math.max(2,+settings.nOpts||6);   // сколько вариантов показывать в вопросах с выбором
