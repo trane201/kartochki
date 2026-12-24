@@ -22,6 +22,7 @@ async function net(op, target, fn) {
     const e = new Error("Failed to get document because the client is offline."); e.code = "unavailable"; throw e; }
   if (!connected) { connecting ||= sleep(2 * lat()).then(() => { connected = true; }); await connecting; }
   await sleep(lat());
+  if (window.__fsDeny && op !== "write" && target.includes(window.__fsDeny)) { const e = new Error("Missing or insufficient permissions."); e.code = "permission-denied"; throw e; }   // «правила базы не опубликованы»
   const r = fn(); const docs = r && r.__docs != null ? r.__docs : undefined;
   window.__fsLog.push({ op, target, src: "server", docs, t0, t1: performance.now() });
   return r;
@@ -121,7 +122,7 @@ export function onSnapshot(t, a, b, c) {
   window.__fsLog.push({ op: "onSnapshot", target: tkey(t), src: "listen", t0: performance.now(), t1: performance.now() });
   if (synced.has(tkey(t)) || (t.type === "doc" && t.path in cache)) setTimeout(() => l.emit(true), 3);
   const fetch = t.type === "doc" ? getDocFromServer(t) : getDocsFromServer(t);
-  fetch.then(() => l.emit(false), e => { if (!synced.has(tkey(t))) l.emit(true); if (err && e.code !== "unavailable") err(e); });
+  fetch.then(() => l.emit(false), e => { if (!synced.has(tkey(t)) && e.code !== "permission-denied") l.emit(true); if (err && e.code !== "unavailable") err(e); });
   return () => { l.dead = true; listeners.delete(l); };
 }
 // изменение «с другого устройства» (для тестов): window.__fakeRemote(path, data|null)

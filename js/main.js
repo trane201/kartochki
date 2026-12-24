@@ -60,5 +60,5 @@ function loadPrefs(cur){ store.getPrefs().then(pr=>{
     if(u&&!store.demo&&localProg.list().length) moveGuestProgress().then(()=>{ if(cur()) softRefresh(); },e=>console.error(e));
   });
   // изменения с другого устройства: статистика пересчитывается, открытая страница (главная, набор, статистика) тихо обновляется
-  store.onChange(kind=>{ if(kind==="stats") loadStats(()=>true); else if(kind==="prefs") loadPrefs(()=>true); else softRefresh(); });
+  store.onChange(kind=>{ if(kind==="stats") loadStats(()=>true); else if(kind==="prefs") loadPrefs(()=>true); else if(kind!=="notes"||location.hash==="#/rules") softRefresh(); });
 })();

@@ -376,6 +376,7 @@ async def run(browser, name, viewport, mobile):
         zh = await pg.eval_on_selector("#qp .big", PRINTED); want = str(ZH2N[zh])
         idx = await pg.evaluate("w => [...document.querySelectorAll('.opt b')].findIndex(b=>b.innerText===w)", want)
         await pg.click(f".opt >> nth={idx}"); await pg.wait_for_timeout(100); await next_q(pg); await pg.wait_for_timeout(100)
+    await settle(pg)   # процент на итоге набегает 400 мс
     check("100%" in await pg.inner_text("main"), f"[{name}] числа: итог выбора - все верно")
     await pg.click("#ag"); await settle(pg)
     check(await pg.query_selector(".opt") is not None and "по-китайски → число" in (await pg.inner_text("main")).lower() or await pg.query_selector("#qp .big") is not None, f"[{name}] числа: «Повторить» запускает тот же тренажёр")

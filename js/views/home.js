@@ -68,7 +68,7 @@ function homeHtml(x){
   return `${demoNote()}
     ${homeHeadHtml(x)}
     ${dueHtml(x)}
-    ${dailyTile()}${hasZh?numbersTile()+phrasesTile(phDue):""}
+    ${dailyTile()}${hasZh?numbersTile()+phrasesTile(phDue):""}${rulesTile()}
     ${starPanel(x.stars,STAR_MODES)}
     ${any?`<input type="search" id="q" aria-label="Поиск по всем карточкам" placeholder="Поиск по всем карточкам" style="margin-bottom:6px"><div id="sr"></div>`:""}
     ${setsHtml(x)}
@@ -139,6 +139,9 @@ export const numbersTile=()=>`<a class="panel row numtile" href="#/numbers"><spa
 // «Предложения»: на плитке - сколько предложений ждёт повторения (в общий счётчик «Повторение на сегодня» не входят)
 const phDueN=(p,t)=>{ if(!p) return 0; const ids=new Set([...Object.keys(p.srs||{}),...Object.keys(p.fsrs||{})]); let n=0; ids.forEach(id=>{ if(progDue(p,id,t)) n++; }); return n; };
 export const phrasesTile=due=>`<a class="panel row numtile" href="#/phrases" id="phtile"><span class="numglyph">我是</span><span style="flex:1"><b>Предложения</b>${tipBtn("phrases")}<br><span class="muted small">${due?`<span class="badge warn">к повторению: ${due}</span>`:"Сборка, перевод, на слух, ответ на реплику"}</span></span><span class="btn">Открыть</span></a>`;
+// «Правила»: записи с занятий - для всех, кто вошёл, на любом языке
+const NOTE_SVG=`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 8h6M9 12h6M9 16h3"/></svg>`;
+export const rulesTile=()=>`<a class="panel row numtile" href="#/rules" id="rltile"><span class="numglyph">${NOTE_SVG}</span><span style="flex:1"><b>Правила</b>${tipBtn("rules")}<br><span class="muted small">Записи с занятий: правила и примеры</span></span><span class="btn">Открыть</span></a>`;
 export const studyCard=s=>`<a class="panel setcard ${homeSel&&homeSel.has(s.id)?"sel":""}"${selAttr(s.id)} href="#/set/${s.id}" data-id="${s.id}">${homeSel?`<span class="chk"></span>`:`<button class="x" data-rm="${s.id}" title="Убрать из списка">×</button>`}
   <b>${esc(s.title||"Набор")}</b><span class="muted small">${s.gone?`<span class="badge warn">недоступен</span> автор удалил набор или закрыл ссылку`:`выучено ${(s.known||[]).length}`}</span></a>`;
 export function bindRemove(){ $$("[data-rm]").forEach(b=>b.onclick=async e=>{ e.preventDefault(); e.stopPropagation(); await store.removeStudying(b.dataset.rm); route(); }); }

@@ -16,7 +16,7 @@ const viewLogin=lazy("./views/login.js","viewLogin"), viewEditor=lazy("./views/e
   viewSet=lazy("./views/set.js","viewSet"), viewStats=lazy("./views/stats.js","viewStats"),
   viewDaily=lazy("./trainers/daily.js","viewDaily"), viewNumbers=lazy("./trainers/numbers.js","viewNumbers"), viewPhrases=lazy("./trainers/phrases.js","viewPhrases"),
   viewHelp=lazy("./views/help.js","viewHelp"), viewAdmin=lazy("./admin.js","viewAdmin"),
-  viewImport=lazy("./views/import.js","viewImport");
+  viewImport=lazy("./views/import.js","viewImport"), viewRules=lazy("./views/rules.js","viewRules");
 export const openFeedback=pre=>import("./feedback.js").then(m=>m.openFeedback(pre&&pre.text?pre:{}));
 // режим занятия -> [модуль, функция]
 const TRAINERS={cards:["cards","viewCards"],test:["basic","viewTest"],write:["basic","viewWrite"],listen:["basic","viewListen"],tones:["basic","viewTones"],
@@ -98,7 +98,7 @@ const PAGES={
   admin:[p=>viewAdmin(p[1]||"users",p[2]&&decodeURIComponent(p[2])),"auth"],
   new:[()=>viewEditor(null),"auth"], edit:[p=>viewEditor(p[1]),"auth"], import:[()=>viewImport(),"auth"],
   stats:[()=>viewStats(),"all",{scroll:()=>true}], numbers:[p=>viewNumbers(p[1]),"all",{scroll:()=>true}],
-  phrases:[p=>viewPhrases(p[1]),"auth",{scroll:p=>!p[1]}], daily:[()=>viewDaily(),"auth"],
+  phrases:[p=>viewPhrases(p[1]),"auth",{scroll:p=>!p[1]}], rules:[p=>viewRules(p[1],p[2],p[3]),"auth",{scroll:p=>!p[1]}], daily:[()=>viewDaily(),"auth"],
   set:[p=>p[2]?location.replace(`#/study/${p[1]}/${p[2]}`):viewSet(p[1]),"all",{scroll:p=>!p[2]}],
   study:[p=>viewStudy(decodeURIComponent(p[1]),p[2]||"cards",p[3]==="star"?p[4]||ALL:""),"all"]
 };
@@ -129,11 +129,11 @@ let softT=null;
 export function softRefresh(){ clearTimeout(softT); softT=setTimeout(async()=>{
   const p=(location.hash.slice(1)||"/").split("/").filter(Boolean), ae=document.activeElement;
   if(inSession()||leaveGuard||sheetOpen()||app.querySelector(".cedit")||(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)&&app.contains(ae))) return;
-  if(p.length&&!(p[0]==="set"&&p[1]&&!p[2])&&p[0]!=="stats") return;
+  if(p.length&&!(p[0]==="set"&&p[1]&&!p[2])&&p[0]!=="stats"&&!(p[0]==="rules"&&!p[1])) return;
   flushSaves();   // звёздочки, отмеченные на этой странице, - до перерисовки из общей копии данных
   const y=scrollY, live=alive(); loading.quiet=true;
   // quiet - до конца обновления: страницы загружаются через import(), и loading() вызывается позже; новый переход его снимает (route)
-  try{ await (p[0]==="set"?viewSet(p[1]):p[0]==="stats"?viewStats():viewHome()); }catch(e){ console.error(e); }finally{ if(live()) loading.quiet=false; }
+  try{ await (p[0]==="set"?viewSet(p[1]):p[0]==="stats"?viewStats():p[0]==="rules"?viewRules():viewHome()); }catch(e){ console.error(e); }finally{ if(live()) loading.quiet=false; }
   if(live()&&Math.abs(scrollY-y)>2) window.scrollTo(0,y);
 },SOFT_REFRESH_MS); }
 /* Предзагрузка в фоне: когда главная показана и браузер свободен, качаем код тренажёров и страницы набора и ts-fsrs -
@@ -143,9 +143,9 @@ export function prefetchLater(){
   if(prefetched) return; prefetched=true;
   const c=navigator.connection; if(c&&(c.saveData||/2g/.test(c.effectiveType||""))) return;
   const idle=window.requestIdleCallback||(f=>setTimeout(f,1));
-  setTimeout(()=>idle(()=>{ loadFSRS(); Promise.all(PREFETCH.map(f=>import(f).catch(()=>{ /* загрузится при переходе */ }))); },{timeout:3000}),PREFETCH_DELAY_MS);
+  setTimeout(()=>idle(()=>{ loadFSRS(); Promise.all(PREFETCH.map(f=>import(f).catch(()=>{ /* загрузится при переходе */ }))); if(store.warmNotes) store.warmNotes(); },{timeout:3000}),PREFETCH_DELAY_MS);
 }
-const PREFETCH=["./answers.js","./views/set.js","./trainers/basic.js","./trainers/cards.js","./trainers/review.js","./quiz.js","./trainers/daily.js","./views/stats.js"];
+const PREFETCH=["./answers.js","./views/set.js","./trainers/basic.js","./trainers/cards.js","./trainers/review.js","./quiz.js","./trainers/daily.js","./views/stats.js","./views/rules.js"];
 export function needAuth(){ if(user) return true; setAfterLogin(location.hash); location.hash="#/login"; return false; }
 export async function viewStudy(ids, mode, star){
   loading(); const lv=alive();

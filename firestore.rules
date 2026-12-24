@@ -23,13 +23,33 @@ service cloud.firestore {
       allow delete: if request.auth != null && request.auth.uid == resource.data.ownerId;
     }
 
-    // Which admin sets a user may read: access/{uid} {sets: [set ids], revoked: [set ids]}.
+    // Grammar notes («Правила»), one document per section: {title, items: [...], ownerId, createdAt, updatedAt}.
+    // By id (get): the owner, the admin and the users the admin granted it to (access/{uid}.notes contains the id).
+    // Lists - only one's own (where ownerId == uid) and the admin. Only the owner writes; the admin cannot change others' notes.
+    match /notes/{noteId} {
+      allow list: if (request.auth != null && request.auth.uid == resource.data.ownerId) || isAdmin();
+      allow get: if (request.auth != null && request.auth.uid == resource.data.ownerId)
+                  || isAdmin()
+                  || grantedNote(noteId);
+      allow create: if request.auth != null
+                    && request.resource.data.ownerId == request.auth.uid
+                    && validNote(request.resource.data);
+      allow update: if request.auth != null
+                    && request.auth.uid == resource.data.ownerId
+                    && request.resource.data.ownerId == resource.data.ownerId
+                    && validNote(request.resource.data);
+      allow delete: if request.auth != null && request.auth.uid == resource.data.ownerId;
+    }
+
+    // Which admin sets and notes a user may read: access/{uid} {sets: [set ids], revoked: [set ids], notes: [note ids]}.
+    // Every field is optional: notes may be granted to a user who has no sets.
     // The user reads only their own record; only the admin creates and changes it.
     match /access/{uid} {
       allow read: if (request.auth != null && request.auth.uid == uid) || isAdmin();
       allow create, update: if isAdmin()
-                    && request.resource.data.keys().hasOnly(['sets', 'revoked'])
-                    && request.resource.data.sets is list
+                    && request.resource.data.keys().hasOnly(['sets', 'revoked', 'notes'])
+                    && (!('sets' in request.resource.data) || request.resource.data.sets is list)
+                    && (!('notes' in request.resource.data) || request.resource.data.notes is list)
                     && (!('revoked' in request.resource.data) || request.resource.data.revoked is list);
       allow delete: if isAdmin();
     }
@@ -44,7 +64,7 @@ service cloud.firestore {
                     && request.resource.data.lastLogin == request.time;
     }
 
-    // Personal data: only progress/{setId} (also "_phrases" - sentences trainer) and meta/{stats, prefs}.
+    // Personal data: only progress/{setId} (also "_phrases" - sentences trainer) and meta/{stats, prefs, mix}.
     // The user themself reads and writes, the admin can read.
     // Admin panel «Проверить прогресс» → «Исправить»: the admin may overwrite an existing progress record
     // (normalized broken entries); cannot create or delete it, and cannot write stats or settings
@@ -96,7 +116,12 @@ service cloud.firestore {
     function granted(setId) {
       return request.auth != null
           && exists(/databases/$(database)/documents/access/$(request.auth.uid))
-          && setId in get(/databases/$(database)/documents/access/$(request.auth.uid)).data.sets;
+          && setId in get(/databases/$(database)/documents/access/$(request.auth.uid)).data.get('sets', []);
+    }
+    function grantedNote(noteId) {
+      return request.auth != null
+          && exists(/databases/$(database)/documents/access/$(request.auth.uid))
+          && noteId in get(/databases/$(database)/documents/access/$(request.auth.uid)).data.get('notes', []);
     }
 
     // Only the admin can publish sets for everyone ("shared")
@@ -116,6 +141,12 @@ service cloud.firestore {
           && d.cards is list && d.cards.size() <= 2000
           && d.public is bool
           && (!('shared' in d) || d.shared == false || (d.shared == true && isAdmin()));
+    }
+    function validNote(d) {
+      return d.keys().hasOnly(['title', 'items', 'ownerId', 'createdAt', 'updatedAt'])
+          && d.title is string && d.title.size() > 0 && d.title.size() <= 200
+          && d.items is list && d.items.size() <= 500
+          && time(d, 'createdAt') && time(d, 'updatedAt');
     }
     // optional field: absent or of the right type
     function text(d, k, max) { return !(k in d) || (d[k] is string && d[k].size() <= max); }

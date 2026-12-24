@@ -12,6 +12,7 @@ const SIGNOUT_WAIT_MS = 5000;    // сколько ждать отправки �
 const incBy=(F,v)=>({n:F.increment(v.n),ok:F.increment(v.ok),...(v.nw?{nw:F.increment(v.nw)}:{})});
 const STATS_PART_DAYS = 100;     // восстановление статистики - столько дней одной записью
 const PREFS_KEY = "kartochki_demo_prefs", FB_KEY = "kartochki_demo_feedback";
+const NOTES_KEY = "kartochki_demo_notes", byTitle = (a,b) => a.title.localeCompare(b.title,"ru");
 const PREFS_SURE_MS = 8000;      // сколько ждать отметок профиля с сервера (приветствие не показываем, пока не уверены)
 const FEEDBACK_WAIT_MS = 8000;   // сколько ждать отправки обратной связи (без сети - уйдёт позже)
 
@@ -26,6 +27,14 @@ export function normalizeSet(s){
     if(c.p!=null) x.p=str(c.p); if(c.n!=null) x.n=str(c.n); return x; });
   return {...s,title:str(s.title).trim()||"Без названия",description:str(s.description),folder:str(s.folder),cards};
 }
+/* Раздел «Правил» (notes/{id}, см. notes.js) - к ожидаемому виду: битые поля и правила без содержания не ломают страницу */
+export function normalizeNote(n){
+  if(!n||typeof n!=="object") return null;
+  const items=(Array.isArray(n.items)?n.items:[]).filter(r=>r&&typeof r==="object"&&(str(r.title).trim()||str(r.text).trim())).map(r=>({...r,id:str(r.id)||hash(str(r.title)+str(r.text)),title:str(r.title).trim()||"Без названия",text:str(r.text),
+    ex:(Array.isArray(r.ex)?r.ex:[]).filter(x=>x&&str(x.t).trim()).map(x=>({t:str(x.t),...(x.p?{p:str(x.p)}:{}),...(x.d?{d:str(x.d)}:{})}))}));
+  return {...n,title:str(n.title).trim()||"Без названия",items};
+}
+const noteDoc=(n,uid)=>({title:n.title,items:n.items,ownerId:uid,createdAt:n.createdAt||Date.now(),updatedAt:Date.now()});
 // пустой прогресс (сброс): все поля, иначе в бета-режиме остались бы расписание FSRS и даты ошибок
 // marks - отметки в дополнительных списках звёздочек (stars.js); пустого поля не пишем
 export const emptyProgress = (starred=[],marks={}) => ({known:[],srs:{},fsrs:{},miss:{},missAt:{},starred,...(Object.keys(marks||{}).length?{marks}:{})});
@@ -118,6 +127,13 @@ export function demoStore(){
     saveStats(pend){ localStats.add(pend); if(pend.mix&&Object.keys(pend.mix).length) localMix.add(pend.mix); },
     async getMix(){ return localMix.get(); },
     saveDaily(d,run){ localStats.addDaily(d,run); },
+    // «Правила» - как в базе: {own, granted, err}
+    async getNotes(){ return {own:Object.values(LS.get(NOTES_KEY,{})).map(normalizeNote).filter(Boolean).sort(byTitle),granted:[],err:null}; },
+    async latestNote(id){ return normalizeNote(LS.get(NOTES_KEY,{})[id]); },
+    newNoteId:rid,
+    async writeNotes(ops){ const a=LS.get(NOTES_KEY,{});
+      for(const o of ops){ if(o.del) delete a[o.id]; else { const n=o.set||{...o.head,...a[o.id],items:[...(a[o.id]?a[o.id].items:[]),o.add]}; a[o.id]={...noteDoc(n,u.uid),id:o.id}; } }
+      if(!LS.set(NOTES_KEY,a)) throw userErr("в браузере закончилось место для данных сайта"); },
     async addStats(days,daily,cal){ localStats.add({days,cal}); for(const [d,runs] of Object.entries(daily)) runs.forEach(r=>localStats.addDaily(d,r)); },
     // настройки профиля и отметки (приветствие, просмотренная версия) - в браузере
     async getPrefs(){ return LS.get(PREFS_KEY,{}); }, savePrefs(pr){ LS.set(PREFS_KEY,{...LS.get(PREFS_KEY,{}),...pr}); },
@@ -167,24 +183,44 @@ export async function firebaseStore(cfg){
   /* Общие наборы обычного пользователя: запись доступа access/{uid} {sets, revoked} и подписка на каждый выданный набор по id
      (запрос «все общие наборы» правила базы ему не разрешают). ids - выданные, revoked - забранные (прогресс по ним остаётся, набор скрыт). */
   function liveGranted(uid){
-    const x={data:[],ok:false,ids:new Set(),revoked:new Set()}, subsets=new Map(), got=new Map(); let done, accOk=false; x.ready=new Promise(r=>done=r);
+    const x={data:[],ok:false,ids:new Set(),revoked:new Set(),notes:[]}, subsets=new Map(), got=new Map(); let done, accOk=false; x.ready=new Promise(r=>done=r);
     const sig=()=>JSON.stringify(x.data.map(s=>[s.id,s.updatedAt]));
     const update=()=>{ if(!accOk||[...subsets.keys()].some(id=>!got.has(id))) return;
       const before=x.ok?sig():null;
       x.data=[...x.ids].map(id=>got.get(id)).filter(s=>s&&s.shared); const first=!x.ok; x.ok=true; done();
       if(!first&&sig()!==before) emit("sets"); };
     const acc=F.onSnapshot(F.doc(db,"access",uid),snap=>{
-      const a=snap.exists()?snap.data():{}, ids=new Set(a.sets||[]), was=x.ids, wasRev=[...x.revoked].join();
+      const a=snap.exists()?snap.data():{}, ids=new Set(a.sets||[]); x.notes=Array.isArray(a.notes)?a.notes:[]; x.accReady=true; if(x.onNotes) x.onNotes();   // выданные разделы «Правил»
+      const was=x.ids, wasRev=[...x.revoked].join();
       x.ids=ids; x.revoked=new Set((a.revoked||[]).filter(id=>!ids.has(id))); accOk=true;
       for(const [id,stop] of subsets) if(!ids.has(id)){ stop(); subsets.delete(id); got.delete(id); setCache.delete(id); }
       for(const id of ids) if(!subsets.has(id)) subsets.set(id,F.onSnapshot(F.doc(db,"sets",id),d=>{ got.set(id,d.exists()?toSet(d):null); update(); },
         e=>{ console.error(e); got.set(id,null); update(); }));
       if(x.ok&&([...was].join()!==[...ids].join()||wasRev!==[...x.revoked].join())) emit("sets");
       update(); },
-      e=>{ console.error(e); x.err=e; accOk=true; update(); done(); });
+      e=>{ console.error(e); x.err=e; accOk=true; x.accReady=true; if(x.onNotes) x.onNotes(); update(); done(); });
     x.stop=()=>{ acc(); subsets.forEach(f=>f()); };
     return x;
   }
+  /* «Правила»: подписки на свои разделы и на каждый выданный (по id - списком правила базы их не отдают). Начинаются при первом входе в раздел
+     или в фоне после главной (router.js prefetchLater): запуск сайта они не задерживают. Ошибка (правила базы ещё не опубликованы) - err. */
+  const toNote=d=>normalizeNote({...d.data(),id:d.id});
+  function liveNotes(){
+    if(L.notes&&!(L.notes.own.err&&!L.notes.own.ok)) return L.notes;
+    if(L.notes) L.notes.stop();
+    const sh=L.shared, got=new Map(), stops=new Map(); let done;
+    const x={own:live(F.query(F.collection(db,"notes"),F.where("ownerId","==",L.uid)),"notes",q=>q.docs.map(toNote).filter(Boolean),[]),got,ready:new Promise(r=>done=r)};
+    const check=()=>{ if(sh.accReady&&[...stops.keys()].every(id=>got.has(id))) done(); };
+    const sync=()=>{ const ids=new Set(sh.notes); let gone=false;
+      for(const [id,stop] of stops) if(!ids.has(id)){ stop(); stops.delete(id); gone=got.delete(id)||gone; }
+      for(const id of ids) if(!stops.has(id)) stops.set(id,F.onSnapshot(F.doc(db,"notes",id),d=>{ const was=got.has(id); got.set(id,d.exists()?toNote(d):null); check(); if(was||x.shown) emit("notes"); },
+        e=>{ console.warn("выданный раздел правил",id,e.code); got.set(id,null); check(); }));   // раздел удалён или забран - просто не показываем
+      check(); if(gone) emit("notes"); };
+    if(isAdm()) done(); else { sh.onNotes=sync; sync(); }
+    x.stop=()=>{ x.own.stop(); stops.forEach(f=>f()); sh.onNotes=null; };
+    return L.notes=x;
+  }
+  const putNote=(id,n)=>{ const o=L&&L.notes&&L.notes.own; if(o) o.data=[...o.data.filter(x=>x.id!==id),...(n?[normalizeNote({...n,id})]:[])]; };   // своя правка видна сразу
   /* Перепутанные пары, meta/mix: читаются один раз за сеанс (при первой записи - чтобы знать, какие лишние). Пока не прочитаны, лишние не удаляются. */
   let mixUid=null, mixP=null, mixNow=null;
   const loadMix=()=>{ if(mixUid!==me.uid){ mixUid=me.uid; mixNow=null; mixP=null; } const uid=me.uid;
@@ -204,7 +240,7 @@ export async function firebaseStore(cfg){
       stats:live(F.doc(db,"users",uid,"meta","stats"),"stats",d=>d.exists()?d.data():{},{}),
       prefs:live(F.doc(db,"users",uid,"meta","prefs"),"prefs",d=>d.exists()?d.data():{},{})};
   }
-  function stopLive(){ if(!L) return; for(const k of ["mine","shared","prog","stats","prefs"]) try{ L[k].stop(); }catch(e){ console.warn(e); } L=null; }
+  function stopLive(){ if(!L) return; for(const k of ["notes","mine","shared","prog","stats","prefs"]) try{ if(L[k]) L[k].stop(); }catch(e){ console.warn(e); } L=null; }
   // ошибка подписки (нет прав, нет сети без кэша) - как раньше: исключение у списков наборов, пустые данные у остального
   const val=async(k,strict)=>{ const x=L&&L[k]; if(!x) return undefined; await x.ready; if(strict&&x.err&&!x.ok) throw x.err; return x.data; };
   // свой ответ виден сразу, не дожидаясь снимка подписки: счётчики на главной верны и в первую секунду после занятия, и без сети
@@ -235,7 +271,7 @@ export async function firebaseStore(cfg){
       await flushOtherTabs();   // занятие в соседней вкладке дописывает ответы, пока вход ещё действует
       const sent=await Promise.race([F.waitForPendingWrites(db).then(()=>true,()=>true),sleep(SIGNOUT_WAIT_MS).then(()=>false)]);
       if(!sent&&!confirm("Часть изменений ещё не отправлена на сервер (нет интернета). Если выйти сейчас, они пропадут. Выйти?")) return false;
-      stopLive(); await A.signOut(auth);
+      stopLive(); await A.signOut(auth); localStorage.removeItem("kartochki_rule_drafts");   // черновики правил (notes.js)
       try{ await F.terminate(db); await F.clearIndexedDbPersistence(db); }catch(e){ console.warn(e); }   // другая открытая вкладка мешает очистке - не страшно
       location.hash="#/"; location.reload(); return true;
     },
@@ -278,6 +314,24 @@ export async function firebaseStore(cfg){
       return ref.id;
     },
     async deleteSet(id){ bg(F.deleteDoc(F.doc(db,"sets",id))); bg(F.deleteDoc(progDoc(id))); },
+    /* ---------- «Правила» (notes.js) ---------- */
+    async getNotes(){ if(!me||!L) return {own:[],granted:[],err:null}; const x=liveNotes(); await Promise.all([x.own.ready,x.ready]); x.shown=true;
+      return {own:x.own.data.slice().sort(byTitle),granted:[...x.got.values()].filter(Boolean).sort(byTitle),err:x.own.ok?null:x.own.err||null}; },
+    warmNotes(){ if(me&&L) liveNotes(); },
+    async latestNote(id){ const known=()=>L&&L.notes&&L.notes.own.data.find(n=>n.id===id)||undefined; if(!navigator.onLine) return known();   // как latestSet
+      try{ const d=await Promise.race([F.getDocFromServer(F.doc(db,"notes",id)),sleep(LATEST_WAIT_MS)]); return d?d.exists()?toNote(d):null:known(); }
+      catch(e){ if(e.code==="permission-denied") return null; console.warn("свежая версия раздела",e); return known(); } },
+    newNoteId:()=>F.doc(F.collection(db,"notes")).id,
+    /* ops: {id, set - раздел целиком}, {id, add - правило, head - раздел, куда добавляется} или {id, del:true}; все - одной записью. Добавление -
+       arrayUnion: и без интернета не затирает правил, добавленных на другом устройстве */
+    async writeNotes(ops){
+      const w=F.writeBatch(db), at=Date.now(), cur=id=>L&&L.notes&&L.notes.own.data.find(n=>n.id===id);
+      for(const o of ops){ const ref=F.doc(db,"notes",o.id);
+        if(o.del){ w.delete(ref); putNote(o.id,null); }
+        else if(o.set){ const d=noteDoc(o.set,me.uid); w.set(ref,d); putNote(o.id,d); }
+        else { const c=cur(o.id)||{}, h={title:o.head.title,ownerId:me.uid,createdAt:o.head.createdAt||c.createdAt||at,updatedAt:at};
+          w.set(ref,{...h,items:F.arrayUnion(o.add)},{merge:true}); putNote(o.id,{...h,items:[...(o.head.items||c.items||[]),o.add]}); } }
+      const p=w.commit(); bg(p); if(navigator.onLine) await Promise.race([p,sleep(SAVE_WAIT_MS)]); },
     async getProgress(id){
       if(!me) return localProg.get(id);
       const m=await val("prog"); const p=m&&m.get(id);
@@ -356,6 +410,10 @@ export async function firebaseStore(cfg){
         own:own.docs.map(d=>{ const v=d.data(); return {id:d.id,title:v.title||"",n:(v.cards||[]).length}; }),
         access:ac.exists()?ac.data():{}};
     },
+    // разделы «Правил» пользователя (только чтение) и выдача своих разделов: access/{uid}.notes
+    async adminNotes(uid){ const q=await F.getDocs(F.query(F.collection(db,"notes"),F.where("ownerId","==",uid))); return q.docs.map(toNote).filter(Boolean).sort(byTitle); },
+    async setNoteAccess(uid,add,del){ const ref=F.doc(db,"access",uid);
+      if(add.length) await F.setDoc(ref,{notes:F.arrayUnion(...add)},{merge:true}); if(del.length) await F.setDoc(ref,{notes:F.arrayRemove(...del)},{merge:true}); },
     // «Проверить прогресс»: исходные записи прогресса пользователя (до нормализации) против карточек наборов
     async adminCheckProg(uid){
       const pr=await F.getDocs(F.collection(db,"users",uid,"progress"));
@@ -373,10 +431,10 @@ export async function firebaseStore(cfg){
     // кому выдан каждый набор и у кого есть прогресс по нему
     async adminUsage(){
       const [ac,pr,us]=await Promise.all([F.getDocs(F.collection(db,"access")),F.getDocs(F.collectionGroup(db,"progress")),F.getDocs(F.collection(db,"users"))]);
-      const granted={}, using={}, all=new Set(us.docs.map(d=>d.id));
-      ac.docs.forEach(d=>{ all.add(d.id); (d.data().sets||[]).forEach(id=>granted[id]=(granted[id]||0)+1); });
+      const granted={}, notes={}, using={}, all=new Set(us.docs.map(d=>d.id));
+      ac.docs.forEach(d=>{ all.add(d.id); (d.data().sets||[]).forEach(id=>granted[id]=(granted[id]||0)+1); (d.data().notes||[]).forEach(id=>notes[id]=(notes[id]||0)+1); });
       pr.docs.forEach(d=>{ const a=d.ref.path.split("/"); if(a[0]==="users"&&a[1]!==me.uid&&!isSvcProg(d.id)) using[d.id]=(using[d.id]||0)+1; });
-      all.delete(me.uid); return {granted,using,users:all.size};
+      all.delete(me.uid); return {granted,notes,using,users:all.size};
     },
     // выдать (add) и забрать (del) наборы: sets - выданные, revoked - забранные; arrayUnion/arrayRemove не затирают чужие изменения
     async setAccess(uid,add,del){
@@ -384,11 +442,11 @@ export async function firebaseStore(cfg){
       if(add.length) await F.setDoc(ref,{sets:F.arrayUnion(...add),revoked:F.arrayRemove(...add)},{merge:true});
       if(del.length) await F.setDoc(ref,{sets:F.arrayRemove(...del),revoked:F.arrayUnion(...del)},{merge:true});
     },
-    // выдать набор всем известным пользователям (профили и записи доступа)
-    async grantAll(setId){
+    // выдать набор (или раздел «Правил», note) всем известным пользователям (профили и записи доступа)
+    async grantAll(setId,note=false){
       const [us,ac]=await Promise.all([F.getDocs(F.collection(db,"users")),F.getDocs(F.collection(db,"access"))]);
       const uids=new Set([...us.docs,...ac.docs].map(d=>d.id)); uids.delete(me.uid);
-      await writeMany([...uids].map(uid=>w=>w.set(F.doc(db,"access",uid),{sets:F.arrayUnion(setId),revoked:F.arrayRemove(setId)},{merge:true})));
+      await writeMany([...uids].map(uid=>w=>w.set(F.doc(db,"access",uid),note?{notes:F.arrayUnion(setId)}:{sets:F.arrayUnion(setId),revoked:F.arrayRemove(setId)},{merge:true})));
       return uids.size;
     },
     /* Перенос (один раз): всем, у кого есть прогресс или статистика (запросы по группам progress и meta, uid - из пути документа),

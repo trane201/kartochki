@@ -1,7 +1,7 @@
 // Проверка firestore.rules в эмуляторе Firestore (нужны Java и Node). Запуск - см. tests/rules/README.md
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, increment, collection, collectionGroup, query, where, serverTimestamp, arrayUnion, addDoc } from "firebase/firestore";
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, increment, collection, collectionGroup, query, where, serverTimestamp, arrayUnion, arrayRemove, addDoc } from "firebase/firestore";
 
 const RULES = process.env.RULES || new URL("../../firestore.rules", import.meta.url).pathname;
 const env = await initializeTestEnvironment({ projectId: "kartochki-rules-test", firestore: { rules: readFileSync(RULES, "utf8"), host: "127.0.0.1", port: 8080 } });
@@ -102,6 +102,36 @@ await t("администратор не может записать в дост
 await t("администратор забирает набор", assertSucceeds(setDoc(doc(adm, "access/bob"), { sets: [], revoked: ["adm1"] }, { merge: true })));
 await t("после отзыва набор не читается", assertFails(getDoc(doc(b, "sets/adm1"))));
 await t("администратор читает все записи доступа", assertSucceeds(getDocs(collection(adm, "access"))));
+// «Правила»: notes/{id} и access/{uid}.notes
+const note = (o = {}) => ({ title: "Порядок слов", items: [{ id: "r1", title: "Время", text: "Время - в начале", ex: [{ t: "我明天去。", p: "wǒ míngtiān qù", d: "Я пойду завтра." }], at: 1 }], ownerId: "admin", createdAt: 1, updatedAt: 1, ...o });
+const asList = (db, uid) => getDocs(query(collection(db, "notes"), where("ownerId", "==", uid)));
+await t("правила: владелец создаёт раздел", assertSucceeds(setDoc(doc(adm, "notes/n1"), note())));
+await t("правила: второй раздел администратора", assertSucceeds(setDoc(doc(adm, "notes/n2"), note({ title: "Счётные слова" }))));
+await t("правила: обычный пользователь создаёт свой раздел", assertSucceeds(setDoc(doc(a, "notes/al1"), note({ ownerId: "alice" }))));
+await t("правила: чужим именем раздел не создать", assertFails(setDoc(doc(a, "notes/al2"), note({ ownerId: "admin" }))));
+await t("правила: гость не создаёт и не читает", Promise.all([assertFails(setDoc(doc(anon, "notes/g"), note({ ownerId: "x" }))), assertFails(getDoc(doc(anon, "notes/n1"))), assertFails(getDocs(collection(anon, "notes")))]));
+await t("правила: чужой раздел не читается по id", Promise.all([assertFails(getDoc(doc(a, "notes/n1"))), assertFails(getDoc(doc(b, "notes/al1")))]));
+await t("правила: чужие разделы не читаются списком", Promise.all([assertFails(asList(a, "admin")), assertFails(asList(b, "alice")), assertFails(getDocs(collection(a, "notes")))]));
+await t("правила: свои разделы читаются списком", assertSucceeds(asList(a, "alice")));
+await t("правила: сам себе доступ не выдаёт", Promise.all([assertFails(setDoc(doc(a, "access/alice"), { notes: ["n1"] }, { merge: true })), assertFails(setDoc(doc(as({ uid: "eve", email: "eve@example.com" }), "access/eve"), { notes: ["n1"] }))]));
+await t("правила: администратор выдаёт раздел (есть запись доступа)", assertSucceeds(setDoc(doc(adm, "access/alice"), { notes: arrayUnion("n1") }, { merge: true })));
+await t("правила: администратор выдаёт раздел тому, у кого нет наборов", assertSucceeds(setDoc(doc(adm, "access/carol"), { notes: arrayUnion("n1") }, { merge: true })));
+const carol = as({ uid: "carol", email: "carol@example.com" });
+await t("правила: выданный раздел читается", Promise.all([assertSucceeds(getDoc(doc(a, "notes/n1"))), assertSucceeds(getDoc(doc(carol, "notes/n1")))]));
+await t("правила: выданные наборы читаются по-прежнему, без наборов - нет", Promise.all([assertSucceeds(getDoc(doc(a, "sets/adm1"))), assertFails(getDoc(doc(carol, "sets/adm1")))]));
+await t("правила: невыданный раздел не читается", assertFails(getDoc(doc(a, "notes/n2"))));
+await t("правила: выданный раздел не меняется и не удаляется", Promise.all([assertFails(setDoc(doc(a, "notes/n1"), note({ title: "x" }))), assertFails(updateDoc(doc(a, "notes/n1"), { items: [] })), assertFails(deleteDoc(doc(a, "notes/n1")))]));
+await t("правила: выданный раздел не читается списком", assertFails(asList(a, "admin")));
+await t("правила: администратор забирает раздел", assertSucceeds(setDoc(doc(adm, "access/alice"), { notes: arrayRemove("n1") }, { merge: true })));
+await t("правила: забранный раздел не читается", assertFails(getDoc(doc(a, "notes/n1"))));
+await t("правила: администратор читает любой раздел и список пользователя", Promise.all([assertSucceeds(getDoc(doc(adm, "notes/al1"))), assertSucceeds(asList(adm, "alice"))]));
+await t("правила: администратор чужой раздел не меняет и не удаляет", Promise.all([assertFails(updateDoc(doc(adm, "notes/al1"), { title: "x" })), assertFails(setDoc(doc(adm, "notes/al1"), note({ ownerId: "admin" }))), assertFails(deleteDoc(doc(adm, "notes/al1")))]));
+await t("правила: добавление без интернета - arrayUnion с merge", assertSucceeds(setDoc(doc(a, "notes/al1"), { title: "Порядок слов", ownerId: "alice", createdAt: 1, updatedAt: 2, items: arrayUnion({ id: "r2", title: "Место", text: "", ex: [], at: 2 }) }, { merge: true })));
+await t("правила: владельца сменить нельзя", assertFails(updateDoc(doc(a, "notes/al1"), { ownerId: "bob" })));
+for (const [name, o] of [["лишнее поле", { junk: 1 }], ["пустое название", { title: "" }], ["название не строка", { title: 5 }], ["длинное название", { title: "п".repeat(201) }], ["items не список", { items: {} }], ["больше 500 правил", { items: Array(501).fill("x") }], ["updatedAt не число", { updatedAt: "вчера" }]])
+  await t(`правила: ${name} - отказ`, assertFails(setDoc(doc(a, "notes/al1"), note({ ownerId: "alice", ...o }))));
+await t("правила: доступ - notes только списком", assertFails(setDoc(doc(adm, "access/bob"), { notes: "n1" }, { merge: true })));
+await t("правила: владелец удаляет свой раздел", assertSucceeds(deleteDoc(doc(a, "notes/al1"))));
 // прогресс и профиль
 await t("пользователь читает свой прогресс", assertSucceeds(getDoc(doc(a, "users/alice/progress/adm1"))));
 await t("пользователь пишет свой прогресс", assertSucceeds(setDoc(doc(a, "users/alice/progress/adm1"), { known: ["c1"] }, { merge: true })));

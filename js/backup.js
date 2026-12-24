@@ -1,4 +1,5 @@
 import { emptyPatch, mergeProg } from "./progfix.js";
+import { restorePlan } from "./notes.js";
 import { route, softRefresh } from "./router.js";
 import { applySettings, settings } from "./settings.js";
 import { alive, store } from "./state.js";
@@ -9,7 +10,7 @@ import { LS, MAX_CARDS, MIX_MAX, dayStr, errText, plural, toast, today } from ".
 
 /* ---------- Резервная копия ----------
    Версия 2: {app, version:2, exported, sets:[свои наборы с прогрессом], others:[{id, title, progress} - выданные и открытые по ссылке],
-   phrases - прогресс «Предложений», stats:{days, daily, cal}, mix:{ключ:пара} - перепутанные карточки (stats.js), starLists:{id:{name,pos}} - списки звёздочек (stars.js), settings, opts:{ключ: настройки тренажёра}}.
+   phrases - прогресс «Предложений», stats:{days, daily, cal}, mix:{ключ:пара} - перепутанные карточки (stats.js), starLists:{id:{name,pos}} - списки звёздочек (stars.js), notes:[свои разделы «Правил»: {id, title, items}] (notes.js), settings, opts:{ключ: настройки тренажёра}}.
    Версия 1 (только sets) читается так же. Версия сайта 2.7 читает из файла версии 2 только sets - формат наборов прежний. */
 /* Настройки тренажёров: ключ → {поле: допустимые значения}; [[…]] - список из этих значений. Поле n - количество, остальные - только «да/нет».
    Всё, чего здесь нет, из файла не берётся: копию мог прислать кто угодно, а настройки попадают в разметку. */
@@ -40,12 +41,13 @@ export async function makeBackup(){
   const others=studying.filter(p=>!own.has(p.id)&&p.title).map(p=>({id:p.id,title:p.title,progress:progOf(p)}));
   const phrases=progOf(await store.getProgress(PH_PROG));
   OPT_KEYS.forEach(k=>{ const v=LS.get(k,null); if(isObj(v)) opts[k]=v; });
-  return {app:"kartochki",version:2,exported:new Date().toISOString(),sets,others,phrases,stats:{days:stats.days,daily:stats.daily||{},cal:stats.cal||{}},mix:await store.getMix(),starLists:Object.fromEntries(extraLists().map(({id,name,pos})=>[id,{name,pos}])),settings:{...settings},opts};
+  const notes=(await store.getNotes()).own.map(({id,title,items})=>({id,title,items}));
+  return {app:"kartochki",version:2,exported:new Date().toISOString(),sets,others,phrases,stats:{days:stats.days,daily:stats.daily||{},cal:stats.cal||{}},mix:await store.getMix(),starLists:Object.fromEntries(extraLists().map(({id,name,pos})=>[id,{name,pos}])),notes,settings:{...settings},opts};
 }
 export async function backupAll(){
   const { download }=await import("./files.js"), out=await makeBackup();
   download(new Blob([JSON.stringify(out)],{type:"application/json"}),`kartochki-${dayStr(today())}.json`);
-  toast(`Скачано: ${nSets(out.sets.length)}, прогресс, статистика и настройки`);
+  toast(`Скачано: ${nSets(out.sets.length)}${out.notes.length?`, ${plural(out.notes.length,"раздел","раздела","разделов")} правил`:""}, прогресс, статистика и настройки`);
 }
 
 /* Наборы добавляются как новые (существующие не меняются), поэтому ссылки на id своих наборов в прогрессе «Предложений»
@@ -144,13 +146,15 @@ export async function restoreBackup(file){
   const full=data.version>=2;
   if(!list.length&&!full) return toast("В файле нет наборов");
   if(!confirm((list.length?`Восстановить ${nSets(list.length)} из копии? Они добавятся как новые, существующие наборы не изменятся.`:"Восстановить данные из копии?")
-    +(full?"\n\nПрогресс выданных наборов и «Предложений» и статистика дополнятся, более свежие данные не изменятся. Настройки станут как в копии.":""))) return;
+    +(full?"\n\nПрогресс выданных наборов и «Предложений», статистика и «Правила» дополнятся, более свежие данные не изменятся. Настройки станут как в копии.":""))) return;
   const live=alive(), ids=new Map(), failed=[], lists=full?await restoreLists(data.starLists,failed):new Map(), made=await restoreSets(list,ids,failed,lists);
   if(full){
     await restoreOthers(others,failed,lists); await restorePhrases(obj(data.phrases),ids);
     flushStats(); const {days,daily,cal}=statsDiff(await store.getStats(),obj(data.stats));
     if([days,daily,cal].some(x=>Object.keys(x).length)){ await store.addStats(days,daily,cal); showStats(days,daily,cal); }
     const mix=mixDiff(await store.getMix(),data.mix); if(Object.keys(mix).length) store.saveStats({days:{},cal:{},mix});
+    if(arr(data.notes).length) try{ const own=await store.getNotes(); if(own.err) throw own.err;
+      const p=restorePlan(own.own,data.notes,store.newNoteId); failed.push(...p.failed); for(const op of p.ops) await store.writeNotes([op]); }catch(e){ console.error(e); failed.push(`правила - ${errText(e)}`); }
     await restoreSettings(data,ids);
   }
   setCache.clear();
