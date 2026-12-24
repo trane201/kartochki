@@ -180,8 +180,15 @@ const ANSWER_HTML={
   build:(q,cfg)=>buildHtml(q,cfg),
   choice:q=>`<div class="opts${q.options.length>4&&q.options.every(o=>[...String(o)].length<=14)?" two":""}">${q.options.map((o,k)=>`<button class="opt" data-k="${k}"><span class="k">${k+1}</span><span class="ot">${q.optHtml(o)}</span></button>`).join("")}</div>`,
   write:(q,cfg)=>`<form id="af" autocomplete="off">${q.inLabel?`<div class="inlab in-${q.field}" id="inlab">${esc(q.inLabel)}</div>`:""}<input type="text" class="answer-in${q.field?" in-"+q.field:""}" id="ans" placeholder="${esc(q.placeholder)}" autocomplete="off" ${q.field==="d"?'autocapitalize="sentences"':'autocapitalize="off" autocorrect="off" spellcheck="false"'} enterkeyhint="done"${q.numeric?' inputmode="numeric" maxlength="3"':""}>
-          <div class="row" style="margin-top:12px"><button class="btn primary" type="submit" id="chk">${cfg.exam?"Далее":"Ответить"}</button>${cfg.exam?"":`<button class="btn ghost" type="button" id="idk">Не знаю</button>`}</div></form>`
+          <div class="row" style="margin-top:12px"><button class="btn primary" type="submit" id="chk"${cfg.exam?" data-nxt":""}>${cfg.exam?"Далее"+ARROW:"Ответить"}</button>${cfg.exam?"":`<button class="btn ghost" type="button" id="idk">Не знаю</button>`}</div></form>`
 };
+/* Тонкие иконки со скруглёнными концами, одни и те же на «Далее» и на вариантах ответа */
+const icon=(d,label)=>`<svg class="ic" viewBox="0 0 24 24" ${label?`role="img" aria-label="${label}"`:'aria-hidden="true"'}><path d="${d}"/></svg>`;
+const ARROW=icon("M5 12h14M13 6l6 6-6 6");
+const NEXT_BTN=`<button class="btn primary" id="nx">Далее${ARROW}</button>`;
+/* Кнопки после ответа (#nxw) закреплены у нижнего края экрана (app.css). Их высота - в --nxh: на столько выше кончается страница
+   (последние строки разбора не остаются под кнопкой) и стоят плашки (#toast, #upd, #errbar). */
+const pinNext=()=>document.documentElement.style.setProperty("--nxh",$("#nxw").offsetHeight+"px");
 export let quizKey=null;
 export function runQuiz(deck,cfg){
   const live=alive();
@@ -203,7 +210,8 @@ export function runQuiz(deck,cfg){
       ${askHtml(q,hoverless)}
       <p class="muted small" style="margin:14px 0 0">${q.prompt}${q.kind==="choice"&&!hoverless?` · клавиши 1-${Math.min(9,q.options.length)}`:""}</p>
       ${ANSWER_HTML[q.kind](q,cfg)}
-      <div id="fb" aria-live="polite"></div><div id="nxw" class="row" style="margin-top:12px"></div>`;
+      <div id="fb" aria-live="polite"></div><div id="nxw"></div>`;
+    if(scrollY>0) window.scrollTo(0,0);   // новый вопрос - с начала
     try{ document.activeElement&&document.activeElement.blur(); }catch{ /* фокус - удобство, не обязателен */ }
     $("#qp").__q=q;   // для автотестов: текущий вопрос (правильный ответ - q.ans)
     setErrCtx({deck,q});   // для сообщения об ошибке: карточка, вид вопроса, прогресс
@@ -240,8 +248,8 @@ export function runQuiz(deck,cfg){
     if(answered||recallShown||q.kind!=="recall") return; recallShown=true; const c=q.card;
     $("#rshow").parentNode.remove();
     $("#fb").innerHTML=`<div class="fb"><div class="reveal-card"><span class="rv-t">${hz(c.t,c.kind)}</span>${c.p?` <span class="rv-p">${pHtml(c)}</span>`:""} - ${esc(c.d)}</div>${cfg.rich?decompHtml(c,deck,true):""}</div>`;
-    $("#nxw").innerHTML=`<div class="grades" style="width:100%">${RECALL_GRADES.map((l,g)=>`<button class="btn ${["dont","hard","know","easy"][g]}" data-rg="${g}">${l}</button>`).join("")}</div>`;
-    $$("[data-rg]").forEach(b=>b.onclick=()=>submit(+b.dataset.rg));
+    $("#nxw").innerHTML=`<div class="grades">${RECALL_GRADES.map((l,g)=>`<button class="btn ${["dont","hard","know","easy"][g]}" data-rg="${g}">${l}</button>`).join("")}</div>`;
+    $$("[data-rg]").forEach(b=>b.onclick=()=>submit(+b.dataset.rg)); pinNext();
     if(q.say!=="listen") autoSay(c);
   }
   // сборка числа: built - нажатые иероглифы
@@ -255,7 +263,7 @@ export function runQuiz(deck,cfg){
   function choose(k){
     if(answered) return;
     if(cfg.exam){ selK=k; $$(".opt").forEach((b,j)=>b.classList.toggle("sel",j===k));
-      $("#nxw").innerHTML=`<button class="btn primary" id="nx">Далее</button>`; $("#nx").onclick=()=>submit(q.options[selK]); return; }
+      if(!$("#nx")){ $("#nxw").innerHTML=NEXT_BTN; $("#nx").onclick=()=>submit(q.options[selK]); safe("закреплённая кнопка",pinNext); } return; }
     submit(q.options[k]);
   }
   /* Ответ. answered ставится сразу (повторное нажатие не засчитается), поэтому всё, что может бросить исключение
@@ -295,8 +303,8 @@ export function runQuiz(deck,cfg){
       if(q.afterFb) q.afterFb(ok);
     },()=>{ const fb=$("#fb"); if(fb) fb.innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":"Правильный ответ"}</b><div class="reveal-card">${esc(c.t)} - ${esc(c.d)}</div></div>`; });
     const nxw=$("#nxw");
-    if(nxw){ nxw.innerHTML=`<button class="btn primary" id="nx">Далее</button>${!ok&&given&&q.kind==="write"&&!q.numeric?`<button class="btn ghost" id="ovr">Я ответил верно - засчитать</button>`:""}`;
-      $("#nx").onclick=next; try{ $("#nx").focus({preventScroll:true}); }catch{ /* фокус - удобство */ } }
+    if(nxw){ nxw.innerHTML=`${!ok&&given&&q.kind==="write"&&!q.numeric?`<button class="btn" id="ovr">Я ответил верно - засчитать</button>`:""}${NEXT_BTN}`;
+      $("#nx").onclick=next; safe("закреплённая кнопка",pinNext); try{ $("#nx").focus({preventScroll:true}); }catch{ /* фокус - удобство */ } }
     const ov=$("#ovr"); if(ov) ov.onclick=()=>{ wrong.pop(); right++; entry.ok=true;
       safe("засчитать",()=>{ recordAnswer(true,true); if(dk.recount) dk.recount(c); sfx(true); }); next(); };
     // звук и озвучка - после того, как ответ показан

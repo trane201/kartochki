@@ -25,6 +25,8 @@ export const PREFETCH_DELAY_MS = 1500;      // через сколько пос�
 export const SW_CHECK_DELAY_MS = 4000;      // проверка новой версии сайта - через столько после запуска (не мешая загрузке данных)
 export const SW_RECHECK_MS = 30*60*1000;    // и при возвращении в приложение, если оно было свёрнуто дольше
 export const $ = (s, r = document) => r.querySelector(s);
+// система просит меньше движения: без анимаций и плавной прокрутки
+export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 export const app = $("#app");

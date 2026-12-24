@@ -243,6 +243,20 @@ td.acts{width:84px;text-align:right;white-space:nowrap;padding:4px}
   word-break:break-word;transition:opacity .3s,transform .3s,border-color .15s,background .15s}
 .mt.term{font-size:26px}
 .opt .big-opt{font-size:26px}
+/* ---------- «Далее» и оценки (quiz.js #nxw): закреплены у нижнего края экрана, разбор уходит под них и растворяется ----------
+   --nxh - высота этой полосы (ставит pinNext): на неё укорочена страница и подняты плашки. До ответа внизу ничего нет. */
+#nxw{position:fixed;left:0;right:0;bottom:0;z-index:4;max-width:860px;margin:0 auto;padding:26px 16px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;
+  background:linear-gradient(to bottom,transparent,var(--bg) 24px);pointer-events:none}
+#nxw:empty{display:none}
+#nxw>*{pointer-events:auto}
+#nxw>.btn,#chk[data-nxt]{width:100%;min-height:54px;border-radius:16px;font-size:17px;gap:8px}
+#nxw>#nx,#chk[data-nxt]{border:0;box-shadow:0 6px 18px -6px rgba(66,85,255,.5)}
+#nxw>#ovr{min-height:48px}
+#nxw>.grades{margin:0}
+main:has(>#nxw>*){padding-bottom:var(--nxh,92px)}
+body:has(#nxw>*){padding-bottom:0}
+html:has(#nxw>*) :is(#toast,#upd,#errbar){bottom:calc(var(--nxh,92px) - 14px)}
+.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 /* вариант «иероглиф над пиньинем» (hzPy): иероглиф - первая строка, пиньинь - вторая, без переноса; все варианты одной высоты */
 .opts:has(.ohp){grid-auto-rows:1fr}
 .ohp{display:flex;flex-direction:column;align-items:flex-start;min-width:0;max-width:100%}
@@ -288,8 +302,8 @@ html.sheet-open{overflow:hidden}
   header .who{display:none}
   .hbtn .htx{display:none}.hbtn .hic{display:block}.hbtn{min-width:40px;min-height:40px;padding:6px}
   .match{grid-template-columns:repeat(3,1fr);gap:8px}
-  #nxw,#af .row{justify-content:flex-end}
-  #nxw #nx,#af #chk{order:2;min-width:52%}
+  #af .row{justify-content:flex-end}
+  #af #chk{order:2;min-width:52%}
   .mt{min-height:84px;font-size:14px}
   .mt.term{font-size:24px}
 }
