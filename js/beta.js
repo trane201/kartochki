@@ -1,7 +1,7 @@
 import { betaOn, fsOf, leech } from "./deck.js";
 import { HANZI, decompHtml, hz, loadHanzi } from "./hanzi.js";
 import { pHtml } from "./pinyin.js";
-import { FSRS_FAMILIAR_S, FSRS_LEECH, fsDay, fsRetr } from "./srs.js";
+import { FSRS_FAMILIAR_S, FSRS_LEECH, fsDay, fsRetr, passedToday } from "./srs.js";
 import { spkBtn } from "./tts.js";
 import { backLabel, noteHtml } from "./ui.js";
 import { $, app, esc, plural, shuffle, today } from "./util.js";
@@ -10,7 +10,7 @@ import { $, app, esc, plural, shuffle, today } from "./util.js";
    Пока режим выключен, ничего отсюда не действует - тренажёры работают как раньше.
    Включён: карточки идут по приоритету FSRS (fsOrder), ошибка возвращается через 3-5 вопросов до верного ответа (не больше 3 раз,
    runBetaQuiz), после ошибки - разбор с озвучкой (cfg.rich), похожие неправильные варианты (deck.similar), «трудные» карточки
-   помечаются и в конце предлагается «Разобрать трудные». Каждый ответ, в том числе на возврате, обновляет FSRS (deck.fsrsReview).
+   помечаются и в конце предлагается «Разобрать трудные». Ответы учитывает deck.answer (answers.js).
    Колода с noBeta («Числа») в научном режиме не участвует: beta(deck) - false. У колоды без fsrsState расписания нет (fsOf - null):
    все карточки «новые», не трудные и не знакомые - функции ниже не падают. */
 export const BETA_RET_MIN=3, BETA_RET_MAX=5, BETA_RETURNS=3;   // ошибка возвращается через 3-5 вопросов, не больше 3 раз
@@ -19,12 +19,13 @@ export const FSRS_HARD_DIFF=7;     // «трудная» для порядка: 
 export const beta=deck=>betaOn(deck);   // научный режим для этой колоды
 
 /* Группы приоритета: 0 - срок подошёл (меньше вероятность вспомнить - раньше), 1 - трудные, 2 - срок в ближайшие дни,
-   3 - новые, 4 - остальные (раньше срок - раньше). shuffle - перемешать внутри одинакового приоритета, иначе - исходный порядок. */
+   3 - новые, 4 - остальные (раньше срок - раньше), 5 - сегодня уже ответили верно (повтор за день ничего не меняет). shuffle - перемешать внутри одинакового приоритета, иначе - исходный порядок. */
 export function fsPrio(deck,c,t=today()){
   const x=fsOf(deck,c);
   if(!x) return [3,0];
   const d=fsDay(x.due), r=()=>Math.round(fsRetr(x)*20);   // вероятность вспомнить - ступенями по 5%; считаем, только где нужна
   if(d<=t) return [0,r()];
+  if(passedToday(x,t)) return [5,d];
   if(leech(x)||x.diff>=FSRS_HARD_DIFF) return [1,r()];
   if(d<=t+FSRS_SOON_DAYS) return [2,d];
   return [4,d];
@@ -52,7 +53,7 @@ export async function runBetaQuiz(deck,cards,ask,o){
     counter:()=>`${Math.min(bi,N)} / ${N}${rets?` +${plural(rets,"повтор","повтора","повторов")}`:""}`,
     counterShort:()=>rets?`${Math.min(bi,N)} / ${N} +${rets}`:"",
     progress:()=>Math.min(1,bi/N),
-    onAnswer:(q,ok,e)=>{ if(!q.dm.ret) first.set(q.card,ok); if(o.onAnswer) o.onAnswer(q,ok,e); },
+    onAnswer:(q,ok,e)=>{ if(!q.dm.ret) first.set(q.card,e); if(o.onAnswer) o.onAnswer(q,ok,e); },
     next:(i,log)=>{
       if(log.length>seen){ const e=log[log.length-1]; seen=log.length;
         if(!e.ok&&(e.q.dm.retN||0)<BETA_RETURNS) pending.push({c:e.q.card,at:i+BETA_RET_MIN+Math.floor(Math.random()*(BETA_RET_MAX-BETA_RET_MIN+1)),retN:(e.q.dm.retN||0)+1}); }
@@ -63,7 +64,7 @@ export async function runBetaQuiz(deck,cards,ask,o){
       return null;
     },
     onFinish:res=>{
-      const right=[...first.values()].filter(Boolean).length, wrongCards=new Set(cards.filter(c=>first.get(c)===false));
+      const right=[...first.values()].filter(e=>e.ok).length, wrongCards=new Set(cards.filter(c=>first.has(c)&&!first.get(c).ok));   // «засчитать» меняет e.ok
       const wrong=[...new Map(res.wrong.filter(w=>wrongCards.has(w.card)).map(w=>[w.card,w])).values()];
       renderResult(deck,{right,total:first.size,wrong,log:res.log},{...o.act,leeches:[...leeches],
         redo:wrong.length?()=>runBetaQuiz(deck,wrong.map(w=>w.card),ask,o):null});

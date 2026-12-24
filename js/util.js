@@ -8,7 +8,7 @@ export const verCmp = (a, b) => { const x=String(a||"0").split(".").map(Number),
   for(let i=0;i<Math.max(x.length,y.length);i++){ const d=(x[i]||0)-(y[i]||0); if(d) return d; } return 0; };
 export const FB_VERSION = "10.12.2";
 export const ADMIN_EMAIL = "trane201@mail.ru";   // наборы этого пользователя видны всем ("Общие наборы")
-export const NEW_PER_SESSION = 10;          // новых карточек за одно повторение
+export const NEW_PER_DAY = 10;              // новых карточек в день на человека (ежедневный тест и «Повторение» по умолчанию)
 export const MAX_CARDS = 2000;              // карточек в наборе - не больше (то же ограничение в firestore.rules)
 export const PREVIEW_ROWS = 300;            // строк в предпросмотре редактора
 export const SEARCH_MAX = 60;               // результатов поиска по карточкам

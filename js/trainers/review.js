@@ -1,37 +1,53 @@
 import { labels } from "../kinds.js";
-import { betaOn, fsOf, isDue, nextDueDay } from "../deck.js";
+import { betaOn, byUrgency, isDue, nextDueDay } from "../deck.js";
 import { HANZI, decompHtml, hasPron, hwBtn, hz, loadHanzi, pronHtml, termCls, zhHan } from "../hanzi.js";
 import { pHtml } from "../pinyin.js";
 import { saveSettings, settings } from "../settings.js";
 import { flushSaves } from "../saver.js";
-import { FSL, fsDay, fsRetr, fsToCard, fsrsApi, ivLabel, nextSrs } from "../srs.js";
+import { ivLabel } from "../srs.js";
 import { setCleanup, alive } from "../state.js";
 import { safely } from "../errors.js";
-import { recordAnswer, streak } from "../stats.js";
+import { dayPortion, newToday, recordAnswer, statsReady, streak } from "../stats.js";
 import { autoSay, canSpeak, langFor, speak, spkBtn } from "../tts.js";
 import { SB, bindSeg, fitTop, gearBtn, groupSettings, hasCJK, noteHtml, openSheet, seg, starHtml, topLink, wireStar } from "../ui.js";
-import { $, $$, NEW_PER_SESSION, app, esc, fmtDay, plural, shuffle, today, sheetOpen } from "../util.js";
+import { $, $$, NEW_PER_DAY, app, esc, fmtDay, plural, shuffle, today, sheetOpen } from "../util.js";
 
 /* ---------- Режим «Повторение» (интервальное) ---------- */
+const PORTIONS=[20,40], ALL=1e6;   // карточек за раз; ещё - обычное для пользователя число (dayPortion)
 export function viewReview(deck){
   const t=today();
   const beta=betaOn(deck);
-  const due=deck.cards.filter(c=>isDue(deck,c,t)).sort((a,b)=>beta?fsRetr(fsOf(deck,a))-fsRetr(fsOf(deck,b)):deck.srs(a).due-deck.srs(b).due);
-  const fresh=deck.cards.filter(c=>beta?!fsOf(deck,c):!deck.srs(c));
-  let newCount=Math.min(NEW_PER_SESSION,fresh.length);
+  // очередь: due - к повторению, самые срочные первыми; fresh - новые. Занятие идёт порциями по size карточек
+  let due=byUrgency(deck,deck.cards.filter(c=>isDue(deck,c,t)),beta,t), fresh=shuffle(deck.cards.filter(deck.isNew));
+  let size=null, newN=null;   // выбор пользователя; null - по умолчанию
+  const sizeN=()=>size??dayPortion(), late=()=>due.length>sizeN();
+  // новых по умолчанию - сколько осталось из NEW_PER_DAY на сегодня; накопилось больше порции - ни одной
+  const newCount=()=>Math.min(fresh.length,newN??(late()?0:Math.max(0,NEW_PER_DAY-newToday())));
+  const portionN=()=>Math.min(sizeN(),due.length+newCount());
   let queue=[], shown=false, cnt={done:0,again:0}, started=false;
   function intro(){
     app.innerHTML=`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p><h1>Повторение${beta?` <span class="badge">бета</span>`:""}</h1>
       <div class="panel">
         <p style="margin-top:0">К повторению сегодня: <b>${due.length}</b>${fresh.length?` · новых карточек: <b>${fresh.length}</b>`:""}</p>
-        ${fresh.length?`<label>Сколько новых добавить</label>${seg({n:String(newCount)},"n",[...[0,5,10,20].filter(v=>v<fresh.length).map(v=>[String(v),String(v)]),[String(fresh.length),"Все ("+fresh.length+")"]])}`:""}
+        ${due.length+fresh.length>PORTIONS[0]?`<label>Сколько карточек за раз</label>${seg({size:String(sizeN())},"size",sizes().map(v=>[String(v),v===ALL?"Все":String(v)]))}`:""}
+        ${fresh.length?`<label>Сколько новых добавить</label>${seg({n:String(newCount())},"n",news().map(v=>[String(v),v===fresh.length?`Все (${v})`:String(v)]))}`:""}
+        ${fresh.length&&late()&&newN==null?`<p class="muted small" id="latenote">Накопилось много повторений - сначала разберите их, а новые карточки добавьте потом.</p>`:""}
         <label>Что показывать сначала</label>${seg(settings,"revFront",[["t",labels(deck.kind).T],["d",labels(deck.kind).D]])}
         <p class="muted small">Сайт показывает карточку в тот день, когда вы вот-вот её забудете: трудные - чаще, лёгкие - через всё более длинные промежутки. Достаточно заниматься понемногу каждый день.</p>
-        <button class="btn primary" id="go" ${due.length+newCount?"":"disabled"}>Начать (${due.length+newCount})</button></div>`;
+        <button class="btn primary" id="go" ${portionN()?"":"disabled"}>Начать (${portionN()})</button></div>`;
     groupSettings($(".panel",app));
-    $$("[data-o]").forEach(b=>b.onclick=()=>{ if(b.dataset.o==="n") newCount=+b.dataset.v; else { settings[b.dataset.o]=b.dataset.v; saveSettings(); } intro(); });
-    $("#go").onclick=()=>{ queue=[...shuffle(due),...shuffle(fresh).slice(0,newCount)]; started=true; show(); };
+    $$("[data-o]").forEach(b=>b.onclick=()=>{ if(b.dataset.o==="n") newN=+b.dataset.v; else if(b.dataset.o==="size") size=+b.dataset.v; else { settings[b.dataset.o]=b.dataset.v; saveSettings(); } intro(); });
+    $("#go").onclick=()=>{ fresh=fresh.slice(0,newCount()); started=true; portion(); };
     if(!due.length&&!fresh.length) nextDate();
+  }
+  const sizes=()=>[...new Set([...PORTIONS,sizeN(),ALL])].sort((a,b)=>a-b);
+  const news=()=>[...new Set([0,5,10,20].filter(v=>v<fresh.length).concat(newCount(),fresh.length))].sort((a,b)=>a-b);
+  // порция: самые срочные из оставшихся, перемешанные между собой, и новые - равномерно между ними (их доля во всех порциях одинаковая)
+  function portion(){
+    const total=due.length+fresh.length, n=Math.min(sizeN(),total), k=Math.max(n-due.length,Math.min(fresh.length,Math.round(n*fresh.length/Math.max(1,total))));
+    const nw=fresh.splice(0,k); queue=shuffle(due.splice(0,n-k));
+    nw.forEach((c,j)=>queue.splice(Math.round((j+1)*(queue.length-j)/(k+1))+j,0,c));
+    show();
   }
   function nextDate(){
     const nd=nextDueDay(deck,false);
@@ -39,7 +55,7 @@ export function viewReview(deck){
   }
   function show(){
     if(!queue.length) return finish();
-    shown=false; const c=queue[0], sched=deck.srs(c);
+    shown=false; const c=queue[0], sched=!deck.isNew(c);
     const rev=settings.revFront==="d";   // сначала перевод - вспоминаем иероглиф
     const front=rev?`<div>${esc(c.d)}</div>`:`<div><div${termCls(c.t)}>${hz(c.t,c.kind)}</div>${settings.pron==="front"?pronHtml(c):""}</div>`;
     if(settings.decomp&&!HANZI&&hasCJK([c])) { const lv=alive(); loadHanzi().then(()=>{ if(lv()&&queue[0]===c&&!shown) show(); }); }
@@ -66,34 +82,33 @@ export function viewReview(deck){
     bindSeg(settings,()=>{ saveSettings(); if(queue.length){ const was=shown; show(); if(was) reveal(); } redraw(); },root);
   }
   function reveal(){
-    if(shown) return; shown=true; const c=queue[0], sched=deck.srs(c);
+    if(shown) return; shown=true; const c=queue[0];
     $("#card").classList.add("flipped");
     if(settings.revFront==="d") autoSay(c);
-    // интервалы под кнопками - только подсказка: ошибка в расчёте не должна оставить карточку без кнопок оценки
-    const g=safely("интервалы повторения",()=>beta&&fsrsApi()
-      ? [1,2,3,4].map(r=>{ const x=fsOf(deck,c), now=new Date(), d=fsDay(+fsrsApi().next(x?fsToCard(x):FSL.createEmptyCard(now),now,r).card.due)-today(); return d<=0?"сегодня":ivLabel(d); })
-      : [0,1,2,3].map(k=>k===0?"сейчас":ivLabel(nextSrs(sched,k).int)))||["","","",""];
+    // сроки под кнопками считает то же правило, что и запись ответа (answers.js); это только подсказка: ошибка в расчёте не должна оставить карточку без кнопок оценки
+    const g=safely("интервалы повторения",()=>deck.nextDays(c,beta).map(d=>d<=0&&beta?"сегодня":ivLabel(d)))||["","","",""];
     $("#ctl").innerHTML=`<div class="grades">
       <button class="btn dont" data-g="0">Не помню<small>${g[0]}</small></button><button class="btn hard" data-g="1">Трудно<small>${g[1]}</small></button>
       <button class="btn know" data-g="2">Помню<small>${g[2]}</small></button><button class="btn easy" data-g="3">Легко<small>${g[3]}</small></button></div>`;
     $$("[data-g]").forEach(b=>b.onclick=()=>grade(+b.dataset.g));
   }
   function grade(g){
-    const c=queue.shift(), ns=nextSrs(deck.srs(c),g);
-    safely("расписание",()=>deck.setSrs(c,ns)); safely("статистика",()=>recordAnswer(g>0)); if(deck.fsrsReview) safely("расписание FSRS",()=>deck.fsrsReview(c,g+1));
-    if(g===0){ queue.splice(Math.min(queue.length,3),0,c); cnt.again++; safely("отметка ошибки",()=>{ deck.miss(c); deck.setKnown(c,false); }); }
-    else { cnt.done++; if(g>=2) safely("отметка карточки",()=>deck.setKnown(c,true)); }
+    const c=queue.shift();   // «Трудно» отметку «знаю» не меняет
+    safely("статистика",()=>recordAnswer(g>0)); safely("расписание",()=>deck.answer(c,g+1,{known:g===1?undefined:g>1}));
+    if(g===0){ queue.splice(Math.min(queue.length,3),0,c); cnt.again++; } else cnt.done++;
     show();
   }
   function finish(){
     flushSaves();
-    const nd=nextDueDay(deck,true);
+    const nd=nextDueDay(deck,true), left=due.length+fresh.length;
     app.innerHTML=`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p>
-      <div class="panel center" style="padding:30px 20px"><h1>Готово!</h1>
+      <div class="panel center" style="padding:30px 20px"><h1>${left?"Порция пройдена":"Готово!"}</h1>
       <p>Повторено карточек: <b>${cnt.done}</b>${cnt.again?` · пришлось вспоминать заново: <b>${cnt.again}</b>`:""}</p>
-      ${nd!=null?`<p class="muted">Следующее повторение: <b>${nd<=t+1?"завтра":fmtDay(nd)}</b></p>`:""}
+      ${nd!=null&&!left?`<p class="muted">Следующее повторение: <b>${nd<=t+1?"завтра":fmtDay(nd)}</b></p>`:""}
       <p class="muted small">Серия занятий: ${plural(streak(),"день","дня","дней")} подряд</p>
-      <div class="row" style="justify-content:center;margin-top:16px"><a class="btn primary" href="${deck.back}">Готово</a><a class="btn" href="#/stats">Статистика</a></div></div>`;
+      <div class="row" style="justify-content:center;margin-top:16px">${left?`<button class="btn primary" id="more">Ещё ${left}, продолжить</button><a class="btn" href="${deck.back}">На сегодня хватит</a>`
+        :`<a class="btn primary" href="${deck.back}">Готово</a><a class="btn" href="#/stats">Статистика</a>`}</div></div>`;
+    const more=$("#more"); if(more) more.onclick=portion;
   }
   const key=e=>{
     if(!started||!queue.length||sheetOpen()||e.target.matches("input,textarea,select")) return;
@@ -103,5 +118,7 @@ export function viewReview(deck){
   };
   document.addEventListener("keydown",key); setCleanup(()=>document.removeEventListener("keydown",key));
   intro();
+  // открыли по ссылке раньше, чем пришла статистика: размер порции и число новых зависят от неё
+  const live=alive(), was=`${sizeN()}|${newCount()}`; statsReady.then(()=>{ if(live()&&!started&&was!==`${sizeN()}|${newCount()}`) intro(); });
 }
 

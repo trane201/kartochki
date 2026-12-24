@@ -94,12 +94,12 @@ export function viewCards(deck){
     setTimeout(next,FLY_MS);
   }
   function flip(){ flipped=!flipped; $("#card")?.classList.toggle("flipped",flipped); if(flipped&&opt.front==="d") autoSay(order[i]); }
+  // учёт ответа не должен останавливать карточки (errors.js); у «Чисел» расписания нет - только «знаю»
+  function account(c,g){ safely("статистика",()=>recordAnswer(g>1)); safely("расписание",()=>deck.answer?deck.answer(c,g,{known:g>1}):deck.setKnown(c,g>1)); }
   // научный режим: оценка 1-4 (Не вспомнил / Трудно / Вспомнил / Легко); fly - карточка улетает (смахивание: -1 влево, 1 вправо)
   function grade(r,fly){
     const c=order[i]; if(!c||busy) return; const k=r>=2;
-    // учёт ответа не должен останавливать карточки (errors.js)
-    safely("отметка карточки",()=>deck.setKnown(c,k)); safely("статистика",()=>recordAnswer(k)); if(deck.fsrsReview) safely("расписание FSRS",()=>deck.fsrsReview(c,r));
-    if(k) round.k++; else { round.u++; unknown.push(c); safely("отметка ошибки",()=>deck.miss(c)); }
+    account(c,r); if(k) round.k++; else { round.u++; unknown.push(c); }
     const card=$("#card"), lv=alive(), next=()=>{ busy=false; if(!lv()) return; i++; flipped=false; render(true,!!fly); };
     if(!fly||!card||matchMedia("(prefers-reduced-motion: reduce)").matches) return next();
     busy=true; card.classList.remove("enter","back-in"); card.classList.add("fly");
@@ -108,8 +108,7 @@ export function viewCards(deck){
   }
   function mark(k){
     const c=order[i]; if(!c) return;
-    safely("отметка карточки",()=>deck.setKnown(c,k)); safely("статистика",()=>recordAnswer(k)); if(deck.fsrsReview) safely("расписание FSRS",()=>deck.fsrsReview(c,k?3:1));
-    if(k) round.k++; else { round.u++; unknown.push(c); safely("отметка ошибки",()=>deck.miss(c)); }
+    account(c,k?3:1); if(k) round.k++; else { round.u++; unknown.push(c); }
     i++; flipped=false; render(true);
   }
   function renderEnd(){

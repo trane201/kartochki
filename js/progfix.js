@@ -6,11 +6,21 @@
    checkProg(raw, cardIds) - то же с перечнем найденного (панель администратора «Проверить прогресс»): с cardIds убираются и
    записи по карточкам, которых в наборе больше нет. Модуль без зависимостей, кроме util.js. */
 export const FS_STEPS_N=1;   // шагов изучения FSRS (FSRS_STEPS в srs.js)
+/* Метка версии алгоритма в записях srs и fsrs: v = "версия:срок", к которому она относится. До версии 2 сайт завышал сроки: верный ответ, повторённый
+   в тот же день, снова увеличивал интервал. Записи без действующей метки при чтении ограничиваются (capOld): стабильность и интервал -
+   не больше OLD_MAX_DAYS дней, срок - не позже последнего ответа + OLD_MAX_DAYS. База не переписывается: исправленное сохранит следующий ответ.
+   Старая версия сайта на другом телефоне пишет только свои поля, и в Firestore метка осталась бы от прежней записи - поэтому в ней срок: не совпал - метка
+   не действует. Одно поле, а не два: у документа Firestore есть предел числа полей. */
+export const ALG=2, OLD_MAX_DAYS=14;
+export const mark=x=>({...x,v:`${ALG}:${x.due}`});
+export const marked=x=>typeof x.v==="string"&&parseInt(x.v)>=ALG&&x.v.split(":")[1]===String(x.due);
 const DAY=864e5, MIN_MS=0, MAX_MS=1e14, MAX_DAY=MAX_MS/DAY;   // даты FSRS - мс, SM-2 - номер дня (до 5138 г.)
 const obj=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
 const num=v=>typeof v==="number"?v:typeof v==="string"&&v.trim()&&!isNaN(+v)?+v:NaN;
 const fin=v=>Number.isFinite(num(v));
 const cnt=v=>fin(v)&&num(v)>=0?Math.floor(num(v)):0;
+// служебные поля: метка и день (ed или od)
+const extra=(x,k)=>({...(typeof x.v==="string"?{v:x.v}:{}),...(fin(x[k])&&num(x[k])>=0?{[k]:num(x[k])}:{})});
 const show=v=>{ try{ const s=JSON.stringify(v); return s===undefined?String(v):s.length>80?s.slice(0,80)+"…":s; }catch{ return String(v); } };
 
 // SM-2: {reps, int, ease, lapses, due - номер дня}; без даты - битая
@@ -21,7 +31,7 @@ function fixSm2(r,bad){
   if(due>1e9){ due=Math.floor(due/DAY); }   // дата в мс вместо номера дня
   if(due<0||due>MAX_DAY) return bad("неверная дата повторения (due: "+show(r.due)+")");
   if(cnt(r.int)>36500) return bad("неверный интервал (int: "+show(r.int)+")");   // больше 100 лет: следующий ответ отложил бы карточку навсегда
-  const ease=num(r.ease), out={reps:cnt(r.reps),int:cnt(r.int),ease:Number.isFinite(ease)&&ease>=1.3&&ease<=5?ease:2.5,lapses:cnt(r.lapses),due:Math.floor(due)};
+  const ease=num(r.ease), out={reps:cnt(r.reps),int:cnt(r.int),ease:Number.isFinite(ease)&&ease>=1.3&&ease<=5?ease:2.5,lapses:cnt(r.lapses),due:Math.floor(due),...extra(r,"ed")};
   return out;
 }
 // FSRS: {due, stab, diff, reps, lapses, state, last, step}; без состояния, даты или стабильности - битая
@@ -38,7 +48,7 @@ function fixFs(x,bad,now){
   if(last!=null&&(!Number.isFinite(last)||last<MIN_MS||last>MAX_MS)) last=null;
   if(last!=null&&last>now) last=now;   // часы другого устройства спешили - иначе FSRS отказывается считать («Invalid delta_t»)
   const step=state===1||state===3?Math.min(cnt(x.step),FS_STEPS_N-1):0;
-  return {due,stab,diff:!Number.isFinite(diff)?0:state?Math.min(10,Math.max(1,diff)):diff,reps:cnt(x.reps),lapses:cnt(x.lapses),state,last,step};
+  return {due,stab,diff:!Number.isFinite(diff)?0:state?Math.min(10,Math.max(1,diff)):diff,reps:cnt(x.reps),lapses:cnt(x.lapses),state,last,step,...extra(x,"od")};
 }
 // что поправлено без сброса записи (для отчёта): сравнение исходной и исправленной записи
 // без step запись в изучении/переучивании (state 1, 3) не исправна: ts-fsrs требует шаг («Invalid step value»)
@@ -82,6 +92,15 @@ export const PROG_ISSUES=new Map();
 export function normProg(raw,id){
   const {p,issues}=checkProg(raw);
   if(id!=null){ if(issues.length) PROG_ISSUES.set(id,issues); else PROG_ISSUES.delete(id); }
+  return capOld(p);
+}
+const mapVals=(o,f)=>{ let same=true; const out=Object.fromEntries(Object.entries(o).map(([k,v])=>{ const y=f(v); if(y!==v) same=false; return [k,y]; })); return same?o:out; };
+// завышенные сроки старых версий (записи без метки): ограничить; p уже нормализован
+function capOld(p){
+  if(p.srs) p.srs=mapVals(p.srs,x=>marked(x)||x.int<=OLD_MAX_DAYS?x:{...x,int:OLD_MAX_DAYS,due:x.due-x.int+OLD_MAX_DAYS});
+  if(p.fsrs) p.fsrs=mapVals(p.fsrs,x=>{ if(marked(x)) return x;
+    const max=x.last?x.last+OLD_MAX_DAYS*DAY:Date.now()+OLD_MAX_DAYS*DAY, due=x.due<=max?x.due:x.last?max:Date.now();   // дата ответа неизвестна, срок далеко - повторить сейчас
+    return due===x.due&&x.stab<=OLD_MAX_DAYS?x:{...x,stab:Math.min(x.stab,OLD_MAX_DAYS),due}; });
   return p;
 }
 /* Запись прогресса (store.saveProgress, оба хранилища): дата последнего повторения FSRS не позже текущего момента,

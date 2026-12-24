@@ -1,7 +1,10 @@
-import { forecast7, forecastHtml, progDue, progFs } from "../deck.js";
+import { calText } from "../calib.js";
+import { LONG_DAYS, forecast7, forecastHtml, progDue } from "../deck.js";
 import { pronHtml } from "../hanzi.js";
 import { needAuth } from "../router.js";
+import { ALG } from "../progfix.js";
 import { settings } from "../settings.js";
+import { isNewCard, loadFSRS, progFs, progSm } from "../srs.js";
 import { store, user, alive } from "../state.js";
 import { flushStats, stats, statsReady, streak } from "../stats.js";
 import { getSetC, mySetsC } from "../store.js";
@@ -12,8 +15,9 @@ import { $, app, dayStr, esc, fmtDay, plural, today } from "../util.js";
 /* ---------- Статистика ---------- */
 // root - контейнер панели поверх занятия; без него - отдельная страница #/stats
 // сравнение режимов по ежедневным тестам: число тестов, точность первого ответа, вопросов в тесте, удержание (повтор через 3+ дня)
+// считаются только тесты с нынешней логикой учёта ответов (v): прежние результаты с ними несравнимы
 export function compareHtml(){
-  const runs=Object.values(stats.daily||{}).flatMap(x=>x.runs||[]); if(!runs.length) return "";
+  const runs=Object.values(stats.daily||{}).flatMap(x=>x.runs||[]).filter(x=>x.v>=ALG); if(!runs.length) return "";
   const row=(mode,l)=>{ const r=runs.filter(x=>x.mode===mode); if(!r.length) return `<tr><td>${l}</td><td colspan="4" class="muted">тестов ещё не было</td></tr>`;
     const avg=f=>Math.round(r.reduce((a,x)=>a+(f(x)||0),0)/r.length), rn=r.reduce((a,x)=>a+(x.retN||0),0), ro=r.reduce((a,x)=>a+(x.retOk||0),0);
     return `<tr><td>${l}</td><td>${r.length}</td><td>${avg(x=>x.acc)}%</td><td>${avg(x=>x.n)}</td><td>${rn?Math.round(ro/rn*100)+"%":"-"}${rn?` <span class="muted small">(${rn})</span>`:""}</td></tr>`; };
@@ -26,16 +30,16 @@ export async function viewStats(root){
   const box=root||app;
   if(root) root.innerHTML=`<div class="spin">Загрузка…</div>`; else loading();
   flushStats(); const lv=root?()=>root.isConnected:alive();
-  const [mine,studying]=await Promise.all([mySetsC(),store.studying(),statsReady]);
+  const [mine,studying]=await Promise.all([mySetsC(),store.studying(),statsReady,settings.beta?loadFSRS():null]);
   const ids=new Set(mine.map(s=>s.id));
   const others=(await Promise.all(studying.filter(x=>!ids.has(x.id)).map(x=>getSetC(x.id,true)))).filter(Boolean);
   if(!lv()) return;
   const pm=Object.fromEntries(studying.map(x=>[x.id,x])), t=today();
   let total=0, known=0, long=0, due=0, inSrs=0; const hard=[], fsAll=[];
-  for(const s of [...mine,...others]){ const p=pm[s.id]||{}, kn=new Set(p.known||[]), srs=p.srs||{}, miss=p.miss||{};
-    for(const c of s.cards){ total++; if(kn.has(c.id)) known++; const r=srs[c.id]; if(r){ inSrs++; if(!settings.beta&&r.int>=21) long++; }
+  for(const s of [...mine,...others]){ const p=pm[s.id]||{}, kn=new Set(p.known||[]), miss=p.miss||{};
+    for(const c of s.cards){ total++; if(kn.has(c.id)) known++; if(!isNewCard(p,c.id)){ inSrs++; if(!settings.beta&&progSm(p,c.id).int>=LONG_DAYS) long++; }
       if(progDue(p,c.id,t)) due++;
-      if(settings.beta){ const x=progFs(p,c.id); fsAll.push(x); if(x&&x.stab>=21) long++; }
+      if(settings.beta){ const x=progFs(p,c.id); fsAll.push(x); if(x&&x.stab>=LONG_DAYS) long++; }
       if(miss[c.id]) hard.push({c,s,n:miss[c.id]}); } }
   hard.sort((a,b)=>b.n-a.n);
   const days=[...Array(14)].map((_,k)=>t-13+k), vals=days.map(d=>stats.days[dayStr(d)]?.n||0), mx=Math.max(1,...vals);
@@ -50,7 +54,8 @@ export async function viewStats(root){
       <div class="panel tile"><b>${known} / ${total}</b><span class="muted small">карточек «знаю»</span></div>
       <div class="panel tile"><b>${long}</b><span class="muted small">в долгой памяти (интервал от 3 недель)</span></div>
     </div>
-    ${settings.beta?`<h2>Прогноз повторений на 7 дней <span class="badge">бета</span></h2><div class="panel">${forecastHtml(forecast7(fsAll))}</div>`:""}
+    ${settings.beta?`<h2>Прогноз повторений на 7 дней <span class="badge">бета</span></h2><div class="panel">${forecastHtml(forecast7(fsAll))}
+      <p class="muted small" id="calib" style="margin:10px 0 0">${esc(calText(stats.cal))}</p></div>`:""}
     ${compareHtml()}
     <h2>Активность за 2 недели</h2>
     <div class="panel"><div class="bars">${vals.map((v,k)=>`<div class="${v?"":"z"}" style="height:${v?Math.max(4,v/mx*100):2}%" title="${fmtDay(days[k])}: ${v}"></div>`).join("")}</div>
