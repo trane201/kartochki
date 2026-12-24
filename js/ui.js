@@ -1,5 +1,5 @@
 import { HW_MODES, hasPron, isZhCard, zhHan } from "./hanzi.js";
-import { MODE_TIPS, settingTip } from "./help-texts.js";
+import { MODE_TIPS, settingTip } from "./tips.js";
 import { labels } from "./kinds.js";
 import { toneable } from "./pinyin.js";
 import { saveSettings, settings } from "./settings.js";
@@ -214,7 +214,7 @@ export const needTwo=deck=>{ app.innerHTML=`<p class="small"><a href="${deck.bac
 
 
 /* ---------- Подсказки «?» ----------
-   tipBtn(key) - у режима (тексты MODE_TIPS в help-texts.js); у настроек кнопка добавляется сама (groupSettings → addSettingTips)
+   tipBtn(key) - у режима (тексты MODE_TIPS в tips.js); у настроек кнопка добавляется сама (groupSettings → addSettingTips)
    по тексту подписи (SETTING_TIPS). Нажатие открывает короткую подсказку со ссылкой «Подробнее» на раздел #/help;
    закрывается нажатием вне неё, Esc или повторным нажатием. */
 export const tipBtn=(key,label="Подсказка")=>`<span class="tipb" role="button" tabindex="0" data-tip="${esc(key)}" aria-label="${esc(label)}"></span>`;

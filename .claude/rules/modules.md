@@ -51,7 +51,8 @@ paths:
 | `beta.js` | Научный режим в тренажёрах: приоритет FSRS (`fsPrio`, `fsOrder`), занятие с возвратом ошибок `runBetaQuiz`, «трудные» (`isLeech`, `LEECH_BADGE`, `leechBtn`/`wireLeech`, `viewLeeches`), `betaDeck` (похожие варианты), `familiar`. |
 | `phrases.js` | «Предложения»: банк (`loadBank`), известные слова (`knownCtx`, `phAvail`, подсказка `hintHtml`), свои наборы фраз (`termDict`, `segText`, `phSetUnits`), прогресс `phDeck` (`progress/_phrases`), задания `makePhQ`, разбор предложения `sentHtml`, ежедневный тест `phDaily`. |
 | `numbers.js` | Числа: запись (`numHanzi/numPinyin`), задания `makeNumQ`, `buildHtml`. |
-| `help-texts.js` | **Все тексты помощи** в одном месте: разделы страницы «Как пользоваться» `HELP`, подсказки «?» у режимов `MODE_TIPS` (`[текст, раздел]`) и у настроек `SETTING_TIPS` (`[regex по подписи, текст, раздел]`, `settingTip`), экраны приветствия `WELCOME`. |
+| `help-texts.js` | **Тексты помощи**: разделы страницы «Как пользоваться» `HELP`, экраны приветствия `WELCOME`. Не на первом экране. |
+| `tips.js` | Подсказки «?» у режимов `MODE_TIPS` (`[текст, раздел]`) и у настроек `SETTING_TIPS` (`[regex по подписи, текст, раздел]`, `settingTip`). |
 | `onboard.js` | Приветствие (`showWelcome`, 5 экранов с SVG, смахивание/стрелки, точки, «Далее»/«Пропустить») и «Что нового» (`showWhatsNew` по `changelog.json`); решает, что показать - `maybeOnboard()` (вызывается с главной). |
 | `feedback.js` | Обратная связь: форма `openFeedback()` (панель снизу), сжатие скриншота `compressShot`, лимит в час; список отзывов `viewFeedbackAdmin(head)` - вкладка «Отзывы» панели. |
 | `admin.js` | Панель администратора `#/admin` (`viewAdmin(tab, arg)`): вкладки «Пользователи» (`#/admin/users[/UID]`, в карточке - «Проверить прогресс» / «Исправить»), «Мои наборы» (`#/admin/sets`, перенос `migrateAccess`), «Отзывы» (`#/admin/feedback`, старый `#/feedback` перенаправляется). |
@@ -61,7 +62,7 @@ paths:
 Правила модулей:
 - Импортированную переменную нельзя присвоить в другом модуле - для изменяемого общего состояния есть функции `set…()`.
 - Код верхнего уровня модуля (вне функций) не должен обращаться к другим модулям, кроме `util.js`, `settings.js`, `pinyin.js`: при циклических импортах они могут быть ещё не готовы.
-- **Новый тренажёр:** файл `js/trainers/имя.js` с `export function viewИмя(deck)` (обычно на `trainer()`/`runQuiz` из `quiz.js`); строка в `TRAINERS` в `router.js`; плитка режима в `ALL_MODES` (`ui.js`), если режим доступен не всем типам наборов - условие в `modeOk`; файл - в `MODULES` в `sw.js`; подсказка `MODE_TIPS` и раздел в `HELP` (`help-texts.js`) - см. «Помощь пользователям».
+- **Новый тренажёр:** файл `js/trainers/имя.js` с `export function viewИмя(deck)` (обычно на `trainer()`/`runQuiz` из `quiz.js`); строка в `TRAINERS` в `router.js`; плитка режима в `ALL_MODES` (`ui.js`), если режим доступен не всем типам наборов - условие в `modeOk`; файл - в `MODULES` в `sw.js`; подсказка `MODE_TIPS` (`tips.js`) и раздел в `HELP` (`help-texts.js`) - см. «Помощь пользователям».
 - Новый модуль первого экрана - добавить `<link rel="modulepreload">` в `index.html`.
 
 - Утилиты, настройки `settings` (localStorage `kartochki_settings`), пиньинь (тоны, цвета, сравнение `pinyinKey`), озвучка (`speechSynthesis`).

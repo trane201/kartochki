@@ -188,7 +188,7 @@ async def part_webkit(p, b):
         ctx = await wk.new_context(**p.devices["iPhone 13"], service_workers="block"); await ctx.route("**/config.js", lambda r: r.fulfill(body=DEMO_CONFIG, content_type="application/javascript")); await ctx.add_init_script(STUB); pg = await ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
         await open_page(pg, url, "#/rules/new", "#fok"); await fill(pg, "", "Слово важное", "", "Раздел"); await pg.evaluate("()=>{ const x=document.querySelector('#fx'); x.focus(); x.setSelectionRange(6,12); }"); await pg.tap("#fb")
         check(await pg.input_value("#fx") == "Слово **важное**" and await pg.evaluate("document.activeElement.id") == "fx", "WebKit: «Ж» - выделение и клавиатура на месте")
-        await pg.fill("#fx", "\n".join(f"Строка {k} с длинным текстом правила, который переносится" for k in range(200))); await pg.tap("#fok"); await pg.wait_for_selector(".rule"); check(not await pg.evaluate(OVERFLOW) and "Строка 199" in await pg.inner_text(".rule"), "WebKit: большой текст сохранён целиком")
+        await pg.fill("#fx", "\n".join(f"Строка {k} с длинным текстом правила, который переносится" for k in range(200))); await pg.tap("#fok"); await pg.wait_for_selector(".rule"); r = [await pg.evaluate("[document.documentElement.scrollWidth,innerWidth,visualViewport.width]"), (await pg.text_content(".rule"))[-60:]]; check(r[0][0] <= r[0][1] + 1 and "Строка 199" in r[1], f"WebKit: большой текст сохранён целиком {r}")
         check(not errs, f"WebKit: без ошибок {errs[:2]}")
     await wk.close()
 
