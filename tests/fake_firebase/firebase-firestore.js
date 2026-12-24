@@ -51,10 +51,12 @@ export const arrayRemove = (...v) => ({ __op: "remove", v });
 export const increment = n => ({ __op: "inc", n });
 export const serverTimestamp = () => ({ __op: "ts" });   // в поддельной базе - число мс
 export const deleteField = () => ({ __op: "del" });
+const canon = v => Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.keys(v).sort().map(k => [k, canon(v[k])]) : v;
+const same = (a, b) => a === b || (typeof a === "object" && JSON.stringify(canon(a)) === JSON.stringify(canon(b)));   // как в Firestore - по содержимому
 const plain = v => v && typeof v === "object" && !Array.isArray(v) && !v.__op;
 function resolve(base, v, top = false) {   // top - сам документ; пустой объект внутри него при merge стирает поле, как в настоящем Firestore
-  if (v && v.__op === "union") { const a = Array.isArray(base) ? base.slice() : []; v.v.forEach(x => { if (!a.includes(x)) a.push(x); }); return a; }
-  if (v && v.__op === "remove") return (Array.isArray(base) ? base : []).filter(x => !v.v.includes(x));
+  if (v && v.__op === "union") { const a = Array.isArray(base) ? base.slice() : []; v.v.forEach(x => { if (!a.some(y => same(x, y))) a.push(x); }); return a; }
+  if (v && v.__op === "remove") return (Array.isArray(base) ? base : []).filter(x => !v.v.some(y => same(x, y)));
   if (v && v.__op === "inc") return (typeof base === "number" ? base : 0) + v.n;
   if (v && v.__op === "ts") return Date.now();
   if (plain(v) && !top && !Object.keys(v).length) return {};

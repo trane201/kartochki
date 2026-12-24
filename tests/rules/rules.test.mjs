@@ -1,7 +1,7 @@
 // Проверка firestore.rules в эмуляторе Firestore (нужны Java и Node). Запуск - см. tests/rules/README.md
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, increment, collection, collectionGroup, query, where, serverTimestamp, arrayUnion, arrayRemove, addDoc } from "firebase/firestore";
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, increment, collection, collectionGroup, query, where, serverTimestamp, arrayUnion, arrayRemove, addDoc, writeBatch } from "firebase/firestore";
 
 const RULES = process.env.RULES || new URL("../../firestore.rules", import.meta.url).pathname;
 const env = await initializeTestEnvironment({ projectId: "kartochki-rules-test", firestore: { rules: readFileSync(RULES, "utf8"), host: "127.0.0.1", port: 8080 } });
@@ -103,7 +103,7 @@ await t("администратор забирает набор", assertSucceeds
 await t("после отзыва набор не читается", assertFails(getDoc(doc(b, "sets/adm1"))));
 await t("администратор читает все записи доступа", assertSucceeds(getDocs(collection(adm, "access"))));
 // «Правила»: notes/{id} и access/{uid}.notes
-const note = (o = {}) => ({ title: "Порядок слов", items: [{ id: "r1", title: "Время", text: "Время - в начале", ex: [{ t: "我明天去。", p: "wǒ míngtiān qù", d: "Я пойду завтра." }], at: 1 }], ownerId: "admin", createdAt: 1, updatedAt: 1, ...o });
+const note = (o = {}) => ({ title: "Порядок слов", items: [{ id: "r1", title: "Время", text: "Время - в начале", ex: [{ t: "我明天去。", p: "wǒ míngtiān qù", d: "Я пойду завтра." }], at: 1 }], ownerId: "admin", createdAt: 1, updatedAt: 1, ...(!o.ownerId || o.ownerId === "admin" ? { shared: true } : {}), ...o });
 const asList = (db, uid) => getDocs(query(collection(db, "notes"), where("ownerId", "==", uid)));
 await t("правила: владелец создаёт раздел", assertSucceeds(setDoc(doc(adm, "notes/n1"), note())));
 await t("правила: второй раздел администратора", assertSucceeds(setDoc(doc(adm, "notes/n2"), note({ title: "Счётные слова" }))));
@@ -123,6 +123,17 @@ await t("правила: невыданный раздел не читается
 await t("правила: выданный раздел не меняется и не удаляется", Promise.all([assertFails(setDoc(doc(a, "notes/n1"), note({ title: "x" }))), assertFails(updateDoc(doc(a, "notes/n1"), { items: [] })), assertFails(deleteDoc(doc(a, "notes/n1")))]));
 await t("правила: выданный раздел не читается списком", assertFails(asList(a, "admin")));
 await t("правила: администратор забирает раздел", assertSucceeds(setDoc(doc(adm, "access/alice"), { notes: arrayRemove("n1") }, { merge: true })));
+await t("правила: обычный пользователь не ставит shared", Promise.all([assertFails(setDoc(doc(a, "notes/al3"), note({ ownerId: "alice", shared: true }))), assertFails(updateDoc(doc(a, "notes/al1"), { shared: true })), assertSucceeds(setDoc(doc(a, "notes/al4"), note({ ownerId: "alice", shared: false })))]));
+await t("правила: чужой текст под id удалённого выданного раздела никому не виден", assertSucceeds((async () => {
+  await deleteDoc(doc(adm, "notes/n1")); await assertFails(getDoc(doc(carol, "notes/n1"))); await assertSucceeds(setDoc(doc(b, "notes/n1"), note({ ownerId: "bob" }))); await assertFails(getDoc(doc(carol, "notes/n1")));
+  await deleteDoc(doc(b, "notes/n1")); await setDoc(doc(adm, "notes/n1"), note()); await assertSucceeds(getDoc(doc(carol, "notes/n1"))); })()));
+await t("правила: правка - убрать старое и добавить новое правило одной записью", assertSucceeds((async () => {
+  const w = writeBatch(a), d = doc(a, "notes/al1"), old = (await getDoc(d)).data().items[0], h = { title: "Порядок слов", ownerId: "alice", createdAt: 1, updatedAt: 3 };
+  w.set(d, { ...h, items: arrayRemove(old) }, { merge: true }); w.set(d, { ...h, items: arrayUnion({ ...old, text: "Новый текст" }) }, { merge: true }); await w.commit();
+  const it = (await getDoc(d)).data().items; if (it.length !== 1 || it[0].text !== "Новый текст") throw new Error(JSON.stringify(it)); })()));
+await t("правила: удаление правила и переименование - только изменённые поля", assertSucceeds((async () => {
+  const d = doc(a, "notes/al1"); await setDoc(d, { title: "Другое", updatedAt: 4 }, { merge: true }); await setDoc(d, { updatedAt: 5, items: arrayRemove((await getDoc(d)).data().items[0]) }, { merge: true });
+  const v = (await getDoc(d)).data(); if (v.items.length || v.title !== "Другое") throw new Error(JSON.stringify(v)); await setDoc(d, note({ ownerId: "alice" })); })()));
 await t("правила: забранный раздел не читается", assertFails(getDoc(doc(a, "notes/n1"))));
 await t("правила: администратор читает любой раздел и список пользователя", Promise.all([assertSucceeds(getDoc(doc(adm, "notes/al1"))), assertSucceeds(asList(adm, "alice"))]));
 await t("правила: администратор чужой раздел не меняет и не удаляет", Promise.all([assertFails(updateDoc(doc(adm, "notes/al1"), { title: "x" })), assertFails(setDoc(doc(adm, "notes/al1"), note({ ownerId: "admin" }))), assertFails(deleteDoc(doc(adm, "notes/al1")))]));

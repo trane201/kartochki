@@ -23,14 +23,15 @@ service cloud.firestore {
       allow delete: if request.auth != null && request.auth.uid == resource.data.ownerId;
     }
 
-    // Grammar notes («Правила»), one document per section: {title, items: [...], ownerId, createdAt, updatedAt}.
-    // By id (get): the owner, the admin and the users the admin granted it to (access/{uid}.notes contains the id).
+    // Grammar notes («Правила»), one document per section: {title, items: [...], ownerId, shared?, createdAt, updatedAt}.
+    // By id (get): the owner, the admin and the users the admin granted it to (access/{uid}.notes contains the id and
+    // the note is "shared": only the admin may set it, so nobody can put their own text under the id of a deleted note).
     // Lists - only one's own (where ownerId == uid) and the admin. Only the owner writes; the admin cannot change others' notes.
     match /notes/{noteId} {
       allow list: if (request.auth != null && request.auth.uid == resource.data.ownerId) || isAdmin();
       allow get: if (request.auth != null && request.auth.uid == resource.data.ownerId)
                   || isAdmin()
-                  || grantedNote(noteId);
+                  || (resource.data.get('shared', false) == true && grantedNote(noteId));
       allow create: if request.auth != null
                     && request.resource.data.ownerId == request.auth.uid
                     && validNote(request.resource.data);
@@ -143,7 +144,8 @@ service cloud.firestore {
           && (!('shared' in d) || d.shared == false || (d.shared == true && isAdmin()));
     }
     function validNote(d) {
-      return d.keys().hasOnly(['title', 'items', 'ownerId', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['title', 'items', 'ownerId', 'shared', 'createdAt', 'updatedAt'])
+          && flag(d, 'shared') && (d.get('shared', false) == false || isAdmin())
           && d.title is string && d.title.size() > 0 && d.title.size() <= 200
           && d.items is list && d.items.size() <= 500
           && time(d, 'createdAt') && time(d, 'updatedAt');

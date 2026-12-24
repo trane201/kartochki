@@ -54,7 +54,7 @@ async def part_quiz(b, url):
     await start(pg, url); await pg.click("#go"); n0 = await pg.evaluate("document.querySelector('#qcnt').textContent")
     for _ in range(20): await pg.keyboard.press("2"); await pg.keyboard.press("Enter")
     n1 = await pg.evaluate("document.querySelector('#qcnt').textContent"); check((n0, n1) == ("1 / 40", "21 / 40"), f"20 ответов клавишами подряд: {n0} → {n1}")
-    r = await pg.evaluate("""async()=>{ const tap=e=>e.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1})), wait=ms=>new Promise(r=>setTimeout(r,ms)); let skip=0, lost=0;
+    r = await pg.evaluate("""async()=>{ const tap=e=>{ const b=e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1,clientX:b.x+b.width/2,clientY:b.y+b.height/2})); }, wait=ms=>new Promise(r=>setTimeout(r,ms)); let skip=0, lost=0;
       for(let k=0;k<10;k++){ const q=document.querySelector('#qp'); tap(document.querySelector('.opt')); if(!document.querySelector('.opt:disabled')) lost++; await wait(355); tap(document.querySelector('.optnx')); if(document.querySelector('#qp')===q) skip++; } return [lost,skip,document.querySelector('#qcnt').textContent]; }""")
     check(r == [0, 0, "31 / 40"], f"10 ответов касанием в темпе 0,36 с - все приняты сразу {r}")
     await start(pg, url, "write", {"dir": "wtd", "n": "all"}, "kartochki_write_opts2")

@@ -21,7 +21,7 @@ export function recordAnswer(ok, fix){                    // fix - «засчи�
 // новая карточка (первый ответ по ней) и ответ для личной поправки: пишутся вместе с ответом, отдельной записи в базу нет
 export function recordNew(){ const d=dayStr(today()); bumpDay(stats.days,d,0,0,1); bumpDay(statsPend.days,d,0,0,1); saveSoon(flushStats,STATS_SAVE_MS); }
 export function recordCal(key,n,ok){ const k=ok?1:0; bumpCal(stats.cal||={},key,n,k); bumpCal(statsPend.cal,key,n,k); saveSoon(flushStats,STATS_SAVE_MS); }
-export function recordMix(x,y,k,sure,n){ const [a,b]=[x,y].sort(), key=a+"|"+b, m=statsPend.mix, c=m[key]||{a,b,k,n:0,s:0};
+export function recordMix(x,y,k,sure,n){ const [a,b]=[x,y].sort(), key=a+"|"+b, m=statsPend.mix, c=m[key]||{a,b,k,n:0,s:0}; if(/^__.*__$/.test(key)) return;   // таких имён полей в базе не бывает
   const v={...c,n:c.n+n,s:c.s+(sure?n:0),at:today()}; if(v.n||v.s) m[key]=v; else delete m[key]; saveSoon(flushStats,STATS_SAVE_MS); }
 export const newToday=()=>(stats.days[dayStr(today())]||{}).nw||0;   // сколько новых карточек сегодня уже начато
 /* Порция «Повторения» по умолчанию - медиана числа ответов в день за последние 14 дней (сегодняшний неполный день не считается),

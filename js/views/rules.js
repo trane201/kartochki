@@ -2,9 +2,9 @@
    Записи правил с занятий: только чтение, без оценок и тренажёров. #/rules - список, #/rules/new и #/rules/edit/РАЗДЕЛ/ПРАВИЛО - форма.
    Данные и оформление - notes.js. Свои разделы можно править, выданные администратором («от преподавателя») - только читать. */
 import { askConflict } from "../conflict.js";
-import { TEXT_MAX, TITLE_MAX, deleteRule, deleteSection, examplesText, findRules, getDraft, nRules, newRule, parseExamples, putDraft, renameSection, ruleHtml, saveRule, titleFrom, wireRules } from "../notes.js";
+import { EX_MAX, TEXT_MAX, TITLE_MAX, deleteRule, deleteSection, examplesText, findRules, getDraft, nRules, newRule, parseExamples, putDraft, renameSection, ruleHtml, saveRule, titleFrom, wireRules } from "../notes.js";
 import { setHs, setLeaveGuard } from "../router.js";
-import { alive, isAdmin, setCleanup, store } from "../state.js";
+import { alive, isAdmin, setCleanup, store, user } from "../state.js";
 import { loading, openSheet, tipBtn } from "../ui.js";
 import { $, LS, app, calm, errText, esc, plural, toast } from "../util.js";
 
@@ -60,10 +60,12 @@ const NEW="+new";
 async function viewForm(at){
   loading(); const lv=alive(), d=await store.getNotes(); if(!lv()) return;
   if(d.err){ app.innerHTML=`<p class="small"><a href="#/rules">← Правила</a></p><h1>Правило</h1>${errHtml(d.err)}`; return; }
-  const src=at&&d.own.find(n=>n.id===at.sec), rule=src&&src.items.find(r=>r.id===at.id);
+  const key=at?`${at.sec}/${at.id}`:"new", uid=user.uid, draft=getDraft(key);
+  // черновик помнит, от какого правила он сделан (base): правило изменили на другом устройстве - при сохранении спросим, а не заменим молча
+  const src=at&&d.own.find(n=>n.id===at.sec), cur=src&&src.items.find(r=>r.id===at.id), rule=at?draft&&draft.base?{id:at.id,at:draft.base.at,...draft.base}:cur:null, nid=draft&&draft.nid||newRule({}).id;
   if(at&&!rule){ app.innerHTML=`<p class="small"><a href="#/rules">← Правила</a></p><div class="err">Этого правила больше нет - его удалили или перенесли.</div>`; return; }
-  const key=at?`${at.sec}/${at.id}`:"new", v=view(), start={sec:at?at.sec:(d.own.find(n=>n.id===v.sec)||d.own.find(n=>n.id===v.last)||d.own[0]||{id:NEW}).id,secNew:"",title:rule?rule.title:"",text:rule?rule.text:"",ex:rule?examplesText(rule.ex):""};
-  const draft=getDraft(key), s={...start,...draft}; if(s.sec!==NEW&&!d.own.some(n=>n.id===s.sec)) s.sec=start.sec;
+  const v=view(), start={sec:(src||!at&&d.own.find(n=>n.id===v.sec)||d.own.find(n=>n.id===v.last)||d.own[0]||{id:NEW}).id,secNew:"",title:rule?rule.title:"",text:rule?rule.text:"",ex:rule?examplesText(rule.ex):""};
+  const s={...start,...draft}; if(s.sec!==NEW&&!d.own.some(n=>n.id===s.sec)) s.sec=start.sec;
   app.innerHTML=`<p class="small"><a href="#/rules">← Правила</a></p><h1>${at?"Изменить правило":"Новое правило"}</h1>
     ${draft?`<div class="note row rdraft"><span>Показан незаконченный текст с прошлого раза.</span><button class="btn small" type="button" id="fclear">${at?"Вернуть как было":"Начать заново"}</button></div>`:""}
     <form class="panel rform" autocomplete="off"><label for="fs">Раздел</label>
@@ -80,7 +82,7 @@ async function viewForm(at){
   const x=$("#fx"), ex=$("#fe"), secEl=$("#fs"), nameEl=$("#fn"), err=m=>{ $("#fe2").innerHTML=m?`<div class="err">${m}</div>`:""; };
   const read=()=>({sec:secEl.value,secNew:nameEl.value,title:$("#ft").value,text:x.value,ex:ex.value}), changed=()=>{ const r=read(); return Object.keys(start).some(k=>r[k]!==start[k]); };
   let saved=true, done=false;   // saved: черновик записан на устройство; не поместился - при уходе спросим
-  const keep=()=>{ if(done) return; saved=changed()?putDraft(key,read()):(putDraft(key,null),true); };
+  const keep=()=>{ if(done) return; saved=changed()?putDraft(key,{...read(),...(rule?{base:{title:rule.title,text:rule.text,ex:rule.ex,at:rule.at}}:{nid})},uid):(putDraft(key,null,uid),true); };
   const ready=()=>{ const e=parseExamples(ex.value), t=titleFrom($("#ft").value,x.value.replace(/\s+$/,""),e); return {...t,ex:e}; };
   const grow=el=>{ const y=scrollY; el.style.height="auto"; el.style.height=Math.min(el.scrollHeight+2,1200)+"px"; if(scrollY!==y) window.scrollTo(0,y); };
   let t1, t2; const preview=()=>{ const r=ready(), on=!!(r.title&&(r.text||r.ex.length)); $("#fpw").hidden=!on; if(on) $("#fp").innerHTML=ruleHtml({id:""},{id:"",...r}); };
@@ -96,15 +98,17 @@ async function viewForm(at){
   const hide=()=>{ if(document.hidden) keep(); }; document.addEventListener("visibilitychange",hide); window.addEventListener("pagehide",keep);
   setCleanup(()=>{ clearTimeout(t1); clearTimeout(t2); keep(); document.removeEventListener("visibilitychange",hide); window.removeEventListener("pagehide",keep); });
   setLeaveGuard(()=>{ keep(); return !done&&!saved&&"Текст не помещается в память браузера и не сохранён. Уйти без сохранения?"; });
-  const fc=$("#fclear"); if(fc) fc.onclick=()=>{ done=true; putDraft(key,null); viewForm(at); };
+  const fc=$("#fclear"); if(fc) fc.onclick=()=>{ done=true; putDraft(key,null,uid); viewForm(at); };
   preview();
-  const finish=(id,sec,msg)=>{ done=true; putDraft(key,null); setLeaveGuard(null); if(id){ showId=id; const w=view(); setView({last:sec,sec:w.sec&&w.sec!==sec?sec:w.sec||""}); } toast(navigator.onLine?msg:msg+" на устройстве - отправится, когда появится интернет"); location.hash="#/rules"; };
+  const finish=(id,sec,msg)=>{ done=true; putDraft(key,null,uid); setLeaveGuard(null); if(id){ showId=id; const w=view(); setView({last:sec,sec:w.sec&&w.sec!==sec?sec:w.sec||""}); } toast(navigator.onLine?msg:msg+" на устройстве - отправится, когда появится интернет"); location.hash="#/rules"; };
   const save=async force=>{ err(""); const r=ready(), to=secEl.value===NEW?{title:nameEl.value.trim()}:{id:secEl.value};
     if(!r.title){ err("Напишите текст правила."); return x.focus(); }
     if(!to.id&&!to.title){ err("Введите название раздела."); return nameEl.focus(); }
-    keep(); const ok=$("#fok"); ok.disabled=true;
-    const nr=rule?{...rule,title:r.title,text:r.text,ex:r.ex}:newRule(r);
-    try{ const sec=await saveRule({rule:nr,was:rule?{sec:at.sec,rule}:null,to,force}); if(!lv()) return; finish(nr.id,sec,"Правило сохранено"); }
+    if(r.ex.length>EX_MAX){ err(`Примеров - ${r.ex.length}, а помещается не больше ${EX_MAX}. Разделите правило на несколько.`); return ex.focus(); }
+    keep(); const ok=$("#fok"), sent=JSON.stringify(read()); ok.disabled=true;
+    const nr=rule?{...rule,title:r.title,text:r.text,ex:r.ex}:newRule(r,nid);
+    try{ const sec=await saveRule({rule:nr,was:rule?{sec:at.sec,rule}:null,to,force}); if(lv()) return finish(nr.id,sec,"Правило сохранено");
+      const l=getDraft(key,uid); if(l&&JSON.stringify(Object.fromEntries(Object.keys(start).map(k=>[k,l[k]])))===sent) putDraft(key,null,uid); }   // ушли, не дождавшись: сохранено - черновик не нужен
     catch(e){ if(!lv()) return; ok.disabled=false; if(!e.conflict) return err(`Не удалось сохранить: ${esc(errText(e))}. Текст остался на этой странице.`);
       const a=await askConflict({theirs:e.rule||null,title:e.rule?"Правило изменилось":"Правило удалено",saveLabel:"Сохранить мою версию",openLabel:"Оставить как там",
         note:e.rule?`<p>Пока вы правили, это правило изменили на другом устройстве или в другой вкладке. Ваша правка ещё не сохранена.</p><p class="small muted">Там сейчас: «${esc(e.rule.title)}», ${plural(e.rule.text.length,"знак","знака","знаков")}, примеров: ${e.rule.ex.length}.</p>`

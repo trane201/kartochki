@@ -9,7 +9,7 @@ import { LS, rid } from "./util.js";
 export const MAIN="main", ALL="all", MAX_LISTS=20, LIST_NAME_MAX=40;
 const CUR_KEY="kartochki_star_list", PICK_KEY="kartochki_star_pick";
 let extra=[];   // дополнительные списки по порядку: {id, name, pos}
-export const okListId=id=>typeof id==="string"&&/^[\w-]{1,40}$/.test(id)&&id!==MAIN&&id!==ALL;
+export const okListId=id=>typeof id==="string"&&/^[\w-]{1,40}$/.test(id)&&id!==MAIN&&id!==ALL&&!(id in {})&&!id.startsWith("__");   // «constructor» и «__x__» - только из испорченного файла копии
 export const cleanName=s=>[...String(s??"").replace(/\s+/g," ").trim()].slice(0,LIST_NAME_MAX).join("");
 // списки из профиля или из копии; запись без названия - след удалённого списка
 export const parseLists=raw=>Object.entries(raw&&typeof raw==="object"?raw:{}).filter(([id,v])=>okListId(id)&&v&&typeof v.name==="string"&&cleanName(v.name))
@@ -29,7 +29,7 @@ export const setPick=p=>LS.set(PICK_KEY,{...getPick(),...p});
 
 /* Отметки. p - прогресс набора: starred и списки marks - Set (в колоде) или массивы (из базы) */
 const has=(x,id)=>!!x&&(x instanceof Set?x.has(id):x.includes(id));
-export const inList=(p,l,id)=>l===ALL?starLists().some(x=>inList(p,x.id,id)):has(l===MAIN?p.starred:(p.marks||{})[l],id);
+export const inList=(p,l,id)=>l===ALL?starLists().some(x=>inList(p,x.id,id)):has(l===MAIN?p.starred:okListId(l)&&(p.marks||{})[l],id);
 export const asSets=p=>({starred:new Set(p.starred||[]),marks:Object.fromEntries(Object.entries(p.marks||{}).map(([l,v])=>[l,new Set(v)]))});
 // обратно - массивами, для записи целиком (сброс прогресса): [starred, marks]
 export const starsOf=p=>[[...p.starred],Object.fromEntries(Object.entries(p.marks).filter(([,v])=>v.size).map(([l,v])=>[l,[...v]]))];

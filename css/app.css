@@ -240,7 +240,7 @@ td .hz,.opt .hz,.rex .hz,.reveal-card .hz,.sres .hz{justify-content:flex-start}
 /* ---------- Списки звёздочек: панель на главной и странице набора, окна (starsheet.js) ---------- */
 .stpanel{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;padding:12px}
 .stpanel>span{display:flex;gap:8px;flex:1 1 280px;min-width:0}
-.stpanel select{flex:1;min-width:0;padding:9px 10px;text-overflow:ellipsis}.stpanel .btn{flex:none;min-width:88px}
+.stpanel select{flex:1;min-width:0;padding:9px 10px;text-overflow:ellipsis}.stpanel .btn{flex:none;min-width:96px}
 .sllist{margin:10px 0}
 .slrow{display:flex;align-items:center;gap:10px;width:100%;min-height:50px;padding:6px 4px;border:0;border-top:1px solid var(--line);background:none;color:var(--text);font:inherit;text-align:left}
 .slrow:first-child,.sledit:first-child{border-top:0}button.slrow{cursor:pointer}

@@ -22,8 +22,9 @@ A, B = "a@example.com", "b@example.com"; UA, UB, UADM = uid_of(A), uid_of(B), ui
 SEEN = {"welcomeSeen": True, "seenVersion": "999"}
 TEXT = "Время и место - перед глаголом:\n- сначала **время**\n- потом <b>место</b>\n\nВ русском порядок свободный, в китайском 我明天去 - нет."
 EX = "我明天去北京。 - wǒ míngtiān qù Běijīng - Я завтра поеду в Пекин.\n他在家 - Он дома\nпросто строка без перевода"
-RULE = lambda k, title="Правило", text="Текст", ex=None: {"id": k, "title": title, "text": text, "ex": ex or [], "at": 1}
+RULE = lambda k, title="Правило", text="Текст", ex=None: {"id": k, "title": title, "text": text, "ex": ex or [], "at": int(k[1:] or 1) if k[1:].isdigit() else 1}
 NOTE = lambda owner, title, *items: {"title": title, "items": list(items), "ownerId": owner, "createdAt": 1, "updatedAt": 1}
+GIVEN = lambda title, *items: {**NOTE(UADM, title, *items), "shared": True}
 TITLES = "()=>[...document.querySelectorAll('.rule h3')].map(x=>x.innerText.trim())"
 OPTS = "s=>[...document.querySelector(s).options].map(o=>o.textContent)"
 notes_of = lambda sv: {k[6:]: v for k, v in sv.items() if k.startswith("notes/")}
@@ -87,7 +88,7 @@ async def part_ui(p, b):
 
 async def part_sync(p, b):
     with fake_site() as url:
-        base = {f"users/{UA}/meta/prefs": SEEN, "notes/n1": NOTE(UA, "Порядок слов", RULE("r1", "Время")), "notes/g1": NOTE(UADM, "Счётные слова", RULE("g", "个 и 本", "Общее слово - 个", [{"t": "一个人", "p": "yí ge rén", "d": "один человек"}])), f"access/{UA}": {"notes": ["g1", "нет-такого"]}}
+        base = {f"users/{UA}/meta/prefs": SEEN, "notes/n1": NOTE(UA, "Порядок слов", RULE("r1", "Время")), "notes/g1": GIVEN("Счётные слова", RULE("g", "个 и 本", "Общее слово - 个", [{"t": "一个人", "p": "yí ge rén", "d": "один человек"}])), f"access/{UA}": {"notes": ["g1", "нет-такого"]}}
         ctx, pg = await device(b, url, base, user=A); await open_page(pg, url, "#/", "#rltile")
         check(await pg.evaluate("window.__fsLog.filter(x=>x.op==='onSnapshot').slice(0,6).every(x=>!x.target.includes('notes'))"), "запуск сайта правил не ждёт")
         await open_page(pg, url, "#/rules", ".rule"); check(await pg.evaluate(TITLES) == ["Время", "个 и 本"] and await pg.locator(".rule-e").count() == 1 and "от преподавателя" in await pg.inner_text("#rlist"), f"выданный раздел - с пометкой, без правки; удалённый не мешает {await pg.evaluate(TITLES)}")
@@ -109,7 +110,26 @@ async def part_sync(p, b):
         # правка другого правила того же раздела на другом устройстве - не конфликт, ничего не теряется
         await open_page(pg, url, "#/", "#rltile"); await open_page(pg, url, "#/rules/edit/n1/r1", "#fok"); await pg.fill("#fx", "Четвёртая"); n = (await server_get(pg))["notes/n1"]; n["items"].append(RULE("r10", "Ещё одно")); await pg.evaluate("([k,v])=>window.__fakeRemote(k,v)", ["notes/n1", n]); await save(pg)
         sv = await wait_server(pg, lambda s: body(s) == "Четвёртая"); check(body(sv) == "Четвёртая" and body(sv, "r10") == "Текст", "соседнее правило с другого устройства не потеряно")
+        # без сети изменили, удалили и переименовали - а на другом устройстве тем временем добавили и изменили другие правила: всё на месте
+        await pg.evaluate("([k,v])=>window.__fakeRemote(k,v)", ["notes/n1", NOTE(UA, "Порядок слов", RULE("r1", "Один"), RULE("r2", "Два"), RULE("r4", "Четыре"))]); await pg.wait_for_timeout(100); await open_page(pg, url, "#/", "#rltile"); await open_page(pg, url, "#/rules/edit/n1/r1", "#fok"); await ctx.set_offline(True)
+        await pg.fill("#fx", "Без сети"); await save(pg); check([x[:1] for x in await pg.evaluate(TITLES)][:3] == ["О", "Д", "Ч"], "порядок правил после правки прежний")
+        await pg.click(".rule-e >> nth=2"); await pg.wait_for_selector("#fdel"); await pg.click("#fdel"); await pg.wait_for_selector("#radd"); await settle(pg)
+        srv = await server_get(pg); await pg.evaluate("([k,v])=>window.__fakeRemote(k,v)", ["notes/n1", NOTE(UA, "Порядок слов", RULE("r1", "Один"), RULE("r2", "Два", "С компьютера"), RULE("r4", "Четыре"), RULE("r5", "Пять"))]); await ctx.set_offline(False); await pg.evaluate("window.dispatchEvent(new Event('online'))")
+        sv = await wait_server(pg, lambda s: body(s) == "Без сети" and body(s, "r4") is None, 6); check([body(sv, k) for k in ("r1", "r2", "r4", "r5")] == ["Без сети", "С компьютера", None, "Текст"], f"правки без сети не стирают чужих {[body(sv, k) for k in ('r1', 'r2', 'r4', 'r5')]}")
+        # черновик правки старше чужой правки - вопрос; правило удалили - текст черновика не пропадает
+        await open_page(pg, url, "#/", "#rltile"); await open_page(pg, url, "#/rules/edit/n1/r2", "#fok"); await pg.fill("#fx", "Мой черновик"); await pg.evaluate("location.hash='#/'"); await pg.wait_for_selector("#rltile")
+        n = (await server_get(pg))["notes/n1"]; n["items"] = [{**x, "text": "Новее черновика"} if x["id"] == "r2" else x for x in n["items"]]; await pg.evaluate("([k,v])=>window.__fakeRemote(k,v)", ["notes/n1", n]); await pg.wait_for_timeout(100)
+        await open_page(pg, url, "#/rules/edit/n1/r2", "#fok"); check(await pg.input_value("#fx") == "Мой черновик", "черновик правки на месте"); await pg.click("#fok"); await pg.wait_for_selector("#cfm"); check(True, "черновик старше чужой правки - вопрос, а не замена"); await pg.click("#sheet #cft"); await pg.wait_for_selector("#radd"); check(body(await server_get(pg), "r2") == "Новее черновика", "чужая правка цела")
+        await open_page(pg, url, "#/rules/edit/n1/r2", "#fok"); await pg.fill("#fx", "Черновик удалённого"); await pg.evaluate("location.hash='#/'"); await pg.wait_for_selector("#rltile"); n["items"] = [x for x in n["items"] if x["id"] != "r2"]; await pg.evaluate("([k,v])=>window.__fakeRemote(k,v)", ["notes/n1", n]); await pg.wait_for_timeout(100)
+        await open_page(pg, url, "#/rules/edit/n1/r2", "#fok"); check(await pg.input_value("#fx") == "Черновик удалённого", "правило удалили - черновик открывается"); await pg.click("#fok"); await pg.click("#cfm"); await pg.wait_for_selector("#radd"); sv = await wait_server(pg, lambda s: body(s, "r2") == "Черновик удалённого"); check(body(sv, "r2") == "Черновик удалённого", "и сохраняется")
+        # ушли, не дождавшись сохранения: правило одно, черновика нет
+        await open_page(pg, url, "#/rules/new", "#fok"); await fill(pg, "Быстрый уход", "т"); await pg.evaluate("window.__fsLatency=700; document.querySelector('#fok').click(); location.hash='#/'"); await wait_server(pg, lambda s: any(x["title"] == "Быстрый уход" for x in s["notes/n1"]["items"]), 8)
+        await pg.wait_for_function("!JSON.parse(localStorage.kartochki_rule_drafts||'{}').list?.new", timeout=6000); await pg.evaluate("window.__fsLatency=30"); check(sum(x["title"] == "Быстрый уход" for x in (await server_get(pg))["notes/n1"]["items"]) == 1, "ушли во время сохранения - правило одно, черновика нет")
+        # сеанс закончился - черновик не пропал и другому не достался
+        r = await pg.evaluate("""async u=>{ const s=await import('./js/state.js'), n=await import('./js/notes.js'); const me=s.user; n.putDraft('new',{text:'мой'},me.uid); s.setUser(null); n.putDraft('new',{text:'мой 2'},me.uid); s.setUser({uid:'другой'}); n.putDraft('new',{text:'мой 3'},me.uid); const a=n.getDraft('new'); s.setUser(me); const b=n.getDraft('new'); n.putDraft('new',null,me.uid); return [a,b&&b.text]; }""", "")
+        check(r == [None, "мой 2"], f"черновик - только своему {r}")
         # доступ забрали - раздел исчез без перезагрузки; размер
+        await open_page(pg, url, "#/rules", "#rlist")
         await pg.evaluate("([k,v])=>window.__fakeRemote(k,v)", [f"access/{UA}", {"notes": []}]); await pg.wait_for_function("!document.querySelector('#rlist').innerText.includes('преподавателя')", timeout=4000); check(True, "забранный раздел исчез сразу")
         big = {**(await server_get(pg))["notes/n1"], "items": [RULE(f"b{k}", f"П{k}", "я" * 49000) for k in range(10)]}; await pg.evaluate("([k,v])=>window.__fakeRemote(k,v)", ["notes/n1", big]); await open_page(pg, url, "#/", "#rltile"); await open_page(pg, url, "#/rules/new", "#fok"); await fill(pg, "Лишнее", "я" * 49000); await pg.click("#fok"); await pg.wait_for_selector("#fe2 .err")
         check("слишком большой" in await pg.inner_text("#fe2") and len(await pg.input_value("#fx")) == 49000, "раздел больше 1 МБ - понятное сообщение, текст на месте")
@@ -134,23 +154,26 @@ async def part_closed(p, b):
 async def part_admin(p, b):
     with fake_site() as url:
         base = {f"users/{u}/meta/prefs": SEEN for u in (UA, UADM)}; base.update({f"users/{UA}": {"email": A, "created": 1, "lastLogin": 2}, f"users/{UB}": {"email": B, "created": 1, "lastLogin": 1}, f"access/{UA}": {"sets": ["s9"], "revoked": ["s8"]},
-            "notes/n1": NOTE(UADM, "Мой раздел", RULE("r1", "Время"), RULE("r2", "Место")), "notes/n2": NOTE(UADM, "Второй"), "notes/u1": NOTE(UA, "Записи ученика", RULE("x", "Личное", "**Важно**"))})
+            "notes/n1": GIVEN("Мой раздел", RULE("r1", "Время"), RULE("r2", "Место")), "notes/n2": GIVEN("Второй"), "notes/u1": NOTE(UA, "Записи ученика", RULE("x", "Личное", "**Важно**"))})
         ctx, pg = await device(b, url, base, user=ADMIN); await open_page(pg, url, "#/rules", ".rule"); check(await pg.evaluate(OPTS, "#rsec") == ["Все разделы (2)", "Второй (0)", "Мой раздел (2)"], "у администратора - только свои записи")
         await open_page(pg, url, f"#/admin/users/{UA}", "[data-accn]"); await shot(pg, "панель", True); check(not await pg.evaluate(OVERFLOW), "карточка пользователя помещается"); check("Записи ученика" in await pg.inner_text("main") and "1 правило" in await pg.inner_text("main"), "разделы пользователя - названия и число правил")
         await pg.click("[data-sec]"); await pg.wait_for_selector("#sheet .rule"); check(await pg.locator("#sheet .rule b").count() == 1 and await pg.locator("#sheet .rule-e").count() == 0, "раздел пользователя открыт для чтения"); await shot(pg, "панель-раздел"); await pg.click("#shok")
         await pg.check("[data-accn=n1]"); sv = await wait_server(pg, lambda s: s[f"access/{UA}"].get("notes") == ["n1"]); check(sv[f"access/{UA}"] == {"sets": ["s9"], "revoked": ["s8"], "notes": ["n1"]}, f"раздел выдан, наборы не тронуты {sv[f'access/{UA}']}")
         await pg.wait_for_selector("[data-accn=n1]:checked"); await pg.uncheck("[data-accn=n1]"); sv = await wait_server(pg, lambda s: s[f"access/{UA}"].get("notes") == []); check(sv[f"access/{UA}"]["notes"] == [], "забран")
         await open_page(pg, url, "#/admin/sets", "[data-gnote=n1]"); await pg.click("[data-gnote=n1]"); sv = await wait_server(pg, lambda s: s.get(f"access/{UB}", {}).get("notes") == ["n1"]); check(sv[f"access/{UB}"] == {"notes": ["n1"]} and sv[f"access/{UA}"]["notes"] == ["n1"], "выдано всем"); await shot(pg, "панель-наборы", True)
+        # новый раздел администратора можно выдавать (shared); удалённый убирается из выданных
+        await open_page(pg, url, "#/rules/new", "#fok"); await fill(pg, "Новое", "т", "", "Третий"); await save(pg); sv = await wait_server(pg, lambda s: any(v["title"] == "Третий" for v in notes_of(s).values())); check(next(v for v in notes_of(sv).values() if v["title"] == "Третий").get("shared") is True, "раздел администратора - с отметкой shared")
+        await pg.select_option("#rsec", "n1"); await pg.wait_for_selector("#rdel"); await pg.click("#rdel"); sv = await wait_server(pg, lambda s: "notes/n1" not in s and s[f"access/{UB}"]["notes"] == [], 6); check("notes/n1" not in sv and sv[f"access/{UB}"]["notes"] == [] and sv[f"access/{UA}"]["notes"] == [], "удалённый раздел убран из выданных")
         check(not pg.errs, f"без ошибок {pg.errs[:2]}"); await ctx.close()
 
 
 async def part_backup(p, b):
     with fake_site() as url:
-        n = NOTE(UA, "Порядок слов", RULE("r1", "Время", "Т", [{"t": "一", "p": "yī", "d": "один"}]), RULE("r2", "Место")); ctx, pg = await device(b, url, {"sets/s1": fs_set(UA), f"users/{UA}/meta/prefs": SEEN, "notes/n1": n, "notes/g1": NOTE(UADM, "Чужой", RULE("g")), f"access/{UA}": {"notes": ["g1"]}}, user=A)
+        n = NOTE(UA, "Порядок слов", RULE("r1", "Время", "Т", [{"t": "一", "p": "yī", "d": "один"}]), RULE("r2", "Место")); ctx, pg = await device(b, url, {"sets/s1": fs_set(UA), f"users/{UA}/meta/prefs": SEEN, "notes/n1": n, "notes/g1": GIVEN("Чужой", RULE("g")), f"access/{UA}": {"notes": ["g1"]}}, user=A)
         await open_page(pg, url, "#/", "#bk")
         async with pg.expect_download() as dl: await pg.click("#bk")
         d = json.load(open(await (await dl.value).path(), encoding="utf-8")); check(d["notes"] == [{"id": "n1", "title": n["title"], "items": n["items"]}], f"в копии - только свои разделы {d['notes']}")
-        d["sets"] = []; await restore(pg, d); await pg.wait_for_timeout(600); check(notes_of(await server_get(pg)) == {"n1": n, "g1": NOTE(UADM, "Чужой", RULE("g"))}, "восстановление сюда же ничего не меняет")
+        d["sets"] = []; await restore(pg, d); await pg.wait_for_timeout(600); check(notes_of(await server_get(pg)) == {"n1": n, "g1": GIVEN("Чужой", RULE("g"))}, "восстановление сюда же ничего не меняет")
         d["notes"][0]["items"].append(RULE("r3", "Новое")); await restore(pg, d); sv = await wait_server(pg, lambda s: len(s["notes/n1"]["items"]) == 3); check([x["id"] for x in sv["notes/n1"]["items"]] == ["r1", "r2", "r3"], "недостающее правило дописано"); await ctx.close()
         ctx, pg = await device(b, url, {"sets/s2": fs_set(UB), f"users/{UB}/meta/prefs": SEEN}, user=B); await open_page(pg, url, "#/", "#bk")
         for k in (1, 2): await restore(pg, d); await wait_server(pg, lambda s: notes_of(s)); await pg.wait_for_timeout(500); v = list(notes_of(await server_get(pg)).values()); check(len(v) == 1 and [x["id"] for x in v[0]["items"]] == ["r1", "r2", "r3"] and v[0]["ownerId"] == UB, f"новый аккаунт, раз {k}: один раздел, правила целы")

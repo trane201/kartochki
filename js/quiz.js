@@ -188,12 +188,16 @@ const ARROW=icon("M5 12h14M13 6l6 6-6 6"), TICK=icon("M5 13l4.5 4.5L19 7","ве�
 const NEXT_BTN=`<button class="btn primary" id="nx">Далее${ARROW}</button>`;
 /* Кнопки после ответа (#nxw) закреплены у нижнего края экрана (app.css). Их высота - в --nxh: на столько выше кончается страница
    (последние строки разбора не остаются под кнопкой) и стоят плашки (#toast, #upd, #errbar). */
-const TAP_GUARD_MS=350;   // столько после ответа «Далее» и стрелка не срабатывают: защита от случайного двойного нажатия
+const TAP_NEAR_PX=24, TAP_GUARD_MS=350;   // столько после ответа «Далее» и стрелка не срабатывают: защита от случайного двойного нажатия
 const pinNext=()=>document.documentElement.style.setProperty("--nxh",$("#nxw").offsetHeight+"px");
 export let quizKey=null;
 export function runQuiz(deck,cfg){
   const live=alive();
-  let i=0, q=null, answered=false, selK=null, right=0, done=false, guardT=0;
+  let i=0, q=null, answered=false, selK=null, right=0, done=false, guardT=0, tap=null, dbl=null;
+  // второе из двух быстрых нажатий («Далее», стрелка, оценка) приходится на то же место уже нового вопроса: ответом его не считаем
+  const onTap=e=>{ if(!(e.detail>0)) return; const t=performance.now();
+    if(dbl&&t-dbl.t<TAP_GUARD_MS&&Math.hypot(e.clientX-dbl.x,e.clientY-dbl.y)<TAP_NEAR_PX&&app.contains(e.target)){ e.preventDefault(); e.stopPropagation(); return; }
+    tap={x:e.clientX,y:e.clientY,t}; };
   const wrong=[], log=[];
   // действие, которое не должно мешать ответу: ошибка - плашка (errors.js), занятие продолжается; fail - запасной вариант
   const safe=(where,fn,fail)=>{ try{ fn(); }catch(e){ reportErr(e,where); if(fail) try{ fail(); }catch(x){ console.error(x); } } };
@@ -202,7 +206,7 @@ export function runQuiz(deck,cfg){
   function show(){
     if(!live()||done) return;
     q=cfg.next(i,log); if(!q) return finish();
-    answered=false; selK=null; recallShown=false;
+    answered=false; selK=null; recallShown=false; dbl=i&&tap&&performance.now()-tap.t<100?tap:null;   // вопрос открыт нажатием
     const hoverless=matchMedia("(hover:none)").matches;
     const bar=$(".progress>i"), was=bar?parseFloat(bar.style.width):NaN;
     app.innerHTML=`${quizTopHtml(deck,cfg,q,i,right)}
@@ -339,7 +343,7 @@ export function runQuiz(deck,cfg){
     });
   }
   function next(){ if(!answered) return; i++; show(); }
-  function finish(){ if(done) return; done=true; setErrCtx(null); if(quizKey){ document.removeEventListener("keydown",quizKey); quizKey=null; } flushSaves(); cfg.onFinish({right,total:log.length,wrong,log}); }
+  function finish(){ if(done) return; done=true; document.removeEventListener("click",onTap,true); setErrCtx(null); if(quizKey){ document.removeEventListener("keydown",quizKey); quizKey=null; } flushSaves(); cfg.onFinish({right,total:log.length,wrong,log}); }
   if(quizKey) document.removeEventListener("keydown",quizKey);
   quizKey=e=>{
     if(!q||done||sheetOpen()||e.target.matches("textarea,select")) return;
@@ -358,8 +362,8 @@ export function runQuiz(deck,cfg){
       if(e.key==="Enter"){ e.preventDefault(); return $("#af").requestSubmit?$("#af").requestSubmit():$("#chk").click(); } }
     if(e.key==="Enter"){ if(answered){ e.preventDefault(); next(); } else if(cfg.exam&&selK!=null){ e.preventDefault(); submit(q.options[selK]); } }
   };
-  document.addEventListener("keydown",quizKey);
-  const prev=cleanup; setCleanup(()=>{ if(quizKey){ document.removeEventListener("keydown",quizKey); quizKey=null; } done=true; prev&&prev(); });
+  document.addEventListener("keydown",quizKey); document.addEventListener("click",onTap,true);
+  const prev=cleanup; setCleanup(()=>{ document.removeEventListener("click",onTap,true); if(quizKey){ document.removeEventListener("keydown",quizKey); quizKey=null; } done=true; prev&&prev(); });
   show();
 }
 /* Фиксированный список вопросов (тренажёры и экзамен) */

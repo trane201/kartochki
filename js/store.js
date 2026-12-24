@@ -30,11 +30,17 @@ export function normalizeSet(s){
 /* Раздел «Правил» (notes/{id}, см. notes.js) - к ожидаемому виду: битые поля и правила без содержания не ломают страницу */
 export function normalizeNote(n){
   if(!n||typeof n!=="object") return null;
-  const items=(Array.isArray(n.items)?n.items:[]).filter(r=>r&&typeof r==="object"&&(str(r.title).trim()||str(r.text).trim())).map(r=>({...r,id:str(r.id)||hash(str(r.title)+str(r.text)),title:str(r.title).trim()||"Без названия",text:str(r.text),
-    ex:(Array.isArray(r.ex)?r.ex:[]).filter(x=>x&&str(x.t).trim()).map(x=>({t:str(x.t),...(x.p?{p:str(x.p)}:{}),...(x.d?{d:str(x.d)}:{})}))}));
-  return {...n,title:str(n.title).trim()||"Без названия",items};
+  const byId=new Map(), items=(Array.isArray(n.items)?n.items:[]).filter(r=>r&&typeof r==="object"&&(str(r.title).trim()||str(r.text).trim())).map(r=>{ const v={...r,id:str(r.id)||hash(str(r.title)+str(r.text)),title:str(r.title).trim()||"Без названия",text:str(r.text),
+    ex:(Array.isArray(r.ex)?r.ex:[]).filter(x=>x&&str(x.t).trim()).map(x=>({t:str(x.t),...(x.p?{p:str(x.p)}:{}),...(x.d?{d:str(x.d)}:{})}))}; rawOf.set(v,rawOf.get(r)||[r]); return v; });
+  // одно правило изменили на двух устройствах без сети - в разделе обе версии: показываем последнюю; порядок - по времени создания
+  for(const r of items){ const old=byId.get(r.id); if(old) rawOf.set(r,[...rawOf.get(old),...rawOf.get(r)]); byId.set(r.id,r); }
+  return {...n,title:str(n.title).trim()||"Без названия",items:[...byId.values()].sort((a,b)=>(a.at||0)-(b.at||0))};
 }
-const noteDoc=(n,uid)=>({title:n.title,items:n.items,ownerId:uid,createdAt:n.createdAt||Date.now(),updatedAt:Date.now()});
+const rawOf=new WeakMap();   // правило -> как оно записано в базе (arrayRemove удаляет только точное совпадение)
+/* Правка раздела: {id, title?, del?: правило, add?: [правила], create?: раздела ещё нет} или {id, drop:true} - удалить раздел. Меняется только
+   названное: правила, добавленные или изменённые тем временем на другом устройстве, остаются - и без интернета. Здесь - правка копии на устройстве */
+const editNote=(n,o,uid)=>{ const ids=new Set([o.del,...(o.add||[])].filter(Boolean).map(r=>r.id)), c=n||{items:[]};
+  return {title:o.title||c.title||"Без названия",ownerId:uid,createdAt:c.createdAt||o.createdAt||Date.now(),updatedAt:Date.now(),items:[...c.items.filter(r=>!ids.has(r.id)),...(o.add||[])]}; };
 // пустой прогресс (сброс): все поля, иначе в бета-режиме остались бы расписание FSRS и даты ошибок
 // marks - отметки в дополнительных списках звёздочек (stars.js); пустого поля не пишем
 export const emptyProgress = (starred=[],marks={}) => ({known:[],srs:{},fsrs:{},miss:{},missAt:{},starred,...(Object.keys(marks||{}).length?{marks}:{})});
@@ -132,7 +138,7 @@ export function demoStore(){
     async latestNote(id){ return normalizeNote(LS.get(NOTES_KEY,{})[id]); },
     newNoteId:rid,
     async writeNotes(ops){ const a=LS.get(NOTES_KEY,{});
-      for(const o of ops){ if(o.del) delete a[o.id]; else { const n=o.set||{...o.head,...a[o.id],items:[...(a[o.id]?a[o.id].items:[]),o.add]}; a[o.id]={...noteDoc(n,u.uid),id:o.id}; } }
+      for(const o of ops){ if(o.drop) delete a[o.id]; else a[o.id]={...editNote(a[o.id],o,u.uid),id:o.id}; }
       if(!LS.set(NOTES_KEY,a)) throw userErr("в браузере закончилось место для данных сайта"); },
     async addStats(days,daily,cal){ localStats.add({days,cal}); for(const [d,runs] of Object.entries(daily)) runs.forEach(r=>localStats.addDaily(d,r)); },
     // настройки профиля и отметки (приветствие, просмотренная версия) - в браузере
@@ -322,15 +328,18 @@ export async function firebaseStore(cfg){
       try{ const d=await Promise.race([F.getDocFromServer(F.doc(db,"notes",id)),sleep(LATEST_WAIT_MS)]); return d?d.exists()?toNote(d):null:known(); }
       catch(e){ if(e.code==="permission-denied") return null; console.warn("свежая версия раздела",e); return known(); } },
     newNoteId:()=>F.doc(F.collection(db,"notes")).id,
-    /* ops: {id, set - раздел целиком}, {id, add - правило, head - раздел, куда добавляется} или {id, del:true}; все - одной записью. Добавление -
-       arrayUnion: и без интернета не затирает правил, добавленных на другом устройстве */
+    /* Правки (см. editNote) - одной записью. В запись уходит только изменённое. title есть и у добавления: если раздел тем временем удалили,
+       он создаётся заново и правило не теряется */
     async writeNotes(ops){
-      const w=F.writeBatch(db), at=Date.now(), cur=id=>L&&L.notes&&L.notes.own.data.find(n=>n.id===id);
+      const w=F.writeBatch(db), merge={merge:true}, extra=isAdm()?{shared:true}:{};   // shared - раздел можно выдавать (ставит только администратор)
       for(const o of ops){ const ref=F.doc(db,"notes",o.id);
-        if(o.del){ w.delete(ref); putNote(o.id,null); }
-        else if(o.set){ const d=noteDoc(o.set,me.uid); w.set(ref,d); putNote(o.id,d); }
-        else { const c=cur(o.id)||{}, h={title:o.head.title,ownerId:me.uid,createdAt:o.head.createdAt||c.createdAt||at,updatedAt:at};
-          w.set(ref,{...h,items:F.arrayUnion(o.add)},{merge:true}); putNote(o.id,{...h,items:[...(o.head.items||c.items||[]),o.add]}); } }
+        const cur=L&&L.notes&&L.notes.own.data.find(n=>n.id===o.id);
+        if(o.drop){ w.delete(ref); putNote(o.id,null); continue; }
+        const next=editNote(cur,o,me.uid), head={...(o.title?{title:o.title}:{}),...(o.add?{ownerId:me.uid,createdAt:next.createdAt}:{}),...extra,updatedAt:next.updatedAt}; putNote(o.id,next);
+        if(o.create){ w.set(ref,{...next,...extra}); continue; }
+        if(o.del) w.set(ref,{...head,items:F.arrayRemove(...(rawOf.get(o.del)||[o.del]))},merge);
+        if(o.add&&o.add.length) w.set(ref,{...head,items:F.arrayUnion(...o.add)},merge);
+        if(!o.del&&!(o.add&&o.add.length)) w.set(ref,head,merge); }
       const p=w.commit(); bg(p); if(navigator.onLine) await Promise.race([p,sleep(SAVE_WAIT_MS)]); },
     async getProgress(id){
       if(!me) return localProg.get(id);
@@ -442,6 +451,9 @@ export async function firebaseStore(cfg){
       if(add.length) await F.setDoc(ref,{sets:F.arrayUnion(...add),revoked:F.arrayRemove(...add)},{merge:true});
       if(del.length) await F.setDoc(ref,{sets:F.arrayRemove(...del),revoked:F.arrayUnion(...del)},{merge:true});
     },
+    // удалённый раздел убирается и из выданных
+    async forgetNote(id){ const ac=await F.getDocs(F.collection(db,"access"));
+      await writeMany(ac.docs.filter(d=>(d.data().notes||[]).includes(id)).map(d=>w=>w.set(F.doc(db,"access",d.id),{notes:F.arrayRemove(id)},{merge:true}))); },
     // выдать набор (или раздел «Правил», note) всем известным пользователям (профили и записи доступа)
     async grantAll(setId,note=false){
       const [us,ac]=await Promise.all([F.getDocs(F.collection(db,"users")),F.getDocs(F.collection(db,"access"))]);

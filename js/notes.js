@@ -6,7 +6,7 @@ import { parseCards } from "./files.js";
 import { hz } from "./hanzi.js";
 import { pHtml } from "./pinyin.js";
 import { DOC_MAX_BYTES, docBytes } from "./size.js";
-import { store, user } from "./state.js";
+import { isAdmin, store, user } from "./state.js";
 import { spkBtn } from "./tts.js";
 import { LS, esc, icon, plural, rid, userErr } from "./util.js";
 
@@ -18,7 +18,9 @@ export const nRules=n=>plural(n,"правило","правила","правил"
 /* ---------- Примеры: по одному в строке ----------
    «иероглиф - пиньинь - перевод» или «слово - перевод», разбор тот же, что у карточек. Не разобралось - строка целиком в t */
 export function parseExamples(text){
-  return String(text||"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean).slice(0,EX_MAX).map(line=>{
+  return String(text||"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(line=>{
+    if(line.includes("\t")){ const [t,...r]=line.split("\t").map(x=>x.trim()).filter(Boolean);   // столбцы из Excel: ничего не теряем
+      const p=r.length>1&&!CYR.test(r[0])&&!HAN.test(r[0])?r.shift():"", br=p&&!HAN.test(t)&&!/^[[/]/.test(p)?`[${p}]`:p; return r.length?{t,...(p?{p:br}:{}),d:r.join(" - ")}:{t}; }
     const i=line.indexOf(" // "), main=i<0?line:line.slice(0,i), tail=i<0?"":line.slice(i);   // « // » у карточек - заметка, здесь - часть перевода
     const one=n=>parseCards(main,"auto",n).cards[0], zh=HAN.test(main.split(/\s[-–—]\s|[\t=]/)[0]);
     let c=one(zh||/\[[^\]]+\]/.test(main)?3:2); if(zh&&c&&c.p&&(CYR.test(c.p)||HAN.test(c.p))) c=one(2);   // «人 - человек - люди»: второе - не пиньинь
@@ -30,7 +32,8 @@ export const examplesText=ex=>(ex||[]).map(x=>[x.t,x.p,x.d].filter(Boolean).join
 
 /* ---------- Оформление текста ----------
    Сначала esc(), потом разметка: переносы строк, списки «- », жирный **…**. Другого оформления нет. */
-const inline=s=>esc(s).replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g,"<b>$1</b>").replace(/[\u3400-\u9fff\uf900-\ufaff]+/g,m=>`<span lang="zh-CN">${m}</span>`);
+// без (?<=…): Safari до 16.4 такого не понимает и не загрузил бы весь модуль
+const inline=s=>esc(s).replace(/\*\*(?=[^\s*])(.*?[^\s*])\*\*/g,"<b>$1</b>").replace(/[\u3400-\u9fff\uf900-\ufaff]+/g,m=>`<span lang="zh-CN">${m}</span>`);
 export function textHtml(text){
   const out=[]; let ul=null, p=null;
   const close=()=>{ if(ul) out.push(`<ul>${ul.map(x=>`<li>${x}</li>`).join("")}</ul>`); if(p) out.push(`<p>${p.join("<br>")}</p>`); ul=p=null; };
@@ -63,40 +66,41 @@ export function findRules(items,q){ const s=q.trim().toLowerCase(); if(!s) retur
   return items.filter(r=>[r.title,r.text.replace(/\*\*/g,""),...r.ex.flatMap(x=>[x.t,x.p,x.d])].some(x=>x&&x.toLowerCase().includes(s))); }
 
 /* ---------- Правка ----------
-   Каждая правка вносится в самую свежую версию раздела. Конфликт (правило успели изменить или удалить) - исключение {conflict:true, theirs, rule} */
+   Каждая правка вносится в самую свежую версию раздела и называет только то, что меняет (store.js, editNote): остальные правила, изменённые тем
+   временем на другом устройстве, остаются. Правило успели изменить или удалить - исключение {conflict:true, rule: какое оно теперь или null} */
 const sizeCheck=n=>{ if(n.items.length>ITEMS_MAX) throw userErr(`в разделе не больше ${ITEMS_MAX} правил - создайте новый раздел`);
   if(docBytes(n)>NOTE_MAX_BYTES) throw userErr("раздел слишком большой - перенесите часть правил в другой раздел"); return n; };
 const known=async id=>(await store.getNotes()).own.find(n=>n.id===id)||null;
 const fresh=async id=>{ const l=await store.latestNote(id); return l===undefined?known(id):l; };   // undefined - нет связи: версия с устройства
 const sameRule=(a,b)=>a.title===b.title&&a.text===b.text&&examplesText(a.ex)===examplesText(b.ex);
-export const newRule=o=>({id:rid(),title:o.title,text:o.text,ex:o.ex,at:o.at||Date.now()});
+export const newRule=(o,id)=>({id:id||rid(),title:o.title,text:o.text,ex:o.ex,at:o.at||Date.now()});
 
 /* Сохранить правило. rule - готовое правило; was - {sec, rule} до правки или null (новое); to - {id} своего раздела или {title} нового.
    force - пользователь выбрал «сохранить мою». Возвращает id раздела */
 export async function saveRule({rule,was,to,force}){
   const {own}=await store.getNotes(), same=to.title&&own.find(n=>n.title.trim().toLowerCase()===to.title.trim().toLowerCase());
-  const toId=to.id||(same?same.id:null), src=was?await fresh(was.sec):null, now=src&&src.items.find(x=>x.id===was.rule.id);
-  if(was&&!force&&(!now||!sameRule(now,was.rule))) throw userErr("правило изменили на другом устройстве",{conflict:true,theirs:src,rule:now||null});
-  if(was&&src&&toId===was.sec){ const items=now?src.items.map(x=>x.id===rule.id?rule:x):[...src.items,rule];
-    await store.writeNotes([{id:toId,set:sizeCheck({...src,items})}]); return toId; }
-  const ops=[]; let id=toId;
-  if(id){ const old=await known(id), cur=await fresh(id);   // раздел успели удалить - правило не теряется: раздел создаётся заново
-    sizeCheck({...(cur||old||{title:""}),items:[...(cur?cur.items:[]),rule]}); ops.push({id,add:rule,head:cur||{title:(old||{}).title||"Без названия"}}); }
-  else { id=store.newNoteId(); ops.push({id,set:sizeCheck({id,title:to.title.trim().slice(0,TITLE_MAX),items:[rule]})}); }
-  if(now) ops.push({id:src.id,set:{...src,items:src.items.filter(x=>x.id!==rule.id)}});   // перенос: одной записью
-  await store.writeNotes(ops); return id;
+  const id=to.id||(same?same.id:null), src=was?await fresh(was.sec):null, now=src&&src.items.find(x=>x.id===was.rule.id);
+  if(was&&!force&&(!now||!sameRule(now,was.rule))) throw userErr("правило изменили на другом устройстве",{conflict:true,rule:now||null});
+  const ops=[]; let sec=id;
+  if(!id){ const title=to.title.trim().slice(0,TITLE_MAX); sizeCheck({title,items:[rule]}); ops.push({id:sec=store.newNoteId(),title,add:[rule],create:true}); }
+  else { const old=await known(id), cur=id===(was&&was.sec)?src:await fresh(id), have=cur&&cur.items.find(x=>x.id===rule.id);   // have - правка на месте или повтор той же отправки
+    const title=(cur||old||{}).title||"Без названия"; sizeCheck({title,items:[...(cur?cur.items.filter(x=>x!==have):[]),rule]});
+    ops.push({id,title,createdAt:(cur||old||{}).createdAt,add:[rule],...(have?{del:have}:{})}); }
+  if(now&&sec!==src.id) ops.push({id:src.id,del:now});   // перенос: одной записью
+  await store.writeNotes(ops); return sec;
 }
-export async function deleteRule(sec,id){ const cur=await fresh(sec); if(cur) await store.writeNotes([{id:sec,set:{...cur,items:cur.items.filter(x=>x.id!==id)}}]); }
-export async function renameSection(id,title){ const cur=await fresh(id); if(!cur) throw userErr("раздел удалён на другом устройстве"); await store.writeNotes([{id,set:{...cur,title:title.trim().slice(0,TITLE_MAX)}}]); }
-export const deleteSection=id=>store.writeNotes([{id,del:true}]);
+export async function deleteRule(sec,id){ const cur=await fresh(sec), r=cur&&cur.items.find(x=>x.id===id); if(r) await store.writeNotes([{id:sec,del:r}]); }
+export async function renameSection(id,title){ if(!await fresh(id)) throw userErr("раздел удалён на другом устройстве"); await store.writeNotes([{id,title:title.trim().slice(0,TITLE_MAX)}]); }
+export async function deleteSection(id){ await store.writeNotes([{id,drop:true}]); if(isAdmin()&&store.forgetNote) store.forgetNote(id).catch(e=>console.warn("раздел остался в выданных",e)); }
 
 /* ---------- Черновики формы ----------
    Незаконченный текст хранится на устройстве, по одному на правило («new» - новое); при выходе из аккаунта удаляется (store.js) */
 export const DRAFT_KEY="kartochki_rule_drafts";
-const DRAFTS_MAX=5, mine=()=>{ const a=LS.get(DRAFT_KEY,{}); return a&&a.uid===(user&&user.uid)&&a.list?a.list:{}; };
-export const getDraft=k=>mine()[k]||null;
-export function putDraft(k,d){ const l={...mine()}; delete l[k]; if(d) l[k]=d;
-  return LS.set(DRAFT_KEY,{uid:user&&user.uid,list:Object.fromEntries(Object.entries(l).slice(-DRAFTS_MAX))}); }
+const DRAFTS_MAX=5, draftsOf=uid=>{ const a=LS.get(DRAFT_KEY,{}); return a&&a.uid===uid&&a.list?a.list:{}; };
+export const getDraft=(k,uid=user&&user.uid)=>draftsOf(uid)[k]||null;
+// uid - кто писал: сеанс мог закончиться или смениться, пока форма открыта, чужой черновик не пишем и свой не теряем
+export function putDraft(k,d,uid){ if(user&&user.uid!==uid) return true; const l={...draftsOf(uid)}; delete l[k]; if(d) l[k]=d;
+  return LS.set(DRAFT_KEY,{uid,list:Object.fromEntries(Object.entries(l).slice(-DRAFTS_MAX))}); }
 
 /* ---------- Резервная копия ----------
    Возвращает операции записи. Раздел из копии: тот же id, общие правила или то же название - дополняется недостающими правилами, иначе - новый.
@@ -110,8 +114,8 @@ export function restorePlan(own,list,newId){
     const title=S(raw.title,TITLE_MAX).trim(), all=raw.items.map(cleanRule).filter(Boolean), ids=new Set(all.map(r=>r.id));
     const to=cur.find(n=>n.id===raw.id)||cur.find(n=>n.items.some(r=>ids.has(r.id)))||cur.find(n=>n.title.trim().toLowerCase()===title.toLowerCase());
     const add=all.filter(r=>!have.has(r.id)); add.forEach(r=>have.add(r.id)); if(to?!add.length:all.length&&!add.length) continue;
-    const next=to?{...to,items:[...to.items,...add]}:{id:newId(),title,items:add};
+    const next=to?{...to,items:[...to.items,...add]}:{id:newId(),title,items:add}, op={id:next.id,title:next.title,createdAt:next.createdAt,add,create:!to};
     try{ sizeCheck(next); }catch(e){ failed.push(`раздел правил «${title}» - ${e.message}`); continue; }
-    ops.push({id:next.id,set:next}); if(to) cur[cur.indexOf(to)]=next; else cur.push(next); }
+    ops.push(op); if(to) cur[cur.indexOf(to)]=next; else cur.push(next); }
   return {ops,failed};
 }

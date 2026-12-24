@@ -216,6 +216,11 @@ async def part_guard(p, b, url):
         r = await pg.evaluate("""([sel])=>{ const c=(e)=>e.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1})); c(document.querySelector(".opt[data-k='1']")); c(document.querySelector(sel)); return !!document.querySelector('#nx'); }""", [sel])
         check(r and await pg.evaluate(CARD) == q, f"{name}: сразу после ответа нажатие не срабатывает")
         await next_real(pg, sel); check(await pg.evaluate(CARD) != q, f"{name}: через 350 мс - следующий вопрос")
+    # два быстрых нажатия по стрелке: второе приходится на вариант уже нового вопроса и ответом не считается; позже или в другом месте - считается
+    r = await pg.evaluate("""async()=>{ const c=(x,y)=>document.elementFromPoint(x,y).dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1,clientX:x,clientY:y})), mid=e=>{ const b=e.getBoundingClientRect(); return [b.x+b.width/2,b.y+b.height/2]; };
+      document.querySelector(".opt[data-k='1']").scrollIntoView({block:'center'}); c(...mid(document.querySelector(".opt[data-k='1']"))); await new Promise(r=>setTimeout(r,700)); const p=mid(document.querySelector('.optnx')), q=document.querySelector('#qp').__q; c(...p); const nq=document.querySelector('#qp').__q!==q; c(...p); const no=!document.querySelector('#nx');
+      await new Promise(r=>setTimeout(r,400)); c(...mid(document.querySelector(".opt[data-k='1']"))); return [nq,no,!!document.querySelector('#nx')]; }""")
+    check(r == [True, True, True], f"двойное нажатие на стрелку не отвечает на следующий вопрос {r}"); await next_real(pg, "#nx")
     q = await pg.evaluate(CARD); await pg.keyboard.press("1"); await pg.keyboard.press("Enter"); await settle(pg)
     check(await pg.evaluate(CARD) != q, "клавиша варианта и сразу Enter - следующий вопрос без задержки")
     await pg.click(".opt >> nth=0"); await settle(pg)

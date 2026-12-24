@@ -141,6 +141,9 @@ async def part_keep(p, b):
         B = "b@example.com"; UB = uid_of(B); q = f"users/{UB}/"; ctx, pg = await device(b, url, {"sets/s1": fs_set(UA, public=True), q + "meta/prefs": {**SEEN, "starLists": {"Z": {"name": "глаголы", "pos": 1}}}, q + "progress/s1": {"title": "Набор", "opened": 1, "marks": {"Z": ["c0"]}}}, user=B)
         d2 = {**data, "sets": [], "others": [{"id": "s1", "title": "Набор", "progress": data["sets"][0]["progress"]}]}; await open_page(pg, url, "#/", "main h1"); await pg.evaluate("d=>import('./js/backup.js').then(m=>m.restoreBackup({text:async()=>JSON.stringify(d)}))", d2)
         sv = await wait_server(pg, lambda s: "L2" in s[q + "progress/s1"].get("marks", {}), 6); m = sv[q + "progress/s1"]; check(sorted(m["marks"].get("Z", [])) == ["c0", "c1", "c2"] and m["marks"].get("L2") == ["c3"] and m["starred"] == ["c5"] and set(sv[q + "meta/prefs"]["starLists"]) == {"Z", "L2"}, f"копия в другой аккаунт: списки совпали по названию {m} {sv[q + 'meta/prefs']}")
+        # испорченный файл копии: имена вида constructor и __x__ списками не становятся
+        r = await pg.evaluate("""async()=>{ const m=await import('./js/stars.js'); return [m.parseLists(JSON.parse('{"constructor":{"name":"a"},"__proto__":{"name":"b"},"toString":{"name":"c"},"__x__":{"name":"d"},"ok1":{"name":"e"}}')).map(x=>x.id),m.inList({starred:[]},'constructor','c1')]; }""")
+        check(r == [["ok1"], False], f"опасные id списков отброшены {r}")
         # проверка прогресса: битые отметки чинятся, исправные остаются
         r = await pg.evaluate("""async()=>{ const m=await import('./js/progfix.js'); return [m.checkProg({known:[],marks:{L1:['c1','нет'],L2:'c2'}},['c1','c2']),m.checkProg({known:[],marks:5}).p,m.checkProg({known:[]}).p]; }""")
         check(r[0]["p"]["marks"] == {"L1": ["c1"], "L2": ["c2"]} and len(r[0]["issues"]) == 2 and "marks" not in r[1] and "marks" not in r[2], f"проверка прогресса понимает списки {r}")
