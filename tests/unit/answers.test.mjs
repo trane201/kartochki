@@ -78,7 +78,38 @@ test("сроки под кнопками - ровно то, что запише�
   const r = random(); ST.setStats({ days: {}, daily: {}, cal: { "18_0": { n: 900, ok: 700 } } });
   for (let k = 0; k < 300; k++) { const st = history(r), t = U.today(), c = { id: "c" + k, sid: "s" }, mk = () => book({ srs: st.srs ? { [c.id]: st.srs } : {}, fsrs: st.fsrs ? { [c.id]: st.fsrs } : {} });
     for (const beta of [true, false]) { const days = mk().nextDays(c, beta);
-      [1, 2, 3, 4].forEach(g => { const b = mk(); b.pr.srs[c.id] ??= undefined; b.answer(c, g); assert.equal(days[g - 1], (beta ? due(b.pr.fsrs[c.id]) : b.pr.srs[c.id].due) - t); }); } }
+      [1, 2, 3, 4].forEach(g => { const b = mk(); b.answer(c, g); assert.equal(days[g - 1], (beta ? due(b.pr.fsrs[c.id]) : b.pr.srs[c.id].due) - t); }); } }
+});
+
+test("снятые ошибки не возвращаются из копии и из прогресса гостя", () => {
+  const old = { miss: { c: 2 }, missAt: { c: 100 }, fsrs: { c: { last: 5 } } }, cur = { miss: { c: 0 }, missAt: { c: 100 }, fsrs: { c: { last: 9 } } };
+  assert.ok(!P.takeMiss(cur, old, "c"), "после копии отвечали верно"); assert.ok(P.takeMiss({}, old, "c"), "в аккаунте ничего нет");
+  assert.ok(P.takeMiss({ ...cur, missAt: { c: 90 } }, old, "c"), "в копии ошибка позже"); assert.ok(!P.takeMiss({ ...cur, missAt: { c: 110 } }, old, "c"));
+  assert.ok(P.takeMiss({ missAt: { c: 100 }, fsrs: { c: { last: 5 } } }, old, "c"), "с тех пор не отвечали");
+});
+
+test("верный ответ раньше срока не приближает показ", () => {
+  ST.setStats({ days: {}, daily: {} }); const r = random();
+  for (let k = 0; k < 500; k++) { const id = "e" + k; let st = {}, day = NOON; for (let j = r.int(2, 6); j > 0; j--) { st = at(day, "UTC", () => S.applyAnswer(st, 3, { id })); day = st.fsrs.due; }
+    st = at(day, "UTC", () => S.applyAnswer(st, 3, { id })); const x = at(day + r.int(1, 3) * DAY, "UTC", () => S.applyAnswer(st, 3, { id })); assert.ok(x.fsrs.due >= st.fsrs.due, `${id}: ${(x.fsrs.due - st.fsrs.due) / DAY}`); }
+});
+
+test("срок, перенесённый из SM-2, не сдвигается переводом часов", () => {
+  const d = at(Date.UTC(2026, 9, 24, 10), "Europe/Berlin", () => S.fsFromSm2({ reps: 1, int: 3, ease: 2.5, lapses: 0, due: U.today() + 3 }).due - 0);
+  assert.equal(at(Date.UTC(2026, 9, 25, 10), "Europe/Berlin", () => S.fsDay(d) - U.today()), 2);
+});
+
+test("ежедневный тест: из копий - та, чей срок подошёл; разных карточек не меньше 10", async () => {
+  const D = await mod("daily.js"); ST.setStats({ days: { [U.dayStr(U.today())]: { n: 10, ok: 10, nw: 10 } }, daily: {} });
+  const T = U.today(), pr = { a: { known: new Set(), srs: {}, fsrs: {}, miss: {}, missAt: {} }, b: { known: new Set(), srs: { x: P.mark({ reps: 3, int: 9, ease: 2.5, lapses: 0, due: T - 20 }) }, fsrs: {}, miss: {}, missAt: {} } };
+  const own = Array.from({ length: 40 }, (_, k) => ({ id: "c" + k, sid: "a", t: "w" + k, d: "d", kind: "en" })), twin = { id: "x", sid: "b", t: "w0", d: "d", kind: "en" };
+  for (const beta of [false, true]) { const deck = { cards: own.slice(), progs: pr, copies: c => c === own[0] ? [twin] : c === twin ? [own[0]] : [], ...A.answerBook(c => pr[c.sid], () => {}, true) };
+    const p = (beta ? D.dailyPlanBeta : D.dailyPlanNormal)(deck), uniq = new Set(p.items.map(x => x.c)); assert.equal(p.items[0].c, twin); assert.ok(uniq.size === 10 && !uniq.has(own[0]), String(uniq.size)); }
+});
+
+test("«засчитать» после полуночи", () => {
+  const a = book({}), T = at(NOON, "UTC", () => U.today()); at(NOON + 11.9 * 36e5, "UTC", () => a.answer(card, 1, { known: false }));
+  at(NOON + 12.1 * 36e5, "UTC", () => { assert.ok(a.recount(card)); assert.equal(a.pr.srs.c.due, T + 2); assert.ok(due(a.pr.fsrs.c) > T + 1 && a.pr.miss.c === 0 && a.pr.known.has("c")); });
 });
 
 test("первый верный ответ дня снимает одну ошибку, следующие - нет", () => {

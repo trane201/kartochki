@@ -36,6 +36,7 @@ let memo={day:0,cal:null,mult:1};
 export function calMult(){ const day=today(); if(FSL&&(memo.day!==day||memo.cal!==stats.cal)) memo={day,cal:stats.cal,mult:fitMult(stats.cal).mult}; return memo.mult; }
 // строка для статистики
 export function calText(cal){
+  if(!fsrsApi()) return "";   // библиотека не загрузилась (нет сети) - поправка не посчитана
   const list=parse(cal), {n,mult}=fitMult(cal); if(n<CAL_MIN) return `Интервалы подстроятся под вашу память, когда наберётся ${CAL_MIN} ответов на повторениях. Осталось ${CAL_MIN-n}.`;
   const share=f=>Math.round(list.reduce((a,x)=>a+f(x),0)/n*100), want=share(x=>x.n*x.r), got=Math.min(100,Math.max(0,share(x=>(x.ok-x.g*x.n)/(1-x.g))));
   return `Сайт рассчитывал, что вы вспомните ${want}%, на деле - ${got}%. ${mult<.97?"Интервалы сокращены":mult>1.03?"Интервалы увеличены":"Интервалы менять не нужно"}.`;

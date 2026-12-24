@@ -1,4 +1,4 @@
-import { capPatch, normProg, checkProg, dupIds } from "./progfix.js";
+import { capPatch, normProg, checkProg, dupIds, takeMiss } from "./progfix.js";
 import { flushOtherTabs } from "./saver.js";
 import { sizeProblem } from "./size.js";
 import { store, user } from "./state.js";
@@ -406,12 +406,12 @@ export async function moveGuestProgress(){
   const list=localProg.list(); if(!list.length) return;
   for(const lp of list){
     try{
-      const sp=await store.getProgress(lp.id), ssrs=sp.srs||{}, smiss=sp.miss||{}, sk=new Set(sp.known||[]), ss=new Set(sp.starred||[]);
+      const sp=await store.getProgress(lp.id), ssrs=sp.srs||{}, sk=new Set(sp.known||[]), ss=new Set(sp.starred||[]);
       const patch={knownAdd:(lp.known||[]).filter(x=>!sk.has(x)), starAdd:(lp.starred||[]).filter(x=>!ss.has(x)), srs:{}, miss:{}, fsrs:{}, missAt:{}};
       const sfs=sp.fsrs||{}, sat=sp.missAt||{};
       const smDay=r=>r.due-r.int;   // день последнего ответа: переносится более свежее расписание
       for(const [k,v] of Object.entries(lp.srs||{})) if(!ssrs[k]||smDay(v)>smDay(ssrs[k])||smDay(v)===smDay(ssrs[k])&&(v.reps||0)>(ssrs[k].reps||0)) patch.srs[k]=v;
-      for(const [k,v] of Object.entries(lp.miss||{})) if(v>(smiss[k]||0)) patch.miss[k]=v;
+      for(const [k,v] of Object.entries(lp.miss||{})) if(takeMiss(sp,lp,k)) patch.miss[k]=v;
       for(const [k,v] of Object.entries(lp.fsrs||{})) if(!sfs[k]||(v.last||0)>(sfs[k].last||0)) patch.fsrs[k]=v;
       for(const [k,v] of Object.entries(lp.missAt||{})) if(v>(sat[k]||0)) patch.missAt[k]=v;
       if(lp.title) patch.title=lp.title; patch.opened=lp.opened||Date.now();

@@ -22,14 +22,14 @@ export function viewReview(deck){
   let size=null, newN=null;   // выбор пользователя; null - по умолчанию
   const sizeN=()=>size??dayPortion(), late=()=>due.length>sizeN();
   // новых по умолчанию - сколько осталось из NEW_PER_DAY на сегодня; накопилось больше порции - ни одной
-  const newCount=()=>Math.min(fresh.length,newN??(late()?0:Math.max(0,NEW_PER_DAY-newToday())));
+  const newDflt=()=>late()?0:Math.max(0,NEW_PER_DAY-newToday()), newCount=()=>Math.min(fresh.length,newN??newDflt());
   const portionN=()=>Math.min(sizeN(),due.length+newCount());
   let queue=[], shown=false, cnt={done:0,again:0}, started=false;
   function intro(){
     app.innerHTML=`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p><h1>Повторение${beta?` <span class="badge">бета</span>`:""}</h1>
       <div class="panel">
         <p style="margin-top:0">К повторению сегодня: <b>${due.length}</b>${fresh.length?` · новых карточек: <b>${fresh.length}</b>`:""}</p>
-        ${due.length+fresh.length>PORTIONS[0]?`<label>Сколько карточек за раз</label>${seg({size:String(sizeN())},"size",sizes().map(v=>[String(v),v===ALL?"Все":String(v)]))}`:""}
+        ${due.length+fresh.length>Math.min(PORTIONS[0],sizeN())?`<label>Сколько карточек за раз</label>${seg({size:String(sizeN())},"size",sizes().map(v=>[String(v),v===ALL?"Все":String(v)]))}`:""}
         ${fresh.length?`<label>Сколько новых добавить</label>${seg({n:String(newCount())},"n",news().map(v=>[String(v),v===fresh.length?`Все (${v})`:String(v)]))}`:""}
         ${fresh.length&&late()&&newN==null?`<p class="muted small" id="latenote">Накопилось много повторений - сначала разберите их, а новые карточки добавьте потом.</p>`
           :fresh.length&&!newCount()&&newN==null?`<p class="muted small" id="newnote">Сегодня вы уже начали ${plural(newToday(),"новую карточку","новые карточки","новых карточек")}. Хотите ещё - выберите, сколько добавить.</p>`:""}
@@ -41,8 +41,8 @@ export function viewReview(deck){
     $("#go").onclick=()=>{ fresh=fresh.slice(0,newCount()); started=true; portion(); };
     if(!due.length&&!fresh.length) nextDate();
   }
-  const sizes=()=>[...new Set([...PORTIONS,sizeN(),ALL])].sort((a,b)=>a-b);
-  const news=()=>[...new Set([0,5,10,20].filter(v=>v<fresh.length).concat(newCount(),fresh.length))].sort((a,b)=>a-b);
+  const sizes=()=>[...new Set([...PORTIONS,dayPortion(),ALL])].sort((a,b)=>a-b);
+  const news=()=>[...new Set([0,5,10,20].filter(v=>v<fresh.length).concat(Math.min(fresh.length,newDflt()),newCount(),fresh.length))].sort((a,b)=>a-b);
   // порция: самые срочные из оставшихся, перемешанные между собой, и новые - равномерно между ними (их доля во всех порциях одинаковая)
   function portion(){
     const total=due.length+fresh.length, n=Math.min(sizeN(),total), k=Math.max(n-due.length,Math.min(fresh.length,Math.round(n*fresh.length/Math.max(1,total))));

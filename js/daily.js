@@ -41,7 +41,15 @@ export const dLastSeen=(deck,c)=>{ const x=deck.progs[c.sid].fsrs[c.id]; if(x&&x
    4) изученные. Не поместившиеся просроченные переходят на завтра. Режимы отличаются расписанием и срочностью:
    обычный - просрочка относительно своего интервала, изученные - с ближайшим сроком; научный - вероятность вспомнить (меньше - раньше),
    изученные - случайные, знакомые карточки спрашиваются и в виде «вспомни сам». */
+const DAILY_VARIETY=10;   // меньше разных карточек - добираем новыми даже сверх дневной нормы: тест из одних и тех же вопросов бесполезен
+// карточка есть в нескольких наборах - в тест идёт та копия, которой он нужнее: срок раньше других, затем недавняя ошибка, новые - последними
+function neediest(deck,c,beta){
+  const all=[c,...(deck.copies?deck.copies(c):[])]; if(all.length<2) return c;
+  const t=today(), key=x=>{ if(deck.isNew(x)) return [3,0]; const d=beta?fsDay(deck.fsrsState(x).due):deck.srs(x).due; return [d<=t?0:recentMiss(deck,x)?1:2,d]; };
+  return all.map(x=>[key(x),x]).sort(([a],[b])=>a[0]-b[0]||a[1]-b[1])[0][1];
+}
 function dailyPlan(deck,beta){
+  deck.cards=deck.cards.map(c=>neediest(deck,c,beta));
   const cards=deck.cards, t=today(), done=c=>passedToday(deck.fsrsState(c),t)?1:0;
   const due=byUrgency(deck,cards.filter(c=>isDue(deck,c,t)),beta,t), recent=shuffle(cards.filter(c=>recentMiss(deck,c)));
   const N=dailyCount({recentMiss:recent.length,overdue:due.length}), used=new Set(), items=[];
@@ -49,7 +57,7 @@ function dailyPlan(deck,beta){
   const fresh=shuffle(cards.filter(deck.isNew)), seen=shuffle(cards.filter(c=>!deck.isNew(c)));
   const nDue=add(due), nErr=add(recent); let nNew=add(fresh,Math.max(0,NEW_PER_DAY-newToday()));
   add(seen.sort((a,b)=>done(a)-done(b)||(beta?0:deck.srs(a).due-deck.srs(b).due)));   // отвеченные сегодня - последними
-  if(!items.length) nNew=add(fresh,NEW_PER_DAY);   // кроме новых ничего нет
+  if(items.length<DAILY_VARIETY) nNew+=add(fresh,DAILY_VARIETY-items.length);
   const uniq=items.map(x=>x.c); for(let k=0;items.length<N&&uniq.length;k++) items.push({c:uniq[k%uniq.length],dup:true});   // карточек мало - та же карточка другим видом вопроса
   // знакомые (повторение, стабильность от 3 дней): не меньше половины их вопросов - «вспомни сам»; новые и изучаемые - выбор варианта
   if(beta){ let alt=0; items.forEach(x=>{ const y=fsOf(deck,x.c); if(y&&(y.state===2||y.state===3)&&y.stab>=FSRS_FAMILIAR_S) x.recall=alt++%2===0; }); }

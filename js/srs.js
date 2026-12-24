@@ -32,7 +32,7 @@ const notAfterNow=t=>Math.min(t,Date.now());
 // поэтому стабильность ≈ текущему интервалу; сложность - из коэффициента лёгкости (2.5 → 5, 1.3 → 9, 3.0 → 3.3)
 export function fsFromSm2(r){
   const int=Math.max(0,r.int||0), stab=Math.max(0.5,int||0.5), diff=Math.min(10,Math.max(1,5+(2.5-(r.ease||2.5))*10/3));
-  return {due:dayMs(r.due),stab:r4(stab),diff:r4(diff),reps:r.reps||0,lapses:r.lapses||0,state:r.reps&&int>=1?2:1,last:notAfterNow(Math.max(0,dayMs(r.due-int)+NOON)),step:0};   // время ответа в SM-2 неизвестно - полдень, но не позже «сейчас»
+  return {due:dayMs(r.due)+NOON,stab:r4(stab),diff:r4(diff),reps:r.reps||0,lapses:r.lapses||0,state:r.reps&&int>=1?2:1,last:notAfterNow(Math.max(0,dayMs(r.due-int)+NOON)),step:0};   // время ответа в SM-2 неизвестно - полдень, но не позже «сейчас»
 }
 /* Обратно: записи SM-2 нет, но карточку изучали (есть FSRS). Лёгкость - из сложности, но не выше начальной 2.5: у новых карточек FSRS
    сложность около 2, и зеркальная формула дала бы интервалы, растущие втрое быстрее обычного. */
@@ -103,15 +103,16 @@ function fsWrong(f,fs,again,now){
 function fsRight(f,fs,grade,now,id,mult){
   const x=fsNext(f,fs,grade,now), t=fsDay(now);
   // срок завтра, если библиотека оставила карточку на сегодня («Трудно» на новой или забытой) или сегодня уже ответили верно, а потом забыли
-  const int=x.state===2&&!(fs&&fs.od===t)?fsInterval(x.stab*mult,`${id}|${t}|${x.reps}`):1;
+  const int=x.state===2&&!(fs&&fs.od===t)?fsInterval(x.stab*mult,`${id}|${t}|${x.reps}`,fs&&fs.state===2?fsDay(fs.due)-t:0):1;
   return mark({...x,state:2,due:dayMs(t+int)+NOON,od:t});
 }
 /* Интервал в днях = стабильность: при удержании FSRS_RETENTION (90%) это одно и то же по определению стабильности. Небольшой разброс -
    чтобы карточки, выученные вместе, не приходили одной толпой; он зависит от карточки и дня, а не от случая: срок под кнопкой и
-   записанный срок - один и тот же. */
+   записанный срок - один и тот же. left - сколько дней оставалось до прежнего срока: верный ответ раньше срока не должен приблизить
+   показ только из-за разброса. */
 const MAX_INT=36500;
-function fsInterval(stab,seed){
+function fsInterval(stab,seed,left=0){
   const d=Math.min(MAX_INT,Math.max(1,Math.round(stab))); if(d<2.5) return d;
   const {min_ivl:a,max_ivl:b}=FSL.get_fuzz_range(d,0,MAX_INT), r=parseInt(hash(seed),36)%1e4/1e4;
-  return Math.max(1,Math.floor(a+r*(b-a+1)));
+  return Math.max(1,Math.floor(a+r*(b-a+1)),Math.min(left,b));
 }

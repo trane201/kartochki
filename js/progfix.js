@@ -119,15 +119,22 @@ export function dupIds(cards){
   return out;
 }
 
+const smDay=r=>r?r.due-r.int:-Infinity, fsAt=x=>x?x.last||0:-Infinity;   // день (SM-2) и время (FSRS) последнего ответа
+/* Брать ли число ошибок из старого прогресса (копия, гость) вместо нынешнего: в нём ошибка позже, а при том же дне ошибки - если с тех
+   пор на карточку не отвечали. Верные ответы ошибки снимают, и снятые не должны возвращаться. */
+export function takeMiss(cur,old,id){
+  const v=(p,f)=>(p[f]||{})[id], at=(v(old,"missAt")||0)-(v(cur,"missAt")||0);
+  return (v(old,"miss")||0)>(v(cur,"miss")||0)&&(at>0||at===0&&fsAt(v(cur,"fsrs"))<=fsAt(v(old,"fsrs"))&&smDay(v(cur,"srs"))<=smDay(v(old,"srs")));
+}
 /* Прогресс из резервной копии (old) поверх нынешнего (cur): возвращает patch только с тем, чего нет или что свежее.
    Свежесть карточки: FSRS - по дате последнего повторения, SM-2 - по дню последнего ответа (due - int), ошибки - по missAt.
    «Знаю» дописывается, только если по карточке нет таких же или более новых данных; звёздочки - добавляются. */
 export function mergeProg(cur,old){
-  const c=normProg(cur), o=normProg(old), g=(p,f)=>p[f]||{}, smDay=r=>r?r.due-r.int:-Infinity, fsAt=x=>x?x.last||0:-Infinity;
+  const c=normProg(cur), o=normProg(old), g=(p,f)=>p[f]||{};
   const patch={knownAdd:[],starAdd:[],srs:{},fsrs:{},miss:{},missAt:{}};
   for(const [k,v] of Object.entries(g(o,"srs"))) if(smDay(v)>smDay(g(c,"srs")[k])) patch.srs[k]=v;
   for(const [k,v] of Object.entries(g(o,"fsrs"))) if(fsAt(v)>fsAt(g(c,"fsrs")[k])) patch.fsrs[k]=v;
-  for(const [k,v] of Object.entries(g(o,"miss"))) if(v>(g(c,"miss")[k]||0)&&(g(o,"missAt")[k]||0)>=(g(c,"missAt")[k]||0)) patch.miss[k]=v;
+  for(const [k,v] of Object.entries(g(o,"miss"))) if(takeMiss(c,o,k)) patch.miss[k]=v;
   for(const [k,v] of Object.entries(g(o,"missAt"))) if(v>(g(c,"missAt")[k]||0)) patch.missAt[k]=v;
   const known=new Set(c.known), star=new Set(c.starred||[]), touched=k=>!!(g(c,"srs")[k]&&!patch.srs[k]||g(c,"fsrs")[k]&&!patch.fsrs[k]);
   patch.knownAdd=o.known.filter(k=>!known.has(k)&&!touched(k)); patch.starAdd=(o.starred||[]).filter(k=>!star.has(k));
