@@ -189,7 +189,9 @@ const NEXT_BTN=`<button class="btn primary" id="nx">Далее${ARROW}</button>`
 /* Кнопки после ответа (#nxw) закреплены у нижнего края экрана (app.css). Их высота - в --nxh: на столько выше кончается страница
    (последние строки разбора не остаются под кнопкой) и стоят плашки (#toast, #upd, #errbar). */
 const TAP_NEAR_PX=24, TAP_GUARD_MS=350;   // столько после ответа «Далее» и стрелка не срабатывают: защита от случайного двойного нажатия
-const pinNext=()=>document.documentElement.style.setProperty("--nxh",$("#nxw").offsetHeight+"px");
+const pinNext=()=>{ const w=$("#nxw"); if(w) document.documentElement.style.setProperty("--nxh",w.offsetHeight+"px"); };
+// измерения (высота «Далее», место под стрелку) - после того, как ответ уже нарисован: отклик на нажатие от них не ждёт
+const afterPaint=fn=>requestAnimationFrame(()=>setTimeout(fn,0));
 export let quizKey=null;
 export function runQuiz(deck,cfg){
   const live=alive();
@@ -285,7 +287,7 @@ export function runQuiz(deck,cfg){
     if(answered) return;
     if(cfg.exam){ guardT=performance.now(); selK=k; $$(".opt").forEach((b,j)=>b.classList.toggle("sel",j===k));
       if(!$("#nx")){ $("#nxw").innerHTML=NEXT_BTN; $("#nx").onclick=guard(()=>submit(q.options[selK])); }
-      safe("закреплённая кнопка",()=>{ pinNext(); arrowOn(k,()=>submit(q.options[selK])); }); return; }
+      const at=i; afterPaint(()=>{ if(live()&&!done&&i===at&&selK===k) safe("закреплённая кнопка",()=>{ pinNext(); arrowOn(k,()=>submit(q.options[selK])); }); }); return; }
     submit(q.options[k]);
   }
   /* Ответ. answered ставится сразу (повторное нажатие не засчитается), поэтому всё, что может бросить исключение
@@ -330,7 +332,7 @@ export function runQuiz(deck,cfg){
     const at=i; findOther(cs=>{ const box=$("#fb>.fb"); if(box&&answered&&i===at) box.insertAdjacentHTML("beforeend",mixHtml(q,given,cs)); });
     const nxw=$("#nxw");
     if(nxw){ nxw.innerHTML=`${!ok&&given&&q.kind==="write"&&!q.numeric?`<button class="btn" id="ovr">Я ответил верно - засчитать</button>`:""}${NEXT_BTN}`;
-      $("#nx").onclick=guard(next); safe("закреплённая кнопка",()=>{ pinNext(); if(q.kind==="choice") arrowOn(q.options.indexOf(given),next); });
+      $("#nx").onclick=guard(next); afterPaint(()=>{ if(live()&&!done&&i===at) safe("закреплённая кнопка",()=>{ pinNext(); if(q.kind==="choice") arrowOn(q.options.indexOf(given),next); }); });
       try{ $("#nx").focus({preventScroll:true}); }catch{ /* фокус - удобство */ } }
     const ov=$("#ovr"); if(ov) ov.onclick=guard(()=>{ wrong.pop(); right++; entry.ok=true;
       safe("засчитать",()=>{ if(miss.mix) miss.mix.cancel(); recordAnswer(true,true); if(dk.recount) dk.recount(c); sfx(true); }); next(); });

@@ -213,7 +213,7 @@ async def part_guard(p, b, url):
     for sel, name in (("#nx", "«Далее»"), (".optnx", "стрелка")):
         q = await pg.evaluate(CARD)
         # два быстрых нажатия: ответ и сразу стрелка/«Далее» в той же точке экрана
-        r = await pg.evaluate("""([sel])=>{ const c=(e)=>e.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1})); c(document.querySelector(".opt[data-k='1']")); c(document.querySelector(sel)); return !!document.querySelector('#nx'); }""", [sel])
+        r = await pg.evaluate("""async([sel])=>{ const c=(e)=>e.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1})); c(document.querySelector(".opt[data-k='1']")); while(!document.querySelector(sel)) await new Promise(requestAnimationFrame); c(document.querySelector(sel)); return !!document.querySelector('#nx'); }""", [sel])
         check(r and await pg.evaluate(CARD) == q, f"{name}: сразу после ответа нажатие не срабатывает")
         await next_real(pg, sel); check(await pg.evaluate(CARD) != q, f"{name}: через 350 мс - следующий вопрос")
     # два быстрых нажатия по стрелке: второе приходится на вариант уже нового вопроса и ответом не считается; позже или в другом месте - считается

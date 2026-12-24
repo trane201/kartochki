@@ -41,7 +41,7 @@ export function findMix(q,given,deck,tones,show){
   else { const cards=kindCards(deck,q.card), fit=matcher(q,given,tones);
     step=()=>{ for(const to=Math.min(i+PART,cards.length);i<to;i++){ const r=fit(cards[i]); if(r) add(r===2?best:loose,cards[i]); } if(i>=cards.length) end(); }; }
   const run=()=>{ try{ if(!found) step(); if(!found) return void setTimeout(run,0); show&&show(found); }catch(e){ found||=[]; reportErr(e,"что означает ответ"); } };
-  if(q.kind==="write"&&!q.other) setTimeout(run,0); else run();   // при вводе сравнений много - после показа ответа
+  if(q.other) run(); else requestAnimationFrame(()=>setTimeout(run,0));   // колода бывает большой - после показа ответа
   return {list(){ while(!found) step(); return found; }, cancel(){ off=true; if(pair) recordMix(...pair,-1); pair=null; }};
 }
 // перепутанные карточки a и b; sure - ошибка не случайна (ввод, «Подбор»). Возвращает записанную пару или null
