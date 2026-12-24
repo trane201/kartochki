@@ -211,6 +211,7 @@ async def new_day(b, url):
         await review(pg, 5); r = await intro(pg); check(r["n"] == "4", f"новые, {tag}: сегодня начато 6 - осталось 4 {r}")
         await pg.click("[data-o='n'][data-v='20']"); r = await pg.inner_text("#go"); check(r == "Начать (20)", f"новые, {tag}: выбрать больше можно ({r})")
         await begin(pg, "#/study/s1/test"); await answer_q(pg, yes); check(not pg.errs, f"новые, {tag}: тест по новому набору не ограничен {pg.errs[:1]}")
+        await pg.evaluate("import('./js/saver.js').then(m=>m.flushSaves())")   # колода теста читает сохранённое: при переходе по сайту это происходит само
         n = await pg.evaluate("fn=>Promise.all([import('./js/daily.js'),import('./js/stats.js')]).then(async([m,s])=>{ const d=await m.loadDailyDeck(), p=m[fn](d); return [new Set(p.items.map(x=>x.c).filter(d.isNew)).size, 10-s.newToday()]; })", "dailyPlanBeta" if beta else "dailyPlanNormal")
         check(n[0] == n[1] <= 4, f"новые, {tag}: ежедневный тест берёт остаток дневной нормы {n}")
         await intro(pg); await pg.click("#go"); await review(pg, n[1]); await intro(pg); r = await intro_state(pg); t = await pg.inner_text("main")
