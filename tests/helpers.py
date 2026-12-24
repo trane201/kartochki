@@ -7,7 +7,7 @@ import asyncio, contextlib, json, os, socket, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from settle import settle
+from settle import next_q, settle
 from smoke_test import STUB, PRINTED   # заглушки озвучки и звука, текст без прописи
 
 DEMO_CONFIG = "window.FIREBASE_CONFIG={};"
@@ -104,7 +104,7 @@ async def answer_all(pg, limit=80):
     """Отвечает на вопросы любого вида до экрана результата."""
     for _ in range(limit):
         if await pg.query_selector("#nx"):
-            await pg.click("#nx"); await pg.wait_for_timeout(40); continue
+            await next_q(pg); await pg.wait_for_timeout(40); continue
         if await pg.query_selector("#rshow"):
             await pg.click("#rshow"); await pg.wait_for_timeout(40); await pg.click("[data-rg='2']"); await pg.wait_for_timeout(40); continue
         if await pg.query_selector(".opt:not([disabled])"):
@@ -133,5 +133,5 @@ async def answer_q(pg, decide, nxt=True):
     await pg.wait_for_timeout(40)
     for _ in range(2 if nxt else 0):   # в экзамене «Далее» подтверждает выбор, в остальных - переход к следующему вопросу
         if not await pg.evaluate("!!document.querySelector('#nx')"): break   # не query_selector: ссылка на элемент держала бы его в памяти
-        await pg.click("#nx"); await pg.wait_for_timeout(40)
+        await next_q(pg); await pg.wait_for_timeout(40)
     return info["c"], ok

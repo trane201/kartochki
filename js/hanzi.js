@@ -33,6 +33,7 @@ export const hzPy=(hzHtml,pyHtml,reserve=true)=>`<span class="ohp"><span class="
 let fitOptsBound=false;
 export function fitOpts(root=document){
   if(!fitOptsBound){ fitOptsBound=true; addEventListener("resize",()=>fitOpts()); if(document.fonts) document.fonts.addEventListener("loadingdone",()=>fitOpts()); }
+  const on=[...root.querySelectorAll(".optwrap.on")]; on.forEach(undoNx);   // место под стрелку считается заново, от обычного вида
   const groups=new Map();
   root.querySelectorAll(".ohp").forEach(o=>{ const g=o.closest(".opts")||o; (groups.get(g)||groups.set(g,[]).get(g)).push(o); });
   const over=e=>e.scrollWidth>e.clientWidth+1;
@@ -53,6 +54,41 @@ export function fitOpts(root=document){
     }
     fit(os.map(o=>o.querySelector(".opy")).filter(Boolean),p=>p,OPT_PY_MIN,0.5);
   });
+  on.forEach(fitNx);
+}
+/* Вариант со стрелкой (quiz.js arrowOn): высота не меняется, текст кончается за NX_GAP до «пилюли». Не помещается - по очереди: шрифт
+   меньше (не мельче NX_MIN), перенос пиньиня по слогам, пропись под печатным, перенос внутри слова, многоточие. */
+const NX_GAP=8, NX_MIN=13, NX_PY_MIN=11, NX_CLS=["syl","low","cut","py2"];
+const nxOld=new WeakMap();   // обёртка → прежние размеры шрифта [элемент, значение]
+export function undoNx(w){
+  const b=w.querySelector(".opt"), ot=w.querySelector(".ot"); w.classList.remove(...NX_CLS); ot.classList.remove(...NX_CLS);
+  for(const e of [b,ot]) e.removeAttribute("style"); (nxOld.get(w)||[]).forEach(([e,v])=>{ e.style.fontSize=v; }); nxOld.delete(w); }
+export function fitNx(w){
+  const b=w.querySelector(".opt"), ot=w.querySelector(".ot"), pill=w.querySelector(".optnx i"); if(!pill) return;
+  const h=b.getBoundingClientRect().height, box=ot.getBoundingClientRect(), room=Math.floor(pill.getBoundingClientRect().left-NX_GAP-box.left), max=Math.max(box.height,h-10);
+  b.style.height=h+"px"; b.style.paddingTop=b.style.paddingBottom="0"; ot.style.flex=`0 0 ${room}px`;
+  const size=e=>parseFloat(getComputedStyle(e).fontSize), old=[]; nxOld.set(w,old);
+  const keep=e=>{ old.push([e,e.style.fontSize]); return size(e); };
+  // самый крупный размер от from до min, при котором ok(); размера нет - остаётся min
+  const shrink=(e,from,min,ok)=>{ for(let f=from;;f=Math.max(min,f-.5)){ e.style.fontSize=f+"px"; if(ok()) return true; if(f<=min) return false; } };
+  const ohp=ot.querySelector(".ohp"), rg=document.createRange();
+  // точно, а не целыми пикселями (scrollWidth): у мелкого пиньиня обрезалась бы половина буквы
+  const wide=e=>{ if(e.scrollWidth>e.clientWidth+1) return true; rg.selectNodeContents(e); return rg.getBoundingClientRect().right>e.getBoundingClientRect().right+.4; };
+  if(ohp){   // иероглиф и пиньинь: каждый в свою строку
+    const z=ot.querySelector(".ohz"), y=ot.querySelector(".opy"), big=z.querySelector(".big-opt")||z, f=keep(big), low=()=>ohp.getBoundingClientRect().height<=max;
+    const fits=()=>!wide(z)&&low();
+    if(y){ const fy=keep(y); if(!shrink(y,fy,Math.min(fy,NX_PY_MIN),()=>!wide(y))) w.classList.add("py2"); }   // длинный пиньинь - в две строки, слог целиком
+    if(shrink(big,f,Math.min(f,OPT_HZ_MIN),fits)) return;
+    w.classList.add("low"); if(shrink(big,f,NX_MIN,fits)) return;   // пропись - под печатным
+    w.classList.remove("low"); if(!shrink(big,f,NX_MIN,fits)) w.classList.add("cut");
+    return;
+  }
+  const t=ot.querySelector(".big-opt,[style*='font-size']")||ot, f=keep(t), min=Math.min(f,NX_MIN), fits=()=>!wide(ot)&&ot.scrollHeight<=max+1;
+  ot.style.wordBreak="normal"; ot.style.overflowWrap="normal";
+  if(shrink(t,f,min,fits)) return;
+  if(ot.querySelector("[class^='t']")){ ot.classList.add("syl"); if(shrink(t,f,min,fits)) return; ot.classList.remove("syl"); }   // пиньинь: слог целиком
+  ot.style.overflowWrap="anywhere"; if(shrink(t,f,min,fits)) return;
+  ot.style.webkitLineClamp=String(Math.max(1,Math.floor(max/parseFloat(getComputedStyle(t).lineHeight)||1))); ot.classList.add("cut");
 }
 document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-hwb]"); if(!b) return;
   e.preventDefault(); e.stopPropagation();

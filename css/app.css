@@ -256,6 +256,22 @@ td.acts{width:84px;text-align:right;white-space:nowrap;padding:4px}
 main:has(>#nxw>*){padding-bottom:var(--nxh,92px)}
 body:has(#nxw>*){padding-bottom:0}
 html:has(#nxw>*) :is(#toast,#upd,#errbar){bottom:calc(var(--nxh,92px) - 14px)}
+/* Стрелка на нажатом варианте (quiz.js arrowOn, hanzi.js fitNx): видна только «пилюля», нажимается вся правая четверть варианта */
+.optwrap{position:relative;display:flex;min-width:0}
+.optwrap>.opt{flex:1;min-width:0}
+.optnx{position:absolute;inset:0 0 0 auto;width:25%;min-width:56px;max-width:96px;padding:0;border:0;border-radius:12px;background:none;box-shadow:none;outline:none;-webkit-appearance:none;appearance:none;
+  -webkit-tap-highlight-color:transparent;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.optnx i{display:grid;place-items:center;width:62px;max-width:calc(100% - 16px);height:22px;border-radius:11px;background:var(--accent-bg);color:#fff}
+.optnx .ic{width:18px;height:18px}
+.optnx:focus,.optnx:focus-visible{outline:none}
+.optnx:focus-visible i{outline:3px solid var(--accent);outline-offset:2px}
+.opt .k .ic{display:block;width:18px;height:18px;margin-left:-3px}
+.opt.right .k{color:var(--ok-text)}.opt.wrong .k{color:var(--bad-text)}
+.ot.syl [class^="t"]{display:inline-block}
+.low .ohz .hz{flex-direction:column;align-items:flex-start}
+.ot.cut{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.py2 .opy{white-space:normal;line-height:1.2}.py2 .opy [class^="t"]{display:inline-block}
+.optwrap.cut .ohz{text-overflow:ellipsis}
 .ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 /* вариант «иероглиф над пиньинем» (hzPy): иероглиф - первая строка, пиньинь - вторая, без переноса; все варианты одной высоты */
 .opts:has(.ohp){grid-auto-rows:1fr}

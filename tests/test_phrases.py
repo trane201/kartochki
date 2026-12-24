@@ -12,7 +12,7 @@
 import asyncio, json, os
 from collections import Counter
 from playwright.async_api import async_playwright
-from settle import settle
+from settle import next_q, settle
 from helpers import IPHONE, OVERFLOW, ROOT, Checks, demo_page, goto, launch, put_set, server
 
 check = Checks()
@@ -167,7 +167,7 @@ async def answer(pg, ok):
         k = i["opts"].index(i["ans"])
         await pg.click(f".opt[data-k='{k if ok else (k + 1) % len(i['opts'])}']")
     await pg.wait_for_timeout(60)
-    await pg.click("#nx"); await pg.wait_for_timeout(60)
+    await next_q(pg); await pg.wait_for_timeout(60)
     return i
 
 
@@ -300,7 +300,7 @@ async def main():
               return {rows:document.querySelectorAll('#fb .phwt tr').length,bad}; })()""")
             check(lay["rows"] > 0 and not lay["bad"], f"таблица слов: пиньинь не переносится, значение - по словам ({lay})")
             check(not await pg.evaluate(OVERFLOW), "ответ с разбором: не шире экрана")
-            await pg.click("#nx"); await pg.wait_for_timeout(80)
+            await next_q(pg); await pg.wait_for_timeout(80)
             i = await qinfo(pg)
             wrong = i["words"][::-1] if len(set(i["words"])) > 1 else None
             if wrong and wrong not in [[w for w in a] for a in i["alt"]]:
@@ -410,7 +410,7 @@ async def main():
                 own_all &= i["own"]; kinds.add(i["t"])
                 await (answer_now(pg, i))
                 no_lines &= await pg.evaluate("document.querySelectorAll('#fb .phw[class*=\"r-\"]').length") == 0
-                await pg.click("#nx"); await pg.wait_for_timeout(60)
+                await next_q(pg); await pg.wait_for_timeout(60)
             check(own_all, "источник «Мои наборы фраз»: только свои фразы")
             check(no_lines, "свои фразы: без подчёркиваний")
             await set_opts(pg, src=["bank", "sets"])
@@ -449,7 +449,7 @@ async def main():
                     q = await pg.evaluate("(()=>{const q=document.querySelector('#qp').__q;return {kind:q.kind,ans:String(q.ans),opts:(q.options||[]).map(String)}})()")
                     if q["kind"] == "recall": await pg.click("#rshow"); await pg.click("[data-rg='2']")
                     else: await pg.click(f".opt[data-k='{q['opts'].index(q['ans'])}']")
-                    await pg.wait_for_timeout(40); await pg.click("#nx"); await pg.wait_for_timeout(40)
+                    await pg.wait_for_timeout(40); await next_q(pg); await pg.wait_for_timeout(40)
                 n += 1
             res = await pg.inner_text("#app")
             check(n_ph == 5 and "Предложения: 5 из 5" in res and f"из {total}" in res, f"ежедневный тест: 5 предложений в счёте ({n_ph}, всего {total}) и строка в итоге")

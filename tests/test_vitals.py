@@ -76,7 +76,7 @@ async def scenario(browser, url, res):
     await go("Набор 2000 → «Тест»", lambda: tap(pg, "a.mode[href$='/test']"), "#go")
     await go("«Начать»", lambda: tap(pg, "#go"), ".opt")
     for _ in range(4):
-        await go("Ответ в тесте", lambda: tap(pg, ".opt"), "#nx", 100)
+        await go("Ответ в тесте", lambda: tap(pg, ".opt"), "#nx", 100); await pg.wait_for_timeout(400)   # защита от двойного нажатия, 350 мс
         await go("«Далее» в тесте", lambda: tap(pg, "#nx"), ".opt:not([disabled])", 100)
     await go("→ бесконечный", lambda: pg.evaluate("location.hash='#/study/s0/endless'"), "#go"); await go("«Начать» бесконечный", lambda: tap(pg, "#go"), "#qp")
     await go("→ «Карточки»", lambda: pg.evaluate("location.hash='#/study/s0/cards'"), "#card"); await go("Перевернуть карточку", lambda: tap(pg, "#card"), "#card")

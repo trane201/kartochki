@@ -11,7 +11,7 @@
 import asyncio, os, socket, subprocess, sys, time, json
 from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from settle import settle
+from settle import next_q, settle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 with socket.socket() as _s: _s.bind(("127.0.0.1", 0)); PORT = _s.getsockname()[1]   # свободный порт: два запуска одновременно не мешают друг другу
@@ -69,7 +69,7 @@ def check(cond, msg):
 async def finish_quiz(pg, limit=60):
     for _ in range(limit):
         if await pg.query_selector("#nx"):
-            await pg.click("#nx"); await pg.wait_for_timeout(60); continue
+            await next_q(pg); await pg.wait_for_timeout(60); continue
         if await pg.query_selector(".opt:not([disabled])"):
             await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(60); continue
         if await pg.query_selector("#ans"):
@@ -131,7 +131,7 @@ async def run(browser, name, viewport, mobile):
             for _ in range(8):
                 if await pg.query_selector(".opt"): await pg.click(".opt >> nth=0")
                 else: await pg.fill("#ans", "x"); await pg.click("#chk")
-                await pg.wait_for_timeout(60); await pg.click("#nx"); await pg.wait_for_timeout(60)
+                await pg.wait_for_timeout(60); await next_q(pg); await pg.wait_for_timeout(60)
             await pg.click("#stop"); await settle(pg)
             check("итог" in (await pg.inner_text("main")).lower(), f"[{name}] бесконечный режим останавливается «Стоп»")
 
@@ -178,7 +178,7 @@ async def run(browser, name, viewport, mobile):
     await pg.click("#go"); await settle(pg)
     await pg.fill("#ans", "абракадабра"); await pg.click("#chk"); await settle(pg)
     check("wrong" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] транскрипция: неверный ответ не засчитывается")
-    await pg.click("#nx"); await settle(pg)
+    await next_q(pg); await settle(pg)
     ans = "ˈæpəl" if "apple" in await pg.inner_text("#qp") else "dɒɡ"
     await pg.fill("#ans", ans); await pg.click("#chk"); await settle(pg)
     check("right" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] транскрипция: верный ответ засчитывается")
@@ -206,7 +206,7 @@ async def run(browser, name, viewport, mobile):
     else:
         await pg.click("#pv"); await settle(pg)
         check((await pos()).startswith("9 /"), f"[{name}] карточки: ← с первой - последняя (по кругу)")
-        await pg.click("#nx"); await settle(pg)
+        await next_q(pg); await settle(pg)
         check((await pos()).startswith("1 /"), f"[{name}] карточки: → с последней - первая (по кругу)")
         await pg.keyboard.press("ArrowRight"); await settle(pg)
         check((await pos()).startswith("2 /"), f"[{name}] карточки: стрелка на клавиатуре листает")
@@ -228,7 +228,7 @@ async def run(browser, name, viewport, mobile):
     await pg.click(".opt >> nth=0"); await settle(pg)
     if mobile:
         b = await pg.evaluate("(()=>{ const r=document.querySelector('#nx').getBoundingClientRect(); return [r.left, r.right, innerWidth]; })()")
-        check(b[0] > b[2] * 0.3 and b[1] > b[2] - 40, f"[{name}] «Далее» справа на iPhone ({b})")
+        check(b[0] <= 17 and b[1] >= b[2] - 17, f"[{name}] «Далее» на всю ширину на iPhone ({b})")
     await pg.evaluate("localStorage.setItem('kartochki_settings', JSON.stringify({...JSON.parse(localStorage.getItem('kartochki_settings')||'{}'), nOpts:'6'}))")
 
     # бесконечный: можно выбрать отдельный вид вопросов
@@ -244,7 +244,7 @@ async def run(browser, name, viewport, mobile):
     kinds = []
     for _ in range(3):
         kinds.append(await pg.query_selector("#ans") is not None and "Напишите перевод" in await pg.inner_text("main"))
-        await pg.fill("#ans", "x"); await pg.click("#chk"); await pg.wait_for_timeout(100); await pg.click("#nx"); await settle(pg)
+        await pg.fill("#ans", "x"); await pg.click("#chk"); await pg.wait_for_timeout(100); await next_q(pg); await settle(pg)
     check(all(kinds), f"[{name}] бесконечный: идут только выбранные вопросы")
 
     # главная: «Выбрать все» в режиме выбора нескольких наборов
@@ -293,10 +293,10 @@ async def run(browser, name, viewport, mobile):
     c1 = await pg.evaluate("window.__ctx")
     await pg.evaluate("""(()=>{ Object.defineProperty(document,'hidden',{configurable:true,get:()=>true}); document.dispatchEvent(new Event('visibilitychange'));
       Object.defineProperty(document,'hidden',{configurable:true,get:()=>false}); document.dispatchEvent(new Event('visibilitychange')); })()""")
-    await pg.click("#nx"); await settle(pg); await pg.click(".opt >> nth=0"); await settle(pg)
+    await next_q(pg); await settle(pg); await pg.click(".opt >> nth=0"); await settle(pg)
     c2 = await pg.evaluate("window.__ctx")
     await pg.evaluate("window.__lastCtx.close()"); await pg.wait_for_timeout(100)
-    await pg.click("#nx"); await settle(pg); await pg.click(".opt >> nth=0"); await settle(pg)
+    await next_q(pg); await settle(pg); await pg.click(".opt >> nth=0"); await settle(pg)
     c3 = await pg.evaluate("window.__ctx"); st = await pg.evaluate("window.__lastCtx.state")
     check(c1 == 1 and c2 == 2 and c3 == 3 and st != "closed", f"[{name}] звуки ответа: новый AudioContext после сворачивания и после закрытия ({c1},{c2},{c3},{st})")
     await pg.evaluate("delete document.hidden")
@@ -337,7 +337,7 @@ async def run(browser, name, viewport, mobile):
     check(await pg.inner_text("#nbh") == zh_num(n), f"[{name}] числа: собранное видно ({n} = {zh_num(n)})")
     await pg.click("#chk"); await settle(pg)
     check("right" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] числа: правильная сборка засчитана ({n})")
-    await pg.click("#nx"); await settle(pg)
+    await next_q(pg); await settle(pg)
     n = int(await pg.inner_text(".numbig"))
     await pg.click("[data-nk='百']"); await pg.click("[data-nk='百']"); await pg.click("#nbs")   # 百百 → стереть последний → 百
     check(await pg.inner_text("#nbh") == "百", f"[{name}] числа: «стереть последний»")
@@ -375,7 +375,7 @@ async def run(browser, name, viewport, mobile):
     for k in range(10):
         zh = await pg.eval_on_selector("#qp .big", PRINTED); want = str(ZH2N[zh])
         idx = await pg.evaluate("w => [...document.querySelectorAll('.opt b')].findIndex(b=>b.innerText===w)", want)
-        await pg.click(f".opt >> nth={idx}"); await pg.wait_for_timeout(100); await pg.click("#nx"); await pg.wait_for_timeout(100)
+        await pg.click(f".opt >> nth={idx}"); await pg.wait_for_timeout(100); await next_q(pg); await pg.wait_for_timeout(100)
     check("100%" in await pg.inner_text("main"), f"[{name}] числа: итог выбора - все верно")
     await pg.click("#ag"); await settle(pg)
     check(await pg.query_selector(".opt") is not None and "по-китайски → число" in (await pg.inner_text("main")).lower() or await pg.query_selector("#qp .big") is not None, f"[{name}] числа: «Повторить» запускает тот же тренажёр")
@@ -390,7 +390,7 @@ async def run(browser, name, viewport, mobile):
             check(await pg.query_selector("[data-nk] small") is None, f"[{name}] числа: пиньинь на кнопках отключается")
             await pg.click("[data-nk='一']"); await pg.click("#chk")
         else: await pg.click(".opt >> nth=0")
-        await pg.wait_for_timeout(100); await pg.click("#nx"); await pg.wait_for_timeout(100)
+        await pg.wait_for_timeout(100); await next_q(pg); await pg.wait_for_timeout(100)
     await pg.click("#stop"); await settle(pg)
     check("итог" in (await pg.inner_text("main")).lower(), f"[{name}] числа: бесконечный останавливается «Стоп»")
     check(not await pg.evaluate(overflow), f"[{name}] числа: итог помещается по ширине")
@@ -442,7 +442,7 @@ async def run(browser, name, viewport, mobile):
     for rnd in range(3):   # вид вопроса выбирается случайно - до трёх кругов по 9 вопросов
         for k in range(9):
             seen.add((await pg.inner_text("#qp")).split("\n")[0].strip())
-            await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(50); await pg.click("#nx"); await pg.wait_for_timeout(50)
+            await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(50); await next_q(pg); await pg.wait_for_timeout(50)
         if "Пиньинь" in seen: break
         await pg.click("#ag"); await settle(pg)
     check("Пиньинь" in seen, f"[{name}] тест «Вперемешку» включает пиньинь → иероглиф ({seen})")
@@ -472,20 +472,20 @@ async def run(browser, name, viewport, mobile):
     check("right" in await pg.evaluate("document.querySelector('#qp').className"), f"[{name}] бесконечный: «тоны не проверять» действует ({term} = {plain})")
 
     # ---------- шестерёнка во время занятия ----------
-    await pg.click("#nx"); await settle(pg)
+    await next_q(pg); await settle(pg)
     await pg.click("#gear"); await settle(pg)
     check(await pg.query_selector("#sheet [data-m='wtd']") is not None, f"[{name}] бесконечный: шестерёнка открывает настройки")
     check(not await pg.evaluate(overflow), f"[{name}] панель настроек помещается по ширине")
     await pg.click("#sheet [data-m='wtd']"); await pg.click("#sheet [data-m='wtp']"); await pg.wait_for_timeout(100)
     await pg.click("#shok"); await settle(pg)
-    await pg.fill("#ans", "x"); await pg.click("#chk"); await pg.wait_for_timeout(100); await pg.click("#nx"); await settle(pg)
+    await pg.fill("#ans", "x"); await pg.click("#chk"); await pg.wait_for_timeout(100); await next_q(pg); await settle(pg)
     check("Напишите перевод" in await pg.inner_text("main") and "№ 3" in await pg.inner_text(".study-top"), f"[{name}] бесконечный: смена видов вопросов со следующего вопроса, счёт сохраняется")
     await pg.evaluate("localStorage.setItem('kartochki_test_opts', JSON.stringify({dir:'td',n:'all'}))")
     await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/test"); await settle(pg); await pg.click("#go"); await settle(pg)
     await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(100)
     await pg.click("#gear"); await settle(pg)
     await pg.click("#sheet [data-o='dir'][data-v='dt']"); await pg.wait_for_timeout(100); await pg.click("#shok"); await pg.wait_for_timeout(100)
-    await pg.click("#nx"); await settle(pg)
+    await next_q(pg); await settle(pg)
     check("Перевод" in (await pg.inner_text("#qp")).split("\n")[0] and (await pg.inner_text(".study-top")).strip().endswith("2 / 9"), f"[{name}] тест: шестерёнка меняет направление со следующего вопроса, счёт идёт дальше")
     for mode in ["write", "listen", "tones", "cards", "review"]:
         await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/{mode}"); await settle(pg)
@@ -568,7 +568,7 @@ async def run(browser, name, viewport, mobile):
     await pg.evaluate("localStorage.setItem('kartochki_write_opts2', JSON.stringify({n:'all',dir:'wtd',tonesReq:true}))")
     await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid}/write"); await settle(pg)
     await pg.click("#go"); await settle(pg)
-    await pg.fill("#ans", "x"); await pg.click("#chk"); await pg.wait_for_timeout(100); await pg.click("#nx"); await settle(pg)
+    await pg.fill("#ans", "x"); await pg.click("#chk"); await pg.wait_for_timeout(100); await next_q(pg); await settle(pg)
     await pg.fill("#ans", "недописанный ответ")
     before = await pg.evaluate("({h:location.hash, top:document.querySelector('.study-top').innerText, q:document.querySelector('#qp').innerText})")
     await pg.click("#hstats"); await settle(pg)
@@ -612,7 +612,7 @@ async def run(browser, name, viewport, mobile):
         if wrong_at is None and not ok: wrong_at, wrong_card = len(seq) - 1, card
         elif wrong_at is not None and returned is None and card == wrong_card:
             returned = len(seq) - 1 - wrong_at; ret_cnt = await pg.inner_text("#qcnt")
-        await pg.click("#nx"); await pg.wait_for_timeout(20)
+        await next_q(pg); await pg.wait_for_timeout(20)
     check(wrong_at is not None and returned is not None and 3 <= returned <= 6, f"[{name}] ежедневный тест: ошибка возвращается через 3-5 вопросов ({wrong_card}: через {returned})")
     check("повтор" in ret_cnt, f"[{name}] ежедневный тест: повторы видны в счётчике отдельно ({ret_cnt})")
     check(not same_in_row, f"[{name}] ежедневный тест: одна карточка не встречается дважды подряд")
@@ -647,7 +647,7 @@ async def run(browser, name, viewport, mobile):
     await pg.evaluate("localStorage.setItem('kartochki_test_opts', JSON.stringify({dir:'td',n:'all'}))")
     await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid_f}/test"); await settle(pg); await pg.click("#go"); await settle(pg)
     for k in range(3):
-        await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(50); await pg.click("#nx"); await pg.wait_for_timeout(50)
+        await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(50); await next_q(pg); await pg.wait_for_timeout(50)
     await pg.goto(URL + "#/"); await settle(pg)
     pf = await progof(sid_f)
     check(len(pf.get("fsrs", {})) == 3 and set(pf["fsrs"]) == set(pf.get("srs", {})), f"[{name}] ответы в тесте обновляют оба расписания - fsrs{{}} и srs{{}} ({len(pf.get('fsrs', {}))}, srs={pf.get('srs')})")
@@ -712,7 +712,7 @@ async def run(browser, name, viewport, mobile):
             found = True; break
         if await pg.query_selector(".opt"): await pg.click(".opt >> nth=0")
         await pg.wait_for_timeout(30)
-        if await pg.query_selector("#nx"): await pg.click("#nx"); await pg.wait_for_timeout(30)
+        if await pg.query_selector("#nx"): await next_q(pg); await pg.wait_for_timeout(30)
     check(found, f"[{name}] бета: знакомые карточки спрашиваются в режиме «вспомни сам»")
     check(not await pg.evaluate(overflow), f"[{name}] бета: экран теста помещается по ширине")
     await setbeta(False)

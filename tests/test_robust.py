@@ -13,6 +13,7 @@
     python tests/test_robust.py
 """
 import asyncio, datetime, json, re, sys, time
+from settle import next_q
 from playwright.async_api import async_playwright
 from test_help import APP_VERSION
 from helpers import DEMO_CONFIG, OVERFLOW, PROG_KEY, Checks, launch, put_set, server
@@ -108,7 +109,7 @@ async def run30(pg, url, mode):
         n += 1
         try: await pg.wait_for_selector("#nx", timeout=1500)
         except Exception: stuck += 1; break
-        await pg.tap("#nx"); await pg.wait_for_timeout(30)
+        await next_q(pg); await pg.wait_for_timeout(30)
     return n, stuck
 
 
@@ -151,7 +152,7 @@ async def part_errbar(p, wk, url):
     check(all(x in txt for x in ["Ошибка", "Карточка", info["c"], "Прогресс", "Вопрос", APP_VERSION]) and len(txt) <= 2000,
           f"«Отправить разработчику»: в тексте ошибка, карточка, вид вопроса, прогресс, версия ({len(txt)} знаков)")
     await pg.keyboard.press("Escape"); await pg.wait_for_timeout(400)
-    await pg.tap("#nx"); await pg.wait_for_timeout(200)
+    await next_q(pg); await pg.wait_for_timeout(200)
     check(await pg.evaluate(QINFO) is not None, "после ошибки занятие продолжается")
     # вне занятия плашки нет
     await pg.evaluate("document.getElementById('errbar')&&document.getElementById('errbar').remove()")
@@ -202,7 +203,7 @@ async def part_input(p, wk, url):
             if not r: break
             r["over"] = await pg.evaluate(OVERFLOW)
             seen.setdefault(r["t"], r)
-            await answer(pg, True); await pg.wait_for_selector("#nx"); await pg.tap("#nx"); await pg.wait_for_timeout(30)
+            await answer(pg, True); await pg.wait_for_selector("#nx"); await next_q(pg); await pg.wait_for_timeout(30)
         theme = "тёмная" if dark else "светлая"
         exp = {"wtp": ("ПИНЬИНЬ", "ni3 hao3 или nǐ hǎo"), "wdt": ("ИЕРОГЛИФ", "иероглифами"), "wtd": ("ПЕРЕВОД", "на русском")}
         check(set(seen) == set(exp), f"[{theme}] встретились все три вида ввода {sorted(seen)}")
@@ -237,7 +238,7 @@ async def part_voice(p, wk, url):
         for ok in (True, False, True, False):
             await answer(pg, ok); await pg.wait_for_selector("#nx")
             res.append(await pg.query_selector("#fb .spk") is not None)
-            await pg.tap("#nx"); await pg.wait_for_timeout(50)
+            await next_q(pg); await pg.wait_for_timeout(50)
         check(all(res), f"{title}: кнопка 🔊 после верного и неверного ответа {res}")
     # нажатие кнопки озвучивает слово
     await open_mode(pg, url, "test")
@@ -350,7 +351,7 @@ async def part_morning(p, wk, url):
         await nav(pg, "#/daily", "#go"); await pg.tap("#go"); await pg.wait_for_timeout(300)
         for _ in range(8):
             if not await answer(pg, True): break
-            await pg.wait_for_selector("#nx"); await pg.tap("#nx"); await pg.wait_for_timeout(40)
+            await pg.wait_for_selector("#nx"); await next_q(pg); await pg.wait_for_timeout(40)
         await pg.wait_for_timeout(1200)
         await fs_ok(pg, f"[{name}] ежедневный тест, новые карточки", 1)
         # «Повторение»: оценки «Не помню» и «Легко» (короткий шаг) в научном и обычном режиме

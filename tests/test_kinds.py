@@ -6,7 +6,7 @@
 """
 import asyncio, json, re, sys
 from playwright.async_api import async_playwright
-from settle import settle
+from settle import next_q, settle
 from helpers import (DESKTOP, IPHONE, OVERFLOW, SETS_KEY, Checks, demo_page, goto, launch, put_set, server)
 
 check = Checks()
@@ -190,7 +190,7 @@ async def run(browser, url, name, viewport, mobile):
         await pg.fill("#ans", tr.get(ask, "?")); await pg.click("#chk"); await pg.wait_for_timeout(120)
         oks.append(await pg.evaluate("document.querySelector('#qp').classList.contains('right')"))
         notes.append(await text_of(pg, "#fb"))
-        await pg.click("#nx"); await pg.wait_for_timeout(120)
+        await next_q(pg); await pg.wait_for_timeout(120)
     check(all(oks), f"[{name}] английский ввод: регистр, пробелы, артикли и «to» не ошибка ({oks})")
     check(any("Почти верно" in n and "water" in n for n in notes), f"[{name}] английский ввод: опечатка в одну букву - «почти верно» с правильным написанием")
     r = await pg.evaluate("""import('./js/quiz.js').then(m=>[
@@ -211,7 +211,7 @@ async def run(browser, url, name, viewport, mobile):
         kinds = {bool(HAN.search(o)) for o in opts}
         if len(kinds) != 1: mixed_ok = False
         n += 1
-        await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(80); await pg.click("#nx"); await pg.wait_for_timeout(80)
+        await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(80); await next_q(pg); await pg.wait_for_timeout(80)
     check(n >= 8 and mixed_ok, f"[{name}] смешанное занятие: варианты только из наборов того же типа ({n} вопросов)")
     check(not await pg.evaluate(OVERFLOW), f"[{name}] смешанное занятие: не шире экрана")
     # ежедневный тест со всеми типами - вопросы строятся без ошибок
@@ -224,7 +224,7 @@ async def run(browser, url, name, viewport, mobile):
                 opts = await pg.evaluate("[...document.querySelectorAll('.opt .ot')].map(o=>o.textContent)")
                 if len({bool(HAN.search(o)) for o in opts}) != 1 and any(HAN.search(o) for o in opts): mixed_ok = False
                 await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(60)
-            if await pg.query_selector("#nx"): await pg.click("#nx"); await pg.wait_for_timeout(60)
+            if await pg.query_selector("#nx"): await next_q(pg); await pg.wait_for_timeout(60)
         check(mixed_ok, f"[{name}] ежедневный тест: варианты не смешивают китайский и другие наборы")
 
     # ---------- старые наборы без типа ----------

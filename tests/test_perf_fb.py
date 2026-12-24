@@ -15,6 +15,7 @@ import asyncio, json, os, shutil, statistics, sys, tempfile, time
 os.environ.setdefault("PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS", "1")   # чтобы route() видел запросы service worker'а
 from playwright.async_api import async_playwright
 from helpers import ROOT, STUB, Checks, IPHONE, launch, server
+from settle import next_q
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FAKE = os.path.join(HERE, "fake_firebase")
@@ -126,7 +127,7 @@ async def scenario(browser, url, rows):
     await step(pg, rows, "4. Набор → «Тест» (экран «Начать»)", lambda: pg.click("a.mode[href$='/test']"), "#go")
     await step(pg, rows, "5. «Начать» → первый вопрос", lambda: pg.click("#go"), ".opt")
     async def answer():
-        await pg.click(".opt >> nth=0"); await pg.wait_for_selector("#nx"); await pg.click("#nx")
+        await pg.click(".opt >> nth=0"); await pg.wait_for_selector("#nx"); await next_q(pg)
     await step(pg, rows, "6. Ответ и «Далее» → следующий вопрос", answer, ".opt:not([disabled])", wall=True)
     await step(pg, rows, "7. Тренажёр → «Назад» к набору", lambda: pg.go_back(), ".mode")
     await step(pg, rows, "8. Набор → «Назад» на главную", lambda: pg.go_back(), ".setcard")
