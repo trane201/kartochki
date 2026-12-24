@@ -316,7 +316,7 @@ async def run(browser, name, viewport, mobile):
     # ---------- раздел «Числа» ----------
     await pg.goto(URL + "#/"); await settle(pg)
     check(await pg.query_selector("a.numtile[href='#/numbers']") is not None, f"[{name}] числа: блок на главной")
-    gen = await pg.evaluate("[...Array(101)].map((_,n)=>[kartochkiNumbers.hanzi(n),kartochkiNumbers.pinyin(n)])")
+    gen = await pg.evaluate("import('./js/numbers.js').then(()=>[...Array(101)].map((_,n)=>[kartochkiNumbers.hanzi(n),kartochkiNumbers.pinyin(n)]))")
     bad = [(n, gen[n], (zh_num(n), zh_py(n))) for n in range(101) if tuple(gen[n]) != (zh_num(n), zh_py(n))]
     check(not bad, f"[{name}] числа: правильные иероглифы и пиньинь для всех 0-100 {bad[:3]}")
     check(gen[11][0] == "十一" and gen[20][0] == "二十" and gen[21][0] == "二十一" and gen[100][0] == "一百" and gen[12][1] == "shí'èr", f"[{name}] числа: 十一, 二十, 二十一, 一百, shí'èr")

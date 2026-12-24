@@ -7,7 +7,6 @@ import { loadStats, resetStatsPend, setStats } from "./stats.js";
 import { demoStore, firebaseStore, localProg, moveGuestProgress, setCache } from "./store.js";
 import { APP_VERSION, LS, SW_CHECK_DELAY_MS, SW_RECHECK_MS, app, errText, esc, firebaseConfig } from "./util.js";
 
-import "./numbers.js";   // window.kartochkiNumbers - запись чисел для автотеста
 
 /* ---------- Запуск ---------- */
 // офлайн-режим: на https (сайт) и на localhost (проверка автотестом tests/test_offline.py)
