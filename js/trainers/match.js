@@ -1,6 +1,7 @@
 import { beta } from "../beta.js";
 import { isDue, recentMiss } from "../deck.js";
 import { labels } from "../kinds.js";
+import { savePair } from "../mix.js";
 import { hwBtn, hz } from "../hanzi.js";
 import { sayLang } from "../quiz.js";
 import { settings } from "../settings.js";
@@ -48,7 +49,7 @@ export function matchGame(deck,o){
     if(y.c===x.c&&y.type!==x.type){ b.classList.add("done"); bs.classList.add("done"); bs.classList.remove("sel"); sel=null; safely("учёт ответа",()=>{ recordAnswer(true); }); if(!o.exam) safely("звук",()=>sfx(true));
       if(--left===0){ clearInterval(matchTimer); const time=Date.now()-t0+miss*1000; flushSaves(); setTimeout(()=>{ if(live()) o.onDone({pairs:pick.length,miss,time}); },350); } }
     else if(y.type===x.type){ bs.classList.remove("sel"); sel=k; b.classList.add("sel"); }
-    else { miss++; safely("учёт ответа",()=>{ recordAnswer(false); deck.miss(x.type==="t"?x.c:y.c); }); if(!o.exam) safely("звук",()=>sfx(false)); b.classList.add("bad"); bs.classList.add("bad"); bs.classList.remove("sel"); sel=null;
+    else { miss++; safely("учёт ответа",()=>{ recordAnswer(false); deck.miss(x.type==="t"?x.c:y.c); savePair(x.c,y.c,true); }); if(!o.exam) safely("звук",()=>sfx(false)); b.classList.add("bad"); bs.classList.add("bad"); bs.classList.remove("sel"); sel=null;
       setTimeout(()=>{ b.classList.remove("bad"); bs.classList.remove("bad"); },400); }
   });
   const prev=cleanup; setCleanup(()=>{ clearInterval(matchTimer); document.removeEventListener("kartochki:pause",onPause); document.removeEventListener("kartochki:resume",onResume); prev&&prev(); });

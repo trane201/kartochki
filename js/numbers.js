@@ -41,7 +41,9 @@ export const numBig=c=>`<div class="numbig">${esc(c.d)}</div>`;
 export const numZh=(c,py)=>`<div class="big">${hz(c.t,c.kind)}</div>${py?`<div class="pron">${pHtml(c)}</div>`:""}`;
 export function makeNumQ(type,c){
   const o=numOpt(), py=o.py!==false;
-  const base={type,card:c,say:"after",ansHtml:`${hz(c.t,c.kind)} ${pHtml(c)} - ${esc(c.d)}`};
+  // что означает неверный ответ: то же число в другой записи (40 - 四十)
+  const other=g=>NUM_CARDS.filter(x=>x.t===g||x.d===String(g).replace(/\s+/g,"").replace(/^0+(?=\d)/,""));
+  const base={type,card:c,say:"after",other,ansHtml:`${hz(c.t,c.kind)} ${pHtml(c)} - ${esc(c.d)}`};
   if(type==="nb") return {...base,kind:"build",py,shuffleKeys:!!o.shuffleKeys,sayAns:!!o.buildSay,head:"Число",prompt:"Соберите число по-китайски и нажмите «Проверить»",askHtml:numBig(c),ans:c.t};
   if(type==="ncz") return {...base,kind:"choice",head:"Число",prompt:"Как это по-китайски?",askHtml:numBig(c),ans:c.t,
     options:shuffle([c.t,...numDistractors(c.num).map(numHanzi)]),optHtml:v=>py?hzPy(`<span class="big-opt">${hz(v)}</span>`,toneHtml(joinPy([...v].map(ch=>NUM_PY[ch])))):`<span class="big-opt">${hz(v)}</span>`};

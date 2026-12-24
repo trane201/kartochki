@@ -1,7 +1,7 @@
 // Проверка firestore.rules в эмуляторе Firestore (нужны Java и Node). Запуск - см. tests/rules/README.md
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, collectionGroup, query, where, serverTimestamp, arrayUnion, addDoc } from "firebase/firestore";
+import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, increment, collection, collectionGroup, query, where, serverTimestamp, arrayUnion, addDoc } from "firebase/firestore";
 
 const RULES = process.env.RULES || new URL("../../firestore.rules", import.meta.url).pathname;
 const env = await initializeTestEnvironment({ projectId: "kartochki-rules-test", firestore: { rules: readFileSync(RULES, "utf8"), host: "127.0.0.1", port: 8080 } });
@@ -79,6 +79,12 @@ await t("старый набор с лишним полем владелец у�
 // подколлекции users/{uid}: только progress и meta
 await t("прогресс «Предложений» (_phrases) пишется", assertSucceeds(setDoc(doc(b, "users/bob/progress/_phrases"), { srs: { s1: { due: 1 } } }, { merge: true })));
 await t("прогресс «Предложений» читается", assertSucceeds(getDoc(doc(b, "users/bob/progress/_phrases"))));
+await t("перепутанные пары (meta/mix) пишутся прибавлением, лишние удаляются", assertSucceeds((async () => {
+  const d = doc(b, "users/bob/meta/mix"), row = n => ({ a: "狗", b: "猫", k: "zh", n: increment(n), s: increment(0), at: 20000 });
+  await setDoc(d, { pairs: { "狗|猫": row(1), "a|b": { a: "a", b: "b", k: "en", n: 1, s: 0, at: 1 } } }, { merge: true });
+  await setDoc(d, { pairs: { "狗|猫": row(2), "a|b": deleteField() } }, { merge: true });
+  const p = (await getDoc(d)).data().pairs; if (p["狗|猫"].n !== 3 || "a|b" in p) throw new Error(JSON.stringify(p)); })()));
+await t("чужие перепутанные пары не читаются и не пишутся", Promise.all([assertFails(getDoc(doc(b, "users/alice/meta/mix"))), assertFails(setDoc(doc(b, "users/alice/meta/mix"), { pairs: {} }))]));
 await t("статистика и настройки пишутся", assertSucceeds(Promise.all([setDoc(doc(b, "users/bob/meta/stats"), { days: {} }, { merge: true }), setDoc(doc(b, "users/bob/meta/prefs"), { beta: true }, { merge: true })])));
 await t("свой прогресс читается списком", assertSucceeds(getDocs(collection(b, "users/bob/progress"))));
 await t("свой прогресс удаляется", assertSucceeds(deleteDoc(doc(b, "users/bob/progress/x"))));

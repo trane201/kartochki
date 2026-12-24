@@ -376,20 +376,20 @@ export function makePhQ(type,c,env){
     return q;
   }
   if(type==="tr"){
-    const opts=[u.ru,...trWrong(u,env)];
+    const wr=trWrong(u,env), opts=[u.ru,...wr.map(x=>x.ru)];
     return {...base,kind:"choice",say:"ask",head:"Переведите",prompt:"Выберите перевод",
       askHtml:`<div class="phask">${hz(u.text,"zh")}</div>${o.pyAsk!==false?`<div class="pron">${toneHtml(pyStr(u))}</div>`:""}${label}`,
-      options:shuffle(opts),ans:u.ru,optHtml:v=>esc(v),ansHtml:esc(u.ru),
+      options:shuffle(opts),ans:u.ru,other:otherIn(wr,"ru"),optHtml:v=>esc(v),ansHtml:esc(u.ru),
       fbHtml:(ok,g)=>fbWrap(ok,g,`${sentBlock(u,true)}${wordsHtml(u)}`),afterFb(){ wireSent(document.getElementById("fb"),u,roles); }};
   }
   // ответ на реплику: реплика показывается и звучит, перевод - по «Подсказке»
   const [a,b]=u.lines, py=o.pyAsk!==false;
-  const opts=[b.text,...replyWrong(u,env)];
+  const wr=replyWrong(u,env), opts=[b.text,...wr.map(x=>x.text)];
   return {...base,kind:"choice",head:"Реплика",prompt:"Выберите ответ",sayText:canListen()?a.text:"",
     askHtml:`${spkBtn({t:a.text,lang:"zh-CN",kind:"zh",tts:"zh-CN"})}<div class="phask">${hz(a.text,"zh")}</div>${py?`<div class="pron">${toneHtml(pyStr(a))}</div>`:""}
       <div class="phhintw"><button type="button" class="btn small ghost" id="phhb">Подсказка</button><div class="small muted" id="phht" hidden>${esc(a.ru)}</div></div>${label}`,
     wireAsk(){ const h=document.getElementById("phhb"); if(h) h.onclick=e=>{ e.stopPropagation(); h.remove(); document.getElementById("phht").hidden=false; }; },
-    options:shuffle(opts),ans:b.text,ansHtml:`${hz(b.text,"zh")} <span class="small">${toneHtml(pyStr(b))}</span>`,
+    options:shuffle(opts),ans:b.text,other:otherIn(wr,"text"),ansHtml:`${hz(b.text,"zh")} <span class="small">${toneHtml(pyStr(b))}</span>`,
     optHtml:v=>{ const x=(bank&&bank.byText.get(v))||null; return py?hzPy(`<span lang="zh-CN">${hz(v,"zh")}</span>`,x?toneHtml(pyStr(x)):""):`<span lang="zh-CN">${hz(v,"zh")}</span>`; },
     fbHtml:(ok,g)=>fbWrap(ok,g,`<div class="phblk small-blk">${sentHtml(a,{roles:false})}<div class="phru">${esc(a.ru)}</div></div>${sentBlock(b,true)}${wordsHtml(b)}`),
     afterFb(){ wireSent(document.getElementById("fb"),b,roles); wireSent(document.getElementById("fb"),a,false); }};
@@ -403,10 +403,12 @@ function shuffleTiles(tiles,words){
   return shuffle(tiles);
 }
 const shared=(a,b)=>{ const s=new Set(a.words); return b.words.filter(w=>s.has(w)).length; };
+// выбранный неверный вариант целиком: фраза, пиньинь, перевод (wr - предложения-варианты, f - что в вариантах: "ru" или "text")
+const otherIn=(wr,f)=>g=>wr.filter(x=>x[f]===g).map(phCard);
 // неправильные переводы: близкие предложения (near), затем с наибольшим числом общих слов; переводы не повторяются
 function trWrong(u,env){
   const bank=env.bank, used=new Set([u.ru]), out=[];
-  const add=x=>{ if(x&&out.length<3&&!used.has(x.ru)&&x.ru){ used.add(x.ru); out.push(x.ru); } };
+  const add=x=>{ if(x&&out.length<3&&!used.has(x.ru)&&x.ru){ used.add(x.ru); out.push(x); } };
   if(bank) u.near.forEach(id=>add(bank.units.get(id)));
   const pool=(env.pool&&env.pool.length>=8?env.pool:bank?bank.sents:env.pool||[]).filter(x=>x!==u&&x.type!=="pair");
   const rnd=new Map(pool.map(x=>[x,Math.random()]));
@@ -418,7 +420,7 @@ function trWrong(u,env){
 function replyWrong(u,env){
   const bank=env.bank, [a,b]=u.lines, used=new Set([b.text]), usedRu=new Set([b.ru]), out=[];
   const okAns=new Set(((bank&&bank.ansByAsk.get(a.text))||[]));   // другие верные ответы на такую же реплику
-  const add=x=>{ if(out.length<3&&!used.has(x.text)&&!usedRu.has(x.ru)&&!okAns.has(x.text)){ used.add(x.text); usedRu.add(x.ru); out.push(x.text); } };
+  const add=x=>{ if(out.length<3&&!used.has(x.text)&&!usedRu.has(x.ru)&&!okAns.has(x.text)){ used.add(x.text); usedRu.add(x.ru); out.push(x); } };
   const pairs=(env.pairs&&env.pairs.length>=6?env.pairs:bank?bank.pairs:[]).filter(p=>p!==u);
   const rnd=new Map(pairs.map(p=>[p,Math.random()]));
   const other=pairs.filter(p=>p.topic!==u.topic).sort((x,y)=>shared(b,y.lines[1])-shared(b,x.lines[1])||rnd.get(x)-rnd.get(y));

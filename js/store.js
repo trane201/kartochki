@@ -2,7 +2,7 @@ import { capPatch, normProg, checkProg, dupIds, takeMiss } from "./progfix.js";
 import { flushOtherTabs } from "./saver.js";
 import { sizeProblem } from "./size.js";
 import { store, user } from "./state.js";
-import { ADMIN_EMAIL, FB_VERSION, LS, errText, hash, rid, sleep, toast, userErr } from "./util.js";
+import { ADMIN_EMAIL, FB_VERSION, LS, MIX_MAX, errText, hash, rid, sleep, toast, userErr } from "./util.js";
 
 const PROFILE_EVERY_MS = 60 * 60 * 1000;   // профиль (последний вход) пишется не чаще раза в час с устройства
 const SAVE_WAIT_MS = 5000;      // сколько ждать подтверждения записи набора при интернете (дальше - в фоне)
@@ -52,6 +52,11 @@ export const localStats = { get(){ return LS.get("kartochki_stats_v1",{days:{}})
   add({days={},cal={}}){ const a=this.get();
     for(const [to,from] of [[a.days||={},days],[a.cal||={},cal]]) for(const [k,v] of Object.entries(from)){ const c=to[k]||{n:0,ok:0}; to[k]={...c,n:c.n+v.n,ok:c.ok+v.ok,...(v.nw?{nw:(c.nw||0)+v.nw}:{})}; }
     keepLocal("kartochki_stats_v1",a); } };
+/* Перепутанные пары (stats.js): pend - {ключ:{a,b,k,n,s,at}}, n и s прибавляются. mixOver - самые старые пары сверх MIX_MAX */
+const mixOver=pairs=>Object.keys(pairs).sort((x,y)=>(pairs[y].at||0)-(pairs[x].at||0)).slice(MIX_MAX);
+const mixAdd=(to,pend)=>{ for(const [k,v] of Object.entries(pend)){ const c=to[k]||{n:0,s:0}; to[k]={...v,n:c.n+v.n,s:c.s+v.s}; if(to[k].n<=0) delete to[k]; } return to; };
+export const localMix={ K:"kartochki_mix_v1", get(){ return LS.get(this.K,{}); },
+  add(pend){ const a=mixAdd(this.get(),pend); mixOver(a).forEach(k=>delete a[k]); keepLocal(this.K,a); } };
 /* Изменения прогресса передаются «разницей», а не целыми списками: так iPhone и компьютер не затирают отметки друг друга.
    patch: {knownAdd, knownDel, starAdd, starDel: [id карточек], srs:{id:{...}}, miss:{id:n}, title?, opened?} */
 export function applyPatch(p, patch){
@@ -105,7 +110,8 @@ export function demoStore(){
     async sharedSets(){ return []; },
     async removeStudying(id){ localProg.remove(id); },
     async getStats(){ return localStats.get(); },
-    saveStats(pend){ localStats.add(pend); },
+    saveStats(pend){ localStats.add(pend); if(pend.mix&&Object.keys(pend.mix).length) localMix.add(pend.mix); },
+    async getMix(){ return localMix.get(); },
     saveDaily(d,run){ localStats.addDaily(d,run); },
     async addStats(days,daily,cal){ localStats.add({days,cal}); for(const [d,runs] of Object.entries(daily)) runs.forEach(r=>localStats.addDaily(d,r)); },
     // настройки профиля и отметки (приветствие, просмотренная версия) - в браузере
@@ -172,6 +178,15 @@ export async function firebaseStore(cfg){
     x.stop=()=>{ acc(); subsets.forEach(f=>f()); };
     return x;
   }
+  /* Перепутанные пары, meta/mix: читаются один раз за сеанс (при первой записи - чтобы знать, какие лишние). Пока не прочитаны, лишние не удаляются. */
+  let mixUid=null, mixP=null, mixNow=null;
+  const loadMix=()=>{ if(mixUid!==me.uid){ mixUid=me.uid; mixNow=null; mixP=null; } const uid=me.uid;
+    return mixP||=get(F.doc(db,"users",uid,"meta","mix")).then(d=>{ const p=d.exists()?d.data().pairs||{}:{}; if(mixUid===uid) mixNow={...p}; },e=>{ console.warn("перепутанные пары",e); if(mixUid===uid) mixP=null; }); };
+  function mixPatch(pend){
+    const out=Object.fromEntries(Object.entries(pend).map(([k,v])=>[k,{...v,n:F.increment(v.n),s:F.increment(v.s)}])); loadMix();
+    if(mixNow){ mixAdd(mixNow,pend); mixOver(mixNow).forEach(k=>{ delete mixNow[k]; out[k]=F.deleteField(); }); }
+    return out; }
+  const has=o=>!!o&&Object.keys(o).length>0;
   const isAdm=()=>!!me&&(me.email||"").toLowerCase()===ADMIN_EMAIL;
   function startLive(){
     stopLive(); const uid=me.uid;
@@ -265,7 +280,7 @@ export async function firebaseStore(cfg){
       capPatch(patch);   // даты «из будущего» не записываются (progfix.js)
       if(!me) return localProg.set(id,patch);
       // добавления и удаления в одном поле нельзя записать одной операцией - поэтому две записи в одном пакете
-      const a={}, b={}, has=o=>o&&Object.keys(o).length;
+      const a={}, b={};
       if(patch.knownAdd?.length) a.known=F.arrayUnion(...patch.knownAdd);
       if(patch.starAdd?.length) a.starred=F.arrayUnion(...patch.starAdd);
       if(patch.knownDel?.length) b.known=F.arrayRemove(...patch.knownDel);
@@ -382,9 +397,12 @@ export async function firebaseStore(cfg){
         const a={...(dd.length?{days:Object.fromEntries(dd.map(d=>[d,incBy(F,days[d])]))}:{}),
           ...(rr.length?{daily:Object.fromEntries(rr.map(d=>[d,{runs:F.arrayUnion(...daily[d])}]))}:{})};
         bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),a,{merge:true})); } },
-    saveStats(pend){ if(!me) return localStats.add(pend);
+    async getMix(){ if(!me) return localMix.get(); await loadMix(); return structuredClone(mixNow||{}); },
+    saveStats(pend){ if(!me){ localStats.add(pend); if(has(pend.mix)) localMix.add(pend.mix); return; }
       const a={}; for(const f of ["days","cal"]){ const x=Object.entries(pend[f]||{}); if(x.length) a[f]=Object.fromEntries(x.map(([k,v])=>[k,incBy(F,v)])); }   // прибавляем, а не перезаписываем
-      bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),a,{merge:true})); }
+      const w=F.writeBatch(db); if(has(a)) w.set(F.doc(db,"users",me.uid,"meta","stats"),a,{merge:true});
+      if(has(pend.mix)) w.set(F.doc(db,"users",me.uid,"meta","mix"),{pairs:mixPatch(pend.mix)},{merge:true});
+      bg(w.commit()); }
   };
 }
 

@@ -2,6 +2,7 @@ import { beta, fsOrder, leechBtn, runBetaQuiz, wireLeech } from "./beta.js";
 import { kindCards } from "./deck.js";
 import { HANZI, compsOf, decompHtml, fitNx, fitOpts, hwBtn, hz, hzPy, isZhCard, pronHtml, termCls, undoNx, zhHan } from "./hanzi.js";
 import { inLang, labels } from "./kinds.js";
+import { findMix, mixHtml, mixLine } from "./mix.js";
 import { NUM_KEYS_D, NUM_PY, buildHtml, joinPy, makeNumQ } from "./numbers.js";
 import { answerMatches, enMatch, isPinyin, normAns, pHtml, pinyinKey, toneHtml, toneOptions, toneable } from "./pinyin.js";
 import { flushSaves } from "./saver.js";
@@ -295,13 +296,15 @@ export function runQuiz(deck,cfg){
     const dk=q.deck||deck;   // q.deck - своя «колода» вопроса (предложения в ежедневном тесте)
     let givenHtml="-";
     safe("ваш ответ",()=>{ givenHtml=q.givenHtml?q.givenHtml(given):q.kind==="recall"?esc(RECALL_GRADES[given]||""):given?(q.type==="tone"||q.dir==="tp"?pHtml(q.card,given):q.kind==="choice"?q.optHtml(given):q.kind==="build"?`${esc(given)} <span class="small">${toneHtml(joinPy([...given].map(ch=>NUM_PY[ch]||"")))}</span>`:esc(given)):"-"; },()=>{ givenHtml=esc(String(given??"-")); });
-    if(ok) right++; else wrong.push({card:q.card,type:q.type,ask:safeStr(()=>q.sumHtml||qSummary(q),esc(q.card.t)),ans:safeStr(()=>q.ansHtml,esc(String(q.ans??""))),given:givenHtml,q});
+    const miss=ok?null:{card:q.card,type:q.type,ask:safeStr(()=>q.sumHtml||qSummary(q),esc(q.card.t)),ans:safeStr(()=>q.ansHtml,esc(String(q.ans??""))),given:givenHtml,q}; if(ok) right++; else wrong.push(miss);
+    // что означает неверный ответ: ищется после показа разбора (колода бывает до 2000 карточек); в экзамене - только для таблицы ошибок
+    const findOther=show=>{ if(miss) safe("что означает ответ",()=>{ miss.mix=findMix(q,given,dk,callOr(cfg.tonesReq)!==false,show); }); };
     // учёт ответа: статистика, тренажёр, оба расписания и отметки карточки (answers.js) - каждое отдельно
     safe("статистика",()=>recordAnswer(ok));
     if(cfg.onAnswer) safe("учёт ответа в тренажёре",()=>cfg.onAnswer(q,ok,entry));
     // сайт проверил сам: верно - «помню» (3), неверно - «не помню» (1); «вспомни сам» - оценка пользователя. Время ответа не учитывается
     if(dk.answer) safe("расписание",()=>dk.answer(q.card,q.kind==="recall"?given+1:ok?3:1,{guess:q.kind==="choice"?q.options.length:0,known:cfg.known?cfg.known(q,ok):undefined}));
-    if(cfg.exam){ i++; return show(); }
+    if(cfg.exam){ findOther(); i++; return show(); }
     const c=q.card;
     safe("подсветка ответа",()=>{
       $("#qp").classList.add(ok?"right":"wrong");
@@ -313,16 +316,17 @@ export function runQuiz(deck,cfg){
       else { const inp=$("#ans"); inp.readOnly=true; inp.blur(); inp.classList.add(ok?"right":"wrong"); $("#chk").style.display="none"; const idk=$("#idk"); if(idk) idk.style.display="none"; }
     });
     safe("разбор ответа",()=>{
-      if(q.fbHtml) $("#fb").innerHTML=q.fbHtml(ok,given); else $("#fb").innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":given?"Неверно":"Правильный ответ"}</b>${note?` <span class="small">${note}</span>`:""}${!ok&&given&&(q.kind==="build"||q.numeric)?`<div class="small" style="margin-top:4px">ваш ответ: <span class="ans">${givenHtml}</span>, правильно:</div>`:""}
+      if(q.fbHtml) $("#fb").innerHTML=q.fbHtml(ok,given); else $("#fb").innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":given?"Неверно":"Правильный ответ"}</b>${note?` <span class="small">${note}</span>`:""}
         <div class="reveal-card"><span class="rv-t">${hz(c.t,c.kind)}</span>${c.p?` <span class="rv-p">${pHtml(c)}</span>`:""} - ${esc(c.d)}${spkBtn(c,"inline")}</div>${cfg.rich&&!ok?safeStr(()=>decompHtml(c,deck,true),""):""}</div>`;
       if(q.afterFb) q.afterFb(ok);
     },()=>{ const fb=$("#fb"); if(fb) fb.innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":"Правильный ответ"}</b><div class="reveal-card">${esc(c.t)} - ${esc(c.d)}</div></div>`; });
+    const at=i; findOther(cs=>{ const box=$("#fb>.fb"); if(box&&answered&&i===at) box.insertAdjacentHTML("beforeend",mixHtml(q,given,cs)); });
     const nxw=$("#nxw");
     if(nxw){ nxw.innerHTML=`${!ok&&given&&q.kind==="write"&&!q.numeric?`<button class="btn" id="ovr">Я ответил верно - засчитать</button>`:""}${NEXT_BTN}`;
       $("#nx").onclick=guard(next); safe("закреплённая кнопка",()=>{ pinNext(); if(q.kind==="choice") arrowOn(q.options.indexOf(given),next); });
       try{ $("#nx").focus({preventScroll:true}); }catch{ /* фокус - удобство */ } }
     const ov=$("#ovr"); if(ov) ov.onclick=guard(()=>{ wrong.pop(); right++; entry.ok=true;
-      safe("засчитать",()=>{ recordAnswer(true,true); if(dk.recount) dk.recount(c); sfx(true); }); next(); });
+      safe("засчитать",()=>{ if(miss.mix) miss.mix.cancel(); recordAnswer(true,true); if(dk.recount) dk.recount(c); sfx(true); }); next(); });
     // звук и озвучка - после того, как ответ показан
     safe("звук",()=>sfx(ok));
     safe("озвучка",()=>{
@@ -360,8 +364,9 @@ export function runList(deck,makers,act,o={}){
   runQuiz(deck,{total:makers.length,exam:o.exam,tonesReq:o.tonesReq,showType:o.showType,settings:o.settings,rich:o.rich,next:i=>i<makers.length?makers[i]():null,
     onFinish:o.onFinish||(res=>renderResult(deck,res,{...act,redo:res.wrong.length?()=>runList(deck,res.wrong.map(w=>()=>makeQ(w.type,w.card,deck)),act,o):null}))});
 }
-// таблица ошибок в итоге тренажёра (тест, экзамен, ежедневный тест); w.ask/w.ans/w.given - готовый HTML
-export const wrongTable=(wrong,empty="")=>wrong.length?`<h2>Ошибки</h2><div class="panel" style="padding:4px 8px"><table>${wrong.map(w=>`<tr><td>${w.ask}</td><td><span style="color:var(--ok-text)">${w.ans}</span><br><span class="muted small">ваш ответ: ${w.given}</span></td></tr>`).join("")}</table></div>`:empty;
+// таблица ошибок в итоге тренажёра (тест, экзамен, ежедневный тест); w.ask/w.ans/w.given - готовый HTML, w.mix - что означает ответ (mix.js)
+const givenLine=w=>{ const cs=w.mix?w.mix.list():[]; return cs.length?mixLine(cs):w.given; };
+export const wrongTable=(wrong,empty="")=>wrong.length?`<h2>Ошибки</h2><div class="panel" style="padding:4px 8px"><table>${wrong.map(w=>`<tr><td>${w.ask}</td><td><span style="color:var(--ok-text)">${w.ans}</span><br><span class="muted small">ваш ответ: ${givenLine(w)}</span></td></tr>`).join("")}</table></div>`:empty;
 export function renderResult(deck,res,act){
   const {right,total,wrong}=res, pct=total?Math.round(right/total*100):0;
   app.innerHTML=`<p class="small"><a href="${deck.back}">← ${esc(deck.title)}</a></p>

@@ -4,11 +4,11 @@ import { applySettings, settings } from "./settings.js";
 import { alive, store } from "./state.js";
 import { bumpDay, flushStats, stats, statsReady } from "./stats.js";
 import { PH_PROG, emptyProgress, getSetC, mySetsC, normalizeSet, setCache } from "./store.js";
-import { LS, MAX_CARDS, dayStr, errText, plural, toast, today } from "./util.js";
+import { LS, MAX_CARDS, MIX_MAX, dayStr, errText, plural, toast, today } from "./util.js";
 
 /* ---------- Резервная копия ----------
    Версия 2: {app, version:2, exported, sets:[свои наборы с прогрессом], others:[{id, title, progress} - выданные и открытые по ссылке],
-   phrases - прогресс «Предложений», stats:{days, daily, cal}, settings, opts:{ключ: настройки тренажёра}}.
+   phrases - прогресс «Предложений», stats:{days, daily, cal}, mix:{ключ:пара} - перепутанные карточки (stats.js), settings, opts:{ключ: настройки тренажёра}}.
    Версия 1 (только sets) читается так же. Версия сайта 2.7 читает из файла версии 2 только sets - формат наборов прежний. */
 /* Настройки тренажёров: ключ → {поле: допустимые значения}; [[…]] - список из этих значений. Поле n - количество, остальные - только «да/нет».
    Всё, чего здесь нет, из файла не берётся: копию мог прислать кто угодно, а настройки попадают в разметку. */
@@ -39,7 +39,7 @@ export async function makeBackup(){
   const others=studying.filter(p=>!own.has(p.id)&&p.title).map(p=>({id:p.id,title:p.title,progress:progOf(p)}));
   const phrases=progOf(await store.getProgress(PH_PROG));
   OPT_KEYS.forEach(k=>{ const v=LS.get(k,null); if(isObj(v)) opts[k]=v; });
-  return {app:"kartochki",version:2,exported:new Date().toISOString(),sets,others,phrases,stats:{days:stats.days,daily:stats.daily||{},cal:stats.cal||{}},settings:{...settings},opts};
+  return {app:"kartochki",version:2,exported:new Date().toISOString(),sets,others,phrases,stats:{days:stats.days,daily:stats.daily||{},cal:stats.cal||{}},mix:await store.getMix(),settings:{...settings},opts};
 }
 export async function backupAll(){
   const { download }=await import("./files.js"), out=await makeBackup();
@@ -97,6 +97,14 @@ export function statsDiff(cur,old){
     const have=new Set(arr(obj(obj(cur.daily)[d]).runs).map(r=>r.t)), add=arr(obj(v).runs).filter(r=>isObj(r)&&!have.has(r.t)); if(add.length) daily[d]=add; }
   return {days,daily,cal};
 }
+// перепутанные пары: как статистика - остаётся большее число, повторное восстановление ничего не меняет
+export function mixDiff(cur,old){
+  const out={}, num=v=>Number.isFinite(v)&&v>0?Math.floor(v):0, term=v=>typeof v==="string"&&v.length>0&&[...v].length<=40;
+  for(const v of Object.values(obj(old)).slice(0,MIX_MAX)){ if(!isObj(v)||!term(v.a)||!term(v.b)||v.a===v.b||!/^[a-z]{2,4}$/.test(v.k)) continue;
+    const [a,b]=[v.a,v.b].sort(), key=a+"|"+b, c=obj(obj(cur)[key]), n=num(v.n)-num(c.n), at=Math.min(num(v.at),today());
+    if(n>0) out[key]={a,b,k:v.k,n,s:Math.max(0,Math.min(num(v.s),num(v.n))-num(c.s)),at:Math.max(at,num(c.at))}; }
+  return out;
+}
 // в памяти - сразу: снимок с собственной записью приходит позже и сам страницу не обновляет
 function showStats(days,daily,cal){
   for(const [d,v] of Object.entries(days)) bumpDay(stats.days,d,v.n,v.ok,v.nw);
@@ -122,6 +130,7 @@ export async function restoreBackup(file){
     await restoreOthers(others,failed); await restorePhrases(obj(data.phrases),ids);
     flushStats(); const {days,daily,cal}=statsDiff(await store.getStats(),obj(data.stats));
     if([days,daily,cal].some(x=>Object.keys(x).length)){ await store.addStats(days,daily,cal); showStats(days,daily,cal); }
+    const mix=mixDiff(await store.getMix(),data.mix); if(Object.keys(mix).length) store.saveStats({days:{},cal:{},mix});
     await restoreSettings(data,ids);
   }
   setCache.clear();

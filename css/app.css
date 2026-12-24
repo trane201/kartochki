@@ -7,12 +7,14 @@
   --t1:#cc2925; --t2:#147a39; --t3:#2563eb; --t4:#8b3fc4;
   --accent-bg:var(--accent);   /* фон под белым текстом (главные кнопки, выбранный вариант): в тёмной теме темнее, чем цвет ссылок */
   --in-t:#0e7490; --in-p:#be185d; --in-d:#b45309;
+  --mx:#fff8; --mx-l:#e5484d33;
   --radius:14px; --shadow:0 2px 10px rgba(30,34,53,.07);
 }
 @media (prefers-color-scheme: dark){
   :root{--bg:#0f1220;--panel:#1a1e30;--text:#eceefa;--muted:#9aa0bd;--line:#2b3048;
   --accent:#7d8bff;--accent-bg:#5565f5;--accent-soft:#232a52;--ok:#3ccf8e;--ok-soft:#173528;--bad:#ff6b6f;--bad-soft:#3a1d22;--warn:#f0b443;--warn-soft:#3a2f17;--hw:#e99a84;
   --ok-text:var(--ok);--bad-text:var(--bad);--warn-text:var(--warn);
+  --mx:#0f122059;--mx-l:#ff6b6f40;
   --t1:#ff6b66;--t2:#4fd17f;--t3:#6ea2ff;--t4:#c58af2;--shadow:none;
   --in-t:#3fc6e0;--in-p:#f477b4;--in-d:#f6a04d}
 }
@@ -207,6 +209,10 @@ td .hz,.opt .hz,.reveal-card .hz,.sres .hz{justify-content:flex-start}
 .fb{margin-top:12px;padding:12px 14px;border-radius:10px;font-size:16px}
 .fb.right{background:var(--ok-soft);color:var(--ok-text)}
 .fb.wrong{background:var(--bad-soft);color:var(--bad-text)}
+/* «Вы выбрали» под правильным ответом: спокойнее - тонкая линия, светлый фон, без прописи (mix.js) */
+.mx{margin:12px -14px -12px;padding:9px 14px 10px;border-top:1px solid var(--mx-l);border-radius:0 0 10px 10px;background:var(--mx);color:var(--text);text-align:left}
+.mx-h{font-size:12px;color:var(--muted)}
+.mx-c{display:flex;align-items:center;font-size:15px;min-height:36px;overflow-wrap:anywhere}.mx-c>span:first-child{min-width:0}.mx-c b{font-weight:600;font-size:17px}.mx-c .spk{flex:none}
 .fb .ans{color:var(--text);font-weight:600;font-size:20px}
 .score{font-size:44px;font-weight:800;margin:6px 0}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex-wrap:wrap;max-width:100%;vertical-align:middle}
