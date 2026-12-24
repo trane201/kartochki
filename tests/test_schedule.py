@@ -213,6 +213,8 @@ async def new_day(b, url):
         await begin(pg, "#/study/s1/test"); await answer_q(pg, yes); check(not pg.errs, f"новые, {tag}: тест по новому набору не ограничен {pg.errs[:1]}")
         n = await pg.evaluate("fn=>Promise.all([import('./js/daily.js'),import('./js/stats.js')]).then(async([m,s])=>{ const d=await m.loadDailyDeck(), p=m[fn](d); return [new Set(p.items.map(x=>x.c).filter(d.isNew)).size, 10-s.newToday()]; })", "dailyPlanBeta" if beta else "dailyPlanNormal")
         check(n[0] == n[1] <= 4, f"новые, {tag}: ежедневный тест берёт остаток дневной нормы {n}")
+        await intro(pg); await pg.click("#go"); await review(pg, n[1]); await intro(pg); r = await intro_state(pg); t = await pg.inner_text("main")
+        check(r["n"] == "0" and "Сегодня вы уже начали 10 новых карточек" in t and not await pg.evaluate(OVERFLOW), f"новые, {tag}: норма набрана - есть пояснение, а не просто неактивная кнопка {r}")
         await ctx.close()
     # просрочено больше порции - новые 0 и объяснение; порция - медиана ответов в день
     srs = {f"c{i}": new(sm(-1 - i, 10)) for i in range(50)}; ds = lambda k: (AT - datetime.timedelta(days=k)).strftime("%Y-%m-%d")

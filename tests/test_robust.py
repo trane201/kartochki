@@ -357,7 +357,7 @@ async def part_morning(p, wk, url):
         for beta in (False, True):
             await setup(pg, url, {"known": []}, beta); pg.warns.clear(); pg.errs.clear()
             await nav(pg, "#/study/s1/review"); await pg.wait_for_timeout(700)
-            if await pg.query_selector("#go"): await pg.tap("#go"); await pg.wait_for_timeout(300)
+            await pg.tap("[data-o='n']:not([data-v='0'])"); await pg.tap("#go"); await pg.wait_for_timeout(300)   # новые на сегодня уже набраны - выбираем сами
             for k in range(6):
                 if not await pg.query_selector("#sh"): break
                 await pg.tap("#sh"); await pg.wait_for_selector("[data-g]"); await pg.tap(f"[data-g='{0 if k % 2 else 3}']"); await pg.wait_for_timeout(120)
@@ -375,20 +375,23 @@ async def part_morning(p, wk, url):
         await ctx.close()
 
 
+# части можно запускать отдельно и одновременно: python tests/test_robust.py progress morning
+PARTS = {"progress": ("30 ответов на чистом и испорченном прогрессе (WebKit, iPhone)", part_progress), "errbar": ("Плашка ошибки", part_errbar),
+         "input": ("Метка вида ввода", part_input), "voice": ("Кнопка озвучки", part_voice), "phrases": ("«Предложения»: наборы", part_phrases),
+         "morning": ("Утро к востоку от UTC: перенос из SM-2 и даты не позже «сейчас»", part_morning), "admin": ("«Проверить прогресс» (поддельный Firebase)", None)}
+
 async def main():
     from fakefb import fake_site
+    want = sys.argv[1:] or list(PARTS)
     async with async_playwright() as p:
         wk = await p.webkit.launch()
         with server() as url:
-            print("--- 1. 30 ответов на чистом и испорченном прогрессе (WebKit, iPhone)"); await part_progress(p, wk, url)
-            print("--- 2. Плашка ошибки"); await part_errbar(p, wk, url)
-            print("--- 4. Метка вида ввода"); await part_input(p, wk, url)
-            print("--- 5. Кнопка озвучки"); await part_voice(p, wk, url)
-            print("--- 6. «Предложения»: наборы"); await part_phrases(p, wk, url)
-            print("--- 7. Утро к востоку от UTC: перенос из SM-2 и даты не позже «сейчас»"); await part_morning(p, wk, url)
+            for k in want:
+                name, fn = PARTS[k]
+                if fn: print(f"--- {name}"); await fn(p, wk, url)
         await wk.close()
-        with fake_site() as url_fb:
-            print("--- 3. «Проверить прогресс» (поддельный Firebase)"); await part_admin(p, url_fb)
+        if "admin" in want:
+            with fake_site() as url_fb: print(f"--- {PARTS['admin'][0]}"); await part_admin(p, url_fb)
     sys.exit(check.finish("Устойчивость и доработки 2.7"))
 
 if __name__ == "__main__": asyncio.run(main())
