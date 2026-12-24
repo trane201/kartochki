@@ -28,6 +28,10 @@ export const SW_RECHECK_MS = 30*60*1000;    // и при возвращении 
 export const $ = (s, r = document) => r.querySelector(s);
 // система просит меньше движения: без анимаций и плавной прокрутки
 export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+/* Лёгкие анимации (длительности и кривая - те же, что в app.css, --fast/--norm/--soft/--ease). Только transform и opacity; нажатий не ждут и не
+   задерживают. frames - кадры; при «меньше движения» ничего не происходит. */
+export const MOTION = {norm:200,soft:280,ease:"cubic-bezier(.2,.8,.2,1)"};
+export const anim = (el, frames, o={}) => { if(el&&el.animate&&!calm()) el.animate(frames,{duration:MOTION.soft,easing:MOTION.ease,...o}); };
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 export const app = $("#app");

@@ -10,7 +10,7 @@ import { recordAnswer } from "../stats.js";
 import { autoSay, canSpeak, langFor, speak, spkBtn } from "../tts.js";
 import { RECALL_GRADES } from "../quiz.js";
 import { SB, bindSeg, fitTop, gearBtn, hasCJK, noteHtml, openSheet, seg, starHtml, topLink, wireStar } from "../ui.js";
-import { $, app, esc, shuffle, toast, sheetOpen } from "../util.js";
+import { $, app, calm, esc, sheetOpen, shuffle, toast } from "../util.js";
 
 /* ---------- Режим «Карточки» ---------- */
 // смахивание: сдвиг (px), после которого жест считается горизонтальным или вертикальным; сдвиг, после которого карточка улетает
@@ -88,7 +88,7 @@ export function viewCards(deck){
     if(busy||!order.length) return;
     const card=$("#card"), out=dir>0?-1:1, lv=alive();
     const next=()=>{ busy=false; if(!lv()) return; i=(i+dir+order.length)%order.length; flipped=false; render(true,true); };
-    if(!card||matchMedia("(prefers-reduced-motion: reduce)").matches) return next();
+    if(!card||calm()) return next();
     busy=true; card.classList.remove("enter","back-in"); card.classList.add("fly");
     card.style.transform=`translate(${out*120}vw, 80px) rotate(${out*28}deg)`; card.style.opacity="0";
     setTimeout(next,FLY_MS);
@@ -101,7 +101,7 @@ export function viewCards(deck){
     const c=order[i]; if(!c||busy) return; const k=r>=2;
     account(c,r); if(k) round.k++; else { round.u++; unknown.push(c); }
     const card=$("#card"), lv=alive(), next=()=>{ busy=false; if(!lv()) return; i++; flipped=false; render(true,!!fly); };
-    if(!fly||!card||matchMedia("(prefers-reduced-motion: reduce)").matches) return next();
+    if(!fly||!card||calm()) return next();
     busy=true; card.classList.remove("enter","back-in"); card.classList.add("fly");
     card.style.transform=`translate(${fly*120}vw, 80px) rotate(${fly*28}deg)`; card.style.opacity="0";
     setTimeout(next,FLY_MS);

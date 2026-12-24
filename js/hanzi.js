@@ -65,9 +65,11 @@ export function undoNx(w){
   for(const e of [b,ot]) e.removeAttribute("style"); (nxOld.get(w)||[]).forEach(([e,v])=>{ e.style.fontSize=v; }); nxOld.delete(w); }
 export function fitNx(w){
   const b=w.querySelector(".opt"), ot=w.querySelector(".ot"), pill=w.querySelector(".optnx i"); if(!pill) return;
-  const h=b.getBoundingClientRect().height, box=ot.getBoundingClientRect(), room=Math.floor(pill.getBoundingClientRect().left-NX_GAP-box.left), max=Math.max(box.height,h-10);
+  const nx=pill.parentNode, css=(e,p)=>parseFloat(getComputedStyle(e)[p]);
+  // размеры вёрстки, а не getBoundingClientRect: «пилюля» в это время выезжает, а вариант ещё сжат нажатием
+  const h=css(b,"height"), room=Math.floor(w.clientWidth-(nx.offsetWidth+pill.offsetWidth)/2-NX_GAP-b.offsetLeft-b.clientLeft-ot.offsetLeft), max=Math.max(ot.offsetHeight,h-10);
   b.style.height=h+"px"; b.style.paddingTop=b.style.paddingBottom="0"; ot.style.flex=`0 0 ${room}px`;
-  const size=e=>parseFloat(getComputedStyle(e).fontSize), old=[]; nxOld.set(w,old);
+  const size=e=>css(e,"fontSize"), old=[]; nxOld.set(w,old);
   const keep=e=>{ old.push([e,e.style.fontSize]); return size(e); };
   // самый крупный размер от from до min, при котором ok(); размера нет - остаётся min
   const shrink=(e,from,min,ok)=>{ for(let f=from;;f=Math.max(min,f-.5)){ e.style.fontSize=f+"px"; if(ok()) return true; if(f<=min) return false; } };
@@ -75,7 +77,7 @@ export function fitNx(w){
   // точно, а не целыми пикселями (scrollWidth): у мелкого пиньиня обрезалась бы половина буквы
   const wide=e=>{ if(e.scrollWidth>e.clientWidth+1) return true; rg.selectNodeContents(e); return rg.getBoundingClientRect().right>e.getBoundingClientRect().right+.4; };
   if(ohp){   // иероглиф и пиньинь: каждый в свою строку
-    const z=ot.querySelector(".ohz"), y=ot.querySelector(".opy"), big=z.querySelector(".big-opt")||z, f=keep(big), low=()=>ohp.getBoundingClientRect().height<=max;
+    const z=ot.querySelector(".ohz"), y=ot.querySelector(".opy"), big=z.querySelector(".big-opt")||z, f=keep(big), low=()=>ohp.offsetHeight<=max;
     const fits=()=>!wide(z)&&low();
     if(y){ const fy=keep(y); if(!shrink(y,fy,Math.min(fy,NX_PY_MIN),()=>!wide(y))) w.classList.add("py2"); }   // длинный пиньинь - в две строки, слог целиком
     if(shrink(big,f,Math.min(f,OPT_HZ_MIN),fits)) return;
@@ -88,7 +90,7 @@ export function fitNx(w){
   if(shrink(t,f,min,fits)) return;
   if(ot.querySelector("[class^='t']")){ ot.classList.add("syl"); if(shrink(t,f,min,fits)) return; ot.classList.remove("syl"); }   // пиньинь: слог целиком
   ot.style.overflowWrap="anywhere"; if(shrink(t,f,min,fits)) return;
-  ot.style.webkitLineClamp=String(Math.max(1,Math.floor(max/parseFloat(getComputedStyle(t).lineHeight)||1))); ot.classList.add("cut");
+  ot.style.webkitLineClamp=String(Math.max(1,Math.floor(max/css(t,"lineHeight")||1))); ot.classList.add("cut");
 }
 document.addEventListener("click",e=>{ const b=e.target.closest&&e.target.closest("[data-hwb]"); if(!b) return;
   e.preventDefault(); e.stopPropagation();

@@ -65,7 +65,7 @@ jobs:
         include:
           - { name: функции, browsers: chromium, tests: "smoke_test.py test_phrases.py" }
           - { name: полный обход, browsers: chromium, tests: "test_full.py test_help.py" }
-          - { name: режимы, browsers: chromium, tests: "test_modes.py test_kinds.py test_beta.py test_schedule.py test_mix.py" }
+          - { name: режимы, browsers: chromium, tests: "test_modes.py test_kinds.py test_beta.py test_schedule.py test_mix.py test_anim.py" }
           - { name: данные, browsers: chromium, tests: "test_data.py test_admin.py test_import.py" }
           - { name: "офлайн, утечки, доступность", browsers: chromium, tests: "test_offline.py test_leaks.py test_a11y.py" }
           - { name: "iPhone (WebKit)", browsers: chromium webkit, tests: "test_robust.py" }

@@ -5,13 +5,21 @@ import { toneable } from "./pinyin.js";
 import { saveSettings, settings } from "./settings.js";
 import { store } from "./state.js";
 import { canHear, canSpeak } from "./tts.js";
-import { $, $$, LOADING_SHOW_MS, app, esc, onAttr, setOn, toast } from "./util.js";
+import { $, $$, LOADING_SHOW_MS, MOTION, anim, app, calm, esc, onAttr, setOn, toast } from "./util.js";
 
 /* ---------- Звёздочки, заметки ---------- */
 export const starHtml = on => `<button class="starb ${on?"on":""}" aria-pressed="${!!on}" title="${on?"Снять отметку":"Отметить как трудную"}" aria-label="Отметить как трудную">${on?"★":"☆"}</button>`;
 export function switchStar(b, deck, c){ const on=deck.toggleStar(c);
-  setOn(b,on); b.textContent=on?"★":"☆"; b.title=on?"Снять отметку":"Отметить как трудную"; toast(on?"Отмечено ★":"Отметка снята"); }
+  setOn(b,on); b.textContent=on?"★":"☆"; b.title=on?"Снять отметку":"Отметить как трудную"; toast(on?"Отмечено ★":"Отметка снята"); anim(b,[{scale:1},{scale:1.3},{scale:1}]); }
 export function wireStar(b, deck, c){ if(b) b.onclick=e=>{ e.preventDefault(); e.stopPropagation(); switchStar(b,deck,c); }; }
+/* Итог занятия (вызывать сразу после вывода): процент набегает, блоки проявляются по очереди */
+const COUNT_MS=400, STEP_MS=50;
+export function resultIn(){
+  if(calm()) return;
+  [...app.children].slice(0,6).forEach((el,k)=>anim(el,[{opacity:0,translate:"0 8px"},{opacity:1,translate:"none"}],{delay:k*STEP_MS,fill:"backwards"}));
+  const s=$(".score",app), n=s&&/^\d+%$/.test(s.textContent)?parseInt(s.textContent):0; if(!n) return;
+  const t0=performance.now(), f=()=>{ if(!s.isConnected) return; const x=Math.min(1,(performance.now()-t0)/COUNT_MS); s.textContent=Math.round(n*(1-(1-x)**3))+"%"; if(x<1) requestAnimationFrame(f); };
+  f(); }
 export const noteHtml = c => c.n ? `<div class="note-txt">${esc(c.n)}</div>` : "";
 export const hasCJK = cards => cards.some(c=>zhHan(c));
 export const ALL_MODES=[["review","Повторение"],["cards","Карточки"],["test","Тест"],["write","Ввод"],["listen","Аудирование"],["tones","Тоны"],["match","Подбор"],["exam","Экзамен"],["endless","Бесконечный"]];
@@ -29,8 +37,10 @@ const SKELETON=`<div class="skel"><div class="spin">Загрузка…</div><i>
 export const loading=()=>{ if(loading.quiet) return; clearTimeout(loading.t);
   if(!app.firstElementChild||app.firstElementChild.classList.contains("skel")){ app.innerHTML=SKELETON; return; }
   app.classList.add("busy"); loading.t=setTimeout(()=>{ if(app.classList.contains("busy")){ app.innerHTML=SKELETON; app.classList.remove("busy"); } },LOADING_SHOW_MS); };
-// новая страница нарисована - снимаем «загрузку»
-new MutationObserver(()=>{ const f=app.firstElementChild; if(f&&!f.classList.contains("skel")){ clearTimeout(loading.t); app.classList.remove("busy"); } }).observe(app,{childList:true});
+/* Новая страница нарисована - снимаем «загрузку», страница коротко проявляется. loading.fade ставит только переход (router.js): тихое обновление
+   и новый вопрос не мигают. Без transform: внутри #app закреплённые элементы («Далее», .selbar) - они сдвинулись бы. */
+new MutationObserver(()=>{ const f=app.firstElementChild; if(!f||f.classList.contains("skel")) return; clearTimeout(loading.t); app.classList.remove("busy");
+  if(loading.fade){ loading.fade=false; anim(app,[{opacity:.4},{opacity:1}],{duration:MOTION.norm}); } }).observe(app,{childList:true});
 // vals: [значение, подпись, неактивна?] - неактивную кнопку нельзя выбрать (например, «ввод иероглифа» при выключенной настройке)
 export const seg=(obj,key,vals)=>`<span class="seg">${vals.map(([v,l,off])=>`<button data-o="${key}" data-v="${v}" ${onAttr(String(obj[key])===String(v)&&!off)}${off?" disabled":""}>${l}</button>`).join("")}</span>`;
 export const GLOBAL_KEYS=new Set(["hwMode","beta","hzInput","hand","front","pron","shuffle","onlyNew","revFront","nOpts","sound","showPron","sayAsk","toneSound","tones","autoSpeak","decomp","enVoice"]);   // общие настройки хранятся в settings
@@ -159,7 +169,7 @@ export const modeHead=(deck,t)=>`<p class="small"><a href="${deck.back}">← ${e
 export const HZ_OFF_NOTE=`<p class="muted small hzoff" style="margin:6px 0 0">Ввод иероглифа выключен - <a href="#" data-hzgo>включите ввод иероглифов в настройках</a>.</p>`;
 document.addEventListener("click",e=>{ const a=e.target.closest&&e.target.closest("[data-hzgo]"); if(!a) return; e.preventDefault();
   const box=a.closest("#sheet,.panel,main")||document, t=$("#hzin",box)||$("#hzin"); if(!t) return;
-  t.scrollIntoView({block:"center",behavior:"smooth"}); t.classList.add("flash"); setTimeout(()=>t.classList.remove("flash"),1600); });
+  t.scrollIntoView({block:"center",behavior:calm()?"auto":"smooth"}); t.classList.add("flash"); setTimeout(()=>t.classList.remove("flash"),1600); });
 // нет ни одного вида вопроса для этих карточек и настроек
 export const noTypes=(deck,t,extra="")=>{ app.innerHTML=modeHead(deck,t)+`<div class="panel">Для этих карточек с текущими настройками не получается составить ни одного вопроса.${extra}</div>`; };
 export const needTwo=deck=>{ app.innerHTML=`<p class="small"><a href="${deck.back}">← Назад</a></p><div class="panel">Для этого режима нужно хотя бы 2 карточки.</div>`; };

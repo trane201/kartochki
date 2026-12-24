@@ -12,8 +12,8 @@ import { cleanup, setCleanup, alive } from "./state.js";
 import { reportErr, setErrCtx } from "./errors.js";
 import { recordAnswer } from "./stats.js";
 import { SPK_SVG, autoSay, canHear, canSpeak, langFor, speak, spkBtn } from "./tts.js";
-import { SB, backLabel, bindSeg, fitTop, gearBtn, groupSettings, modeHead, nSeg, noTypes, openSheet, soundSeg, starHtml, topLink, wireStar } from "./ui.js";
-import { $, $$, LS, app, calm, esc, shuffle, toast, sheetOpen } from "./util.js";
+import { SB, backLabel, bindSeg, fitTop, gearBtn, groupSettings, modeHead, nSeg, noTypes, openSheet, resultIn, soundSeg, starHtml, topLink, wireStar } from "./ui.js";
+import { $, $$, LS, anim, app, calm, esc, shuffle, toast, sheetOpen } from "./util.js";
 
 /* ---------- Типы вопросов ---------- */
 export const QT={
@@ -205,6 +205,7 @@ export function runQuiz(deck,cfg){
     q=cfg.next(i,log); if(!q) return finish();
     answered=false; selK=null; recallShown=false;
     const hoverless=matchMedia("(hover:none)").matches;
+    const bar=$(".progress>i"), was=bar?parseFloat(bar.style.width):NaN;
     app.innerHTML=`${quizTopHtml(deck,cfg,q,i,right)}
       ${progressHtml(cfg,i)}
       ${q.badge||""}
@@ -213,6 +214,8 @@ export function runQuiz(deck,cfg){
       <p class="muted small" style="margin:14px 0 0">${q.prompt}${q.kind==="choice"&&!hoverless?` · клавиши 1-${Math.min(9,q.options.length)}`:""}</p>
       ${ANSWER_HTML[q.kind](q,cfg)}
       <div id="fb" aria-live="polite"></div><div id="nxw"></div>`;
+    // полоса прогресса - плавно от прежнего значения (вопрос рисуется заново)
+    const now=$(".progress>i"), to=now?parseFloat(now.style.width):0; if(was>=0&&to&&was!==to) anim(now,[{scale:`${was/to} 1`},{scale:"1 1"}]);
     if(scrollY>0) window.scrollTo(0,0);   // новый вопрос - с начала
     try{ document.activeElement&&document.activeElement.blur(); }catch{ /* фокус - удобство, не обязателен */ }
     $("#qp").__q=q;   // для автотестов: текущий вопрос (правильный ответ - q.ans)
@@ -237,6 +240,7 @@ export function runQuiz(deck,cfg){
   function arrowOn(k,go){
     $$(".optwrap.on").forEach(w=>{ w.classList.remove("on"); $(".optnx",w).remove(); undoNx(w); });
     const w=$$(".optwrap")[k]; if(!w) return;
+    w.parentNode.classList.add("answered");   // варианты больше не выезжают: положение нужно точное
     w.insertAdjacentHTML("beforeend",`<button class="optnx" type="button" aria-label="Далее"><i>${ARROW}</i></button>`);
     $(".optnx",w).onclick=guard(go); w.classList.add("on"); fitNx(w);
     const hid=w.getBoundingClientRect().bottom-$("#nxw").getBoundingClientRect().top;
@@ -377,6 +381,7 @@ export function renderResult(deck,res,act){
     ${act.redo?`<button class="btn" id="rw">${act.redoLabel||"Только ошибки"} (${wrong.length})</button>`:""}
     ${act.setup?`<button class="btn" id="stp">Настройки</button>`:""}${leechBtn(act.leeches)}<a class="btn ghost" href="${deck.back}">${backLabel(deck)}</a></div></div>
     ${wrongTable(wrong)}`;
+  resultIn();
   wireLeech(deck,act.leeches);
   $("#ag").onclick=act.again;
   const rw=$("#rw"); if(rw) rw.onclick=act.redo;

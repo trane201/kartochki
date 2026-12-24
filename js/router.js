@@ -79,6 +79,7 @@ function leavePage(){
   leaveGuard=null; closeSheet(); clearTimeout(scrollT);
   const onb=document.getElementById("onb"); if(onb){ onb.remove(); document.documentElement.classList.remove("sheet-open"); }
   nextPage(); loading.quiet=false; runCleanup();
+  loading.fade=!!app.firstElementChild&&!app.firstElementChild.classList.contains("skel");   // первый показ сайта - без проявления
 }
 // прокрутка «как было»: длинный список дорисовывается частями - повторяем, пока страница не станет достаточно длинной
 function restoreScroll(y,live){

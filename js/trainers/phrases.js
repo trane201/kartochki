@@ -4,7 +4,7 @@ import { isPhraseSet } from "../kinds.js";
 import { renderResult, runQuiz } from "../quiz.js";
 import { loadFSRS } from "../srs.js";
 import { SB, bindSeg, groupSettings, loading, seg, soundSeg, tipBtn } from "../ui.js";
-import { $, $$, app, esc, onAttr, plural, toast } from "../util.js";
+import { $, $$, app, calm, esc, onAttr, plural, toast } from "../util.js";
 import { alive } from "../state.js";
 
 /* ---------- Раздел «Предложения» (#/phrases) и занятие (#/phrases/go) ---------- */
@@ -70,7 +70,7 @@ export async function viewPhrases(sub){
       <div id="phform" style="margin-top:12px">${`<label>Известные слова</label>${seg(o,"known",[["sets","Слова из моих наборов"],["learned","Только изученные"]])}`}${setsGroup(d.src.sets,false)}</div></div>`
     :`<div class="panel"><div id="phform">${phForm(o,true,{own:nOwn,sets:d.src.sets})}</div><div style="margin-top:20px"><a class="btn primary" id="go" href="#/phrases/go">Начать</a></div></div>`}`;
   const f=$("#phform"); if(f){ groupSettings(f); bindPhForm(o,f,()=>viewPhrases(),d.src.sets); }
-  const go=$("[data-phgo]"); if(go) go.onclick=e=>{ e.preventDefault(); const g=$("#phsets"); if(g) g.scrollIntoView({behavior:"smooth",block:"start"}); };
+  const go=$("[data-phgo]"); if(go) go.onclick=e=>{ e.preventDefault(); const g=$("#phsets"); if(g) g.scrollIntoView({behavior:calm()?"auto":"smooth",block:"start"}); };
 }
 
 /* ---------- Занятие ---------- */

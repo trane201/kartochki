@@ -31,7 +31,7 @@ async def settle(pg, quiet=70, limit=5):
         await pg.wait_for_timeout(15)
 
 
-async def next_q(pg):
-    """«Далее» без ожидания: первые 350 мс после ответа нажатие пальцем не считается (защита от двойного нажатия, quiz.js guard),
+async def next_q(pg, sel="#nx"):
+    """«Далее» (или «засчитать» - #ovr) без ожидания: первые 350 мс после ответа нажатие пальцем не считается (защита от двойного нажатия, quiz.js guard),
     программное - как клавиша. Настоящие нажатия проверяет test_next.py."""
-    await pg.evaluate("document.querySelector('#nx').click()")
+    await pg.evaluate("s=>document.querySelector(s).click()", sel)
