@@ -1,4 +1,5 @@
-import { beta, fsOrder } from "../beta.js";
+import { beta } from "../beta.js";
+import { isDue, recentMiss } from "../deck.js";
 import { labels } from "../kinds.js";
 import { hwBtn, hz } from "../hanzi.js";
 import { sayLang } from "../quiz.js";
@@ -12,7 +13,8 @@ import { speak } from "../tts.js";
 import { backLabel, fitTop, hasCJK, modeHead, topLink } from "../ui.js";
 import { $, $$, LS, app, esc, shuffle } from "../util.js";
 
-/* ---------- Режим «Подбор» ---------- */
+/* ---------- Режим «Подбор» ----------
+   Расписание не меняется: последние пары угадываются. Ошибка отмечается у карточки (miss, missAt). */
 // карточки для подбора: без повторов иероглифа и перевода (иначе пару нельзя однозначно сопоставить)
 export function uniqPairs(cards){
   const seenT=new Set(), seenD=new Set();
@@ -27,8 +29,9 @@ export function matchGame(deck,o){
   let sel=null, miss=0, t0=0, pausedAt=0;
   const onPause=()=>{ if(t0&&!pausedAt) pausedAt=Date.now(); }, onResume=()=>{ if(pausedAt){ t0+=Date.now()-pausedAt; pausedAt=0; } };
   document.addEventListener("kartochki:pause",onPause); document.addEventListener("kartochki:resume",onResume);
-  // научный режим: пары - самые приоритетные по FSRS карточки (порядок плиток всё равно случайный)
-  const pick=(beta(deck)?fsOrder(deck,uniq,true):shuffle(uniq)).slice(0,Math.min(6,uniq.length)); let left=pick.length;
+  // научный режим: сначала карточки, которые пора повторить или на которых недавно ошиблись, - случайные из них; остальные - на добор
+  const mixed=shuffle(uniq), want=c=>isDue(deck,c)||recentMiss(deck,c);
+  const pick=(beta(deck)?[...mixed.filter(want),...mixed.filter(c=>!want(c))]:mixed).slice(0,6); let left=pick.length;
   const tiles=shuffle([...pick.map(c=>({c,type:"t"})),...pick.map(c=>({c,type:"d"}))]);
   app.innerHTML=`<div class="study-top">${topLink(deck)}<span class="row" style="gap:8px;flex-wrap:nowrap"><span class="muted small"><b id="tm">0,0 с</b>${o.best?` · рекорд ${fmt(o.best)}`:""}</span>${hasCJK(pick)?hwBtn():""}</span></div>
     <p class="muted small" style="margin:0">Нажмите на ${labels(deck.kind).t}, затем на ${deck.kind==="none"?"его определение":"его перевод"}. Каждая ошибка добавляет 1 секунду.</p>
@@ -42,10 +45,10 @@ export function matchGame(deck,o){
     if(sel===null){ sel=k; b.classList.add("sel"); return; }
     if(sel===k){ sel=null; b.classList.remove("sel"); return; }
     const y=tiles[sel], bs=$(`.mt[data-k="${sel}"]`);
-    if(y.c===x.c&&y.type!==x.type){ b.classList.add("done"); bs.classList.add("done"); bs.classList.remove("sel"); sel=null; safely("учёт ответа",()=>{ recordAnswer(true); if(deck.fsrsReview) deck.fsrsReview(x.c,3); }); if(!o.exam) safely("звук",()=>sfx(true));
+    if(y.c===x.c&&y.type!==x.type){ b.classList.add("done"); bs.classList.add("done"); bs.classList.remove("sel"); sel=null; safely("учёт ответа",()=>{ recordAnswer(true); }); if(!o.exam) safely("звук",()=>sfx(true));
       if(--left===0){ clearInterval(matchTimer); const time=Date.now()-t0+miss*1000; flushSaves(); setTimeout(()=>{ if(live()) o.onDone({pairs:pick.length,miss,time}); },350); } }
     else if(y.type===x.type){ bs.classList.remove("sel"); sel=k; b.classList.add("sel"); }
-    else { miss++; safely("учёт ответа",()=>{ recordAnswer(false); deck.miss(x.type==="t"?x.c:y.c); if(deck.fsrsReview) deck.fsrsReview(x.type==="t"?x.c:y.c,1); }); if(!o.exam) safely("звук",()=>sfx(false)); b.classList.add("bad"); bs.classList.add("bad"); bs.classList.remove("sel"); sel=null;
+    else { miss++; safely("учёт ответа",()=>{ recordAnswer(false); deck.miss(x.type==="t"?x.c:y.c); }); if(!o.exam) safely("звук",()=>sfx(false)); b.classList.add("bad"); bs.classList.add("bad"); bs.classList.remove("sel"); sel=null;
       setTimeout(()=>{ b.classList.remove("bad"); bs.classList.remove("bad"); },400); }
   });
   const prev=cleanup; setCleanup(()=>{ clearInterval(matchTimer); document.removeEventListener("kartochki:pause",onPause); document.removeEventListener("kartochki:resume",onResume); prev&&prev(); });

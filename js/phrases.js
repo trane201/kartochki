@@ -1,10 +1,10 @@
 import { beta, fsOrder } from "./beta.js";
-import { fsOf, progDue } from "./deck.js";
+import { isDue, progDue } from "./deck.js";
 import { hz, hzPy } from "./hanzi.js";
 import { isPhraseSet, setKind } from "./kinds.js";
 import { SYL_RE, toneHtml } from "./pinyin.js";
+import { marked } from "./progfix.js";
 import { loadHandFont, settings } from "./settings.js";
-import { FSL, fsDay, fsFromCard, fsFromSm2, fsToCard, fsrsApi, nextSrs } from "./srs.js";
 import { store, user } from "./state.js";
 import { PH_PROG, mySetsC, saveProgressAs, sharedSetsC } from "./store.js";
 export { PH_PROG };   // запись прогресса (не набор: в списках наборов её нет, isSvcProg)
@@ -86,8 +86,9 @@ export function wordInfo(w){
 export function learnedCard(p,id){
   if(!p) return false;
   if((p.known||[]).includes(id)) return true;
-  const s=p.srs&&p.srs[id]; if(s&&((s.reps||0)>0||(s.lapses||0)>0)) return true;
-  const f=p.fsrs&&p.fsrs[id]; return !!f&&(f.state===2||f.state===3||(f.lapses||0)>0);
+  const s=p.srs&&p.srs[id], f=p.fsrs&&p.fsrs[id];
+  if(s&&((s.reps||0)>0||(s.lapses||0)>0&&!(f&&marked(s)))) return true;   // с версии 2.9 ошибка на новой карточке тоже попадает в SM-2 - тогда решает FSRS
+  return !!f&&(f.state===2||f.state===3||(f.lapses||0)>0);
 }
 // китайские наборы пользователя: свои и выданные; prog - прогресс по ним
 export async function phSources(){
@@ -213,41 +214,29 @@ export async function phDaily(){
   const o=phOpt(), d=await phLoad(o); if(!d.src.sets.length) return null;
   const cards=[...d.sents,...d.pairs].filter(u=>phTypesFor(u,o.types).length).map(phCard); if(!cards.length) return null;
   const deck=await phDeck(), t=today();
-  const due=cards.filter(c=>{ if(beta(deck)){ const x=fsOf(deck,c); return !!x&&fsDay(x.due)<=t; } const r=deck.srs(c); return !!r&&r.due<=t; });
-  const fresh=shuffle(cards.filter(c=>!deck.srs(c)&&!deck.pr.fsrs[c.id]));
+  const due=cards.filter(c=>isDue(deck,c,t));
+  const fresh=shuffle(cards.filter(deck.isNew));
   const pick=[...phOrder(deck,due),...fresh].slice(0,PH_DAILY);
   return pick.length?{cards:pick,deck,env:{bank:d.bank,deck,pool:d.sents,pairs:d.pairs,isKnown:d.ctx.isKnown}}:null;
 }
 
 /* ---------- Прогресс «Предложений» ---------- */
-// «колода» для runQuiz/runBetaQuiz: состояние FSRS и SM-2 по id предложения; первый ответ в занятии обновляет SM-2 и «выучено»
+// «колода» для runQuiz/runBetaQuiz: состояние FSRS и SM-2 по id предложения; ответ учитывает answers.js, верный отмечает «выучено»
 export async function phDeck(){
-  const uid=user?user.uid:null, p=await store.getProgress(PH_PROG);
+  const uid=user?user.uid:null, [p,{answerBook}]=await Promise.all([store.getProgress(PH_PROG),import("./answers.js")]);
   const pr={known:new Set(p.known||[]),srs:p.srs||{},fsrs:p.fsrs||{},miss:p.miss||{},missAt:p.missAt||{}};
-  const dirty={known:new Set(),srs:new Set(),fsrs:new Set(),miss:new Set()}, first=new Set();
+  const dirty={known:new Set(),srs:new Set(),fsrs:new Set(),miss:new Set()};
   const flush=()=>{ const patch={};
     if(dirty.known.size) patch.knownAdd=[...dirty.known];
-    if(dirty.srs.size) patch.srs=Object.fromEntries([...dirty.srs].map(x=>[x,pr.srs[x]]));
-    if(dirty.fsrs.size) patch.fsrs=Object.fromEntries([...dirty.fsrs].map(x=>[x,pr.fsrs[x]]));
+    for(const f of ["srs","fsrs"]){ const e=[...dirty[f]].filter(x=>pr[f][x]).map(x=>[x,pr[f][x]]); if(e.length) patch[f]=Object.fromEntries(e); }
     if(dirty.miss.size){ patch.miss=Object.fromEntries([...dirty.miss].map(x=>[x,pr.miss[x]||0])); patch.missAt=Object.fromEntries([...dirty.miss].filter(x=>pr.missAt[x]!=null).map(x=>[x,pr.missAt[x]])); }
     Object.values(dirty).forEach(s=>s.clear());
     if(Object.keys(patch).length) saveProgressAs(uid,PH_PROG,patch); };
-  const mark=(k,id)=>{ dirty[k].add(id); saveSoon(flush,PROGRESS_SAVE_MS); };
-  return {title:"Предложения",back:"#/phrases",backLabel:"К предложениям",cards:[],progs:{},noStar:true,kind:"zh",hasZh:true,phrases:true,pr,
-    isStar:()=>false,toggleStar:()=>false,isKnown:c=>pr.known.has(c.id),setKnown(){},
-    srs:c=>pr.srs[c.id],setSrs(c,s){ pr.srs[c.id]=s; mark("srs",c.id); },
-    fsrsState:c=>pr.fsrs[c.id]||(pr.srs[c.id]?fsFromSm2(pr.srs[c.id]):null),
-    fsrsReview(c,rating){
-      const prev=pr.fsrs[c.id]||(pr.srs[c.id]?fsFromSm2(pr.srs[c.id]):null);   // до ответа: FSRS или перенос из SM-2
-      if(!first.has(c.id)){ first.add(c.id);   // SM-2 и «выучено» - по первому ответу в занятии
-        this.setSrs(c,nextSrs(pr.srs[c.id],rating-1)); if(rating>1&&!pr.known.has(c.id)){ pr.known.add(c.id); mark("known",c.id); } }
-      const f=fsrsApi(); if(!f) return; const now=new Date();
-      let nx; try{ nx=f.next(prev?fsToCard(prev):FSL.createEmptyCard(now),now,rating); }catch{ nx=f.next(FSL.createEmptyCard(now),now,rating); }   // битое состояние - как новая
-      pr.fsrs[c.id]=fsFromCard(nx.card); mark("fsrs",c.id);
-    },
-    miss(c){ pr.miss[c.id]=(pr.miss[c.id]||0)+1; pr.missAt[c.id]=today(); mark("miss",c.id); },
-    unmiss(c){ if(pr.miss[c.id]){ pr.miss[c.id]--; mark("miss",c.id); } },
-    missN:c=>pr.miss[c.id]||0,
+  const mark=(c,k)=>{ dirty[k].add(c.id); saveSoon(flush,PROGRESS_SAVE_MS); };
+  const book=answerBook(()=>pr,mark,false);
+  return {...book,title:"Предложения",back:"#/phrases",backLabel:"К предложениям",cards:[],progs:{},noStar:true,kind:"zh",hasZh:true,phrases:true,pr,
+    isStar:()=>false,toggleStar:()=>false,isKnown:c=>pr.known.has(c.id),
+    answer(c,grade,o){ book.answer.call(this,c,grade,{...o,known:grade>1?true:undefined}); },
     flushAll:flush};
 }
 // сколько предложений ждёт повторения (по расписанию, выбранному переключателем научного режима) - для плитки на главной

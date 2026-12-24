@@ -7,7 +7,6 @@ import { answerMatches, enMatch, isPinyin, normAns, pHtml, pinyinKey, toneHtml, 
 import { flushSaves } from "./saver.js";
 import { settings, nOpts } from "./settings.js";
 import { sfx } from "./sfx.js";
-import { fsRating } from "./srs.js";
 import { cleanup, setCleanup, alive } from "./state.js";
 import { reportErr, setErrCtx } from "./errors.js";
 import { recordAnswer } from "./stats.js";
@@ -186,7 +185,7 @@ const ANSWER_HTML={
 export let quizKey=null;
 export function runQuiz(deck,cfg){
   const live=alive();
-  let i=0, q=null, answered=false, selK=null, right=0, done=false, shownAt=0;
+  let i=0, q=null, answered=false, selK=null, right=0, done=false;
   const wrong=[], log=[];
   // действие, которое не должно мешать ответу: ошибка - плашка (errors.js), занятие продолжается; fail - запасной вариант
   const safe=(where,fn,fail)=>{ try{ fn(); }catch(e){ reportErr(e,where); if(fail) try{ fail(); }catch(x){ console.error(x); } } };
@@ -195,7 +194,7 @@ export function runQuiz(deck,cfg){
   function show(){
     if(!live()||done) return;
     q=cfg.next(i,log); if(!q) return finish();
-    answered=false; selK=null; shownAt=Date.now(); recallShown=false;
+    answered=false; selK=null; recallShown=false;
     const hoverless=matchMedia("(hover:none)").matches;
     app.innerHTML=`${quizTopHtml(deck,cfg,q,i,right)}
       ${progressHtml(cfg,i)}
@@ -275,11 +274,11 @@ export function runQuiz(deck,cfg){
     let givenHtml="-";
     safe("ваш ответ",()=>{ givenHtml=q.givenHtml?q.givenHtml(given):q.kind==="recall"?esc(RECALL_GRADES[given]||""):given?(q.type==="tone"||q.dir==="tp"?pHtml(q.card,given):q.kind==="choice"?q.optHtml(given):q.kind==="build"?`${esc(given)} <span class="small">${toneHtml(joinPy([...given].map(ch=>NUM_PY[ch]||"")))}</span>`:esc(given)):"-"; },()=>{ givenHtml=esc(String(given??"-")); });
     if(ok) right++; else wrong.push({card:q.card,type:q.type,ask:safeStr(()=>q.sumHtml||qSummary(q),esc(q.card.t)),ans:safeStr(()=>q.ansHtml,esc(String(q.ans??""))),given:givenHtml,q});
-    // учёт ответа: статистика, тренажёр, расписание FSRS, ошибки по карточке - каждое отдельно
+    // учёт ответа: статистика, тренажёр, оба расписания и отметки карточки (answers.js) - каждое отдельно
     safe("статистика",()=>recordAnswer(ok));
     if(cfg.onAnswer) safe("учёт ответа в тренажёре",()=>cfg.onAnswer(q,ok,entry));
-    if(dk.fsrsReview&&!q.card.num) safe("расписание FSRS",()=>dk.fsrsReview(q.card,q.kind==="recall"?given+1:fsRating(ok,Date.now()-shownAt,q.kind==="tiles"?"write":q.kind,false)));
-    if(!ok&&dk.miss) safe("отметка ошибки",()=>dk.miss(q.card));
+    // сайт проверил сам: верно - «помню» (3), неверно - «не помню» (1); «вспомни сам» - оценка пользователя. Время ответа не учитывается
+    if(dk.answer) safe("расписание",()=>dk.answer(q.card,q.kind==="recall"?given+1:ok?3:1,{guess:q.kind==="choice"?q.options.length:0,known:cfg.known?cfg.known(q,ok):undefined}));
     if(cfg.exam){ i++; return show(); }
     const c=q.card;
     safe("подсветка ответа",()=>{
@@ -299,7 +298,7 @@ export function runQuiz(deck,cfg){
     if(nxw){ nxw.innerHTML=`<button class="btn primary" id="nx">Далее</button>${!ok&&given&&q.kind==="write"&&!q.numeric?`<button class="btn ghost" id="ovr">Я ответил верно - засчитать</button>`:""}`;
       $("#nx").onclick=next; try{ $("#nx").focus({preventScroll:true}); }catch{ /* фокус - удобство */ } }
     const ov=$("#ovr"); if(ov) ov.onclick=()=>{ wrong.pop(); right++; entry.ok=true;
-      safe("засчитать",()=>{ deck.unmiss(c); recordAnswer(true,true); if(deck.fsrsReview) deck.fsrsReview(c,2,true); sfx(true); }); next(); };
+      safe("засчитать",()=>{ recordAnswer(true,true); if(dk.recount) dk.recount(c); sfx(true); }); next(); };
     // звук и озвучка - после того, как ответ показан
     safe("звук",()=>sfx(ok));
     safe("озвучка",()=>{

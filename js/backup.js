@@ -8,7 +8,7 @@ import { LS, MAX_CARDS, dayStr, errText, plural, toast, today } from "./util.js"
 
 /* ---------- Резервная копия ----------
    Версия 2: {app, version:2, exported, sets:[свои наборы с прогрессом], others:[{id, title, progress} - выданные и открытые по ссылке],
-   phrases - прогресс «Предложений», stats:{days, daily}, settings, opts:{ключ: настройки тренажёра}}.
+   phrases - прогресс «Предложений», stats:{days, daily, cal}, settings, opts:{ключ: настройки тренажёра}}.
    Версия 1 (только sets) читается так же. Версия сайта 2.7 читает из файла версии 2 только sets - формат наборов прежний. */
 /* Настройки тренажёров: ключ → {поле: допустимые значения}; [[…]] - список из этих значений. Поле n - количество, остальные - только «да/нет».
    Всё, чего здесь нет, из файла не берётся: копию мог прислать кто угодно, а настройки попадают в разметку. */
@@ -39,7 +39,7 @@ export async function makeBackup(){
   const others=studying.filter(p=>!own.has(p.id)&&p.title).map(p=>({id:p.id,title:p.title,progress:progOf(p)}));
   const phrases=progOf(await store.getProgress(PH_PROG));
   OPT_KEYS.forEach(k=>{ const v=LS.get(k,null); if(isObj(v)) opts[k]=v; });
-  return {app:"kartochki",version:2,exported:new Date().toISOString(),sets,others,phrases,stats:{days:stats.days,daily:stats.daily||{}},settings:{...settings},opts};
+  return {app:"kartochki",version:2,exported:new Date().toISOString(),sets,others,phrases,stats:{days:stats.days,daily:stats.daily||{},cal:stats.cal||{}},settings:{...settings},opts};
 }
 export async function backupAll(){
   const { download }=await import("./files.js"), out=await makeBackup();
@@ -88,16 +88,19 @@ async function restorePhrases(p,ids){
 /* Статистика не удваивается: по каждому дню остаётся запись, где ответов больше (нынешняя или из копии),
    результаты ежедневных тестов добавляются, только если таких ещё нет. Повторное восстановление ничего не меняет. */
 export function statsDiff(cur,old){
-  const days={}, daily={}, day=/^\d{4}-\d\d-\d\d$/, num=v=>Number.isFinite(v)&&v>0?Math.floor(v):0;
+  const days={}, daily={}, cal={}, day=/^\d{4}-\d\d-\d\d$/, num=v=>Number.isFinite(v)&&v>0?Math.floor(v):0;
   for(const [d,v] of Object.entries(obj(old.days))){ if(!day.test(d)||!isObj(v)) continue;
-    const c=obj(obj(cur.days)[d]), n=num(v.n)-num(c.n); if(n>0) days[d]={n,ok:Math.min(num(v.ok),num(v.n))-num(c.ok)}; }
+    const c=obj(obj(cur.days)[d]), n=num(v.n)-num(c.n); if(n>0){ const nw=num(v.nw)-num(c.nw); days[d]={n,ok:Math.min(num(v.ok),num(v.n))-num(c.ok),...(nw>0?{nw}:{})}; } }
+  for(const [k,v] of Object.entries(obj(old.cal))){ if(!/^\d{1,2}_\d{1,2}$/.test(k)||!isObj(v)) continue;
+    const c=obj(obj(cur.cal)[k]), n=num(v.n)-num(c.n); if(n>0) cal[k]={n,ok:Math.min(num(v.ok),num(v.n))-num(c.ok)}; }
   for(const [d,v] of Object.entries(obj(old.daily))){ if(!day.test(d)) continue;
     const have=new Set(arr(obj(obj(cur.daily)[d]).runs).map(r=>r.t)), add=arr(obj(v).runs).filter(r=>isObj(r)&&!have.has(r.t)); if(add.length) daily[d]=add; }
-  return {days,daily};
+  return {days,daily,cal};
 }
 // в памяти - сразу: снимок с собственной записью приходит позже и сам страницу не обновляет
-function showStats(days,daily){
-  for(const [d,v] of Object.entries(days)) bumpDay(stats.days,d,v.n,v.ok);
+function showStats(days,daily,cal){
+  for(const [d,v] of Object.entries(days)) bumpDay(stats.days,d,v.n,v.ok,v.nw);
+  const c=stats.cal||(stats.cal={}); for(const [k,v] of Object.entries(cal)) bumpDay(c,k,v.n,v.ok);
   const all=stats.daily||(stats.daily={}); for(const [d,runs] of Object.entries(daily)) all[d]={...all[d],runs:[...arr(all[d]?.runs),...runs]}; }
 function restoreSettings(data,ids){
   applySettings(obj(data.settings));
@@ -117,8 +120,8 @@ export async function restoreBackup(file){
   const live=alive(), ids=new Map(), failed=[], made=await restoreSets(list,ids,failed);
   if(full){
     await restoreOthers(others,failed); await restorePhrases(obj(data.phrases),ids);
-    flushStats(); const {days,daily}=statsDiff(await store.getStats(),obj(data.stats));
-    if(Object.keys(days).length||Object.keys(daily).length){ await store.addStats(days,daily); showStats(days,daily); }
+    flushStats(); const {days,daily,cal}=statsDiff(await store.getStats(),obj(data.stats));
+    if([days,daily,cal].some(x=>Object.keys(x).length)){ await store.addStats(days,daily,cal); showStats(days,daily,cal); }
     await restoreSettings(data,ids);
   }
   setCache.clear();

@@ -143,7 +143,7 @@ export function prefetchLater(){
   const idle=window.requestIdleCallback||(f=>setTimeout(f,1));
   setTimeout(()=>idle(()=>{ loadFSRS(); Promise.all(PREFETCH.map(f=>import(f).catch(()=>{ /* загрузится при переходе */ }))); },{timeout:3000}),PREFETCH_DELAY_MS);
 }
-const PREFETCH=["./views/set.js","./trainers/basic.js","./trainers/cards.js","./trainers/review.js","./quiz.js","./trainers/daily.js","./views/stats.js"];
+const PREFETCH=["./answers.js","./views/set.js","./trainers/basic.js","./trainers/cards.js","./trainers/review.js","./quiz.js","./trainers/daily.js","./views/stats.js"];
 export function needAuth(){ if(user) return true; setAfterLogin(location.hash); location.hash="#/login"; return false; }
 export async function viewStudy(ids, mode, star){
   loading(); const lv=alive();

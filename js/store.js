@@ -1,4 +1,4 @@
-import { capPatch, normProg, checkProg, dupIds } from "./progfix.js";
+import { capPatch, normProg, checkProg, dupIds, takeMiss } from "./progfix.js";
 import { flushOtherTabs } from "./saver.js";
 import { sizeProblem } from "./size.js";
 import { store, user } from "./state.js";
@@ -8,6 +8,8 @@ const PROFILE_EVERY_MS = 60 * 60 * 1000;   // профиль (последний
 const SAVE_WAIT_MS = 5000;      // сколько ждать подтверждения записи набора при интернете (дальше - в фоне)
 const LATEST_WAIT_MS = 4000;    // сколько ждать с сервера свежую версию набора перед сохранением правки
 const SIGNOUT_WAIT_MS = 5000;    // сколько ждать отправки изменений перед выходом
+/* Счётчик статистики для записи прибавлением (F - модуль Firestore): n, ok и, если есть, nw */
+const incBy=(F,v)=>({n:F.increment(v.n),ok:F.increment(v.ok),...(v.nw?{nw:F.increment(v.nw)}:{})});
 const STATS_PART_DAYS = 100;     // восстановление статистики - столько дней одной записью
 const PREFS_KEY = "kartochki_demo_prefs", FB_KEY = "kartochki_demo_feedback";
 const PREFS_SURE_MS = 8000;      // сколько ждать отметок профиля с сервера (приветствие не показываем, пока не уверены)
@@ -47,7 +49,9 @@ export const localProg = {
 };
 export const localStats = { get(){ return LS.get("kartochki_stats_v1",{days:{}}); },
   addDaily(d,run){ const a=this.get(); a.daily=a.daily||{}; const x=a.daily[d]||{runs:[]}; x.runs=[...(x.runs||[]),run]; a.daily[d]=x; keepLocal("kartochki_stats_v1",a); },
-  add(pend){ const a=this.get(); for(const [d,v] of Object.entries(pend)){ const c=a.days[d]||{n:0,ok:0}; a.days[d]={n:c.n+v.n,ok:c.ok+v.ok}; } keepLocal("kartochki_stats_v1",a); } };
+  add({days={},cal={}}){ const a=this.get();
+    for(const [to,from] of [[a.days||={},days],[a.cal||={},cal]]) for(const [k,v] of Object.entries(from)){ const c=to[k]||{n:0,ok:0}; to[k]={...c,n:c.n+v.n,ok:c.ok+v.ok,...(v.nw?{nw:(c.nw||0)+v.nw}:{})}; }
+    keepLocal("kartochki_stats_v1",a); } };
 /* Изменения прогресса передаются «разницей», а не целыми списками: так iPhone и компьютер не затирают отметки друг друга.
    patch: {knownAdd, knownDel, starAdd, starDel: [id карточек], srs:{id:{...}}, miss:{id:n}, title?, opened?} */
 export function applyPatch(p, patch){
@@ -103,7 +107,7 @@ export function demoStore(){
     async getStats(){ return localStats.get(); },
     saveStats(pend){ localStats.add(pend); },
     saveDaily(d,run){ localStats.addDaily(d,run); },
-    async addStats(days,daily){ localStats.add(days); for(const [d,runs] of Object.entries(daily)) runs.forEach(r=>localStats.addDaily(d,r)); },
+    async addStats(days,daily,cal){ localStats.add({days,cal}); for(const [d,runs] of Object.entries(daily)) runs.forEach(r=>localStats.addDaily(d,r)); },
     // настройки профиля и отметки (приветствие, просмотренная версия) - в браузере
     async getPrefs(){ return LS.get(PREFS_KEY,{}); }, savePrefs(pr){ LS.set(PREFS_KEY,{...LS.get(PREFS_KEY,{}),...pr}); },
     async prefsSure(){ return LS.get(PREFS_KEY,{}); },
@@ -370,16 +374,17 @@ export async function firebaseStore(cfg){
       bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),{daily:{[d]:{runs:F.arrayUnion(run)}}},{merge:true})); },
     /* Статистика из резервной копии: days - сколько прибавить по дням, daily - недостающие результаты тестов.
        Частями по STATS_PART_DAYS дней: в одной записи Firestore допускает до 500 операций increment/arrayUnion. */
-    async addStats(days,daily){
+    async addStats(days,daily,cal={}){
+      if(Object.keys(cal).length) this.saveStats({days:{},cal});
       const all=[...new Set([...Object.keys(days),...Object.keys(daily)])].sort();
       for(let k=0;k<all.length;k+=STATS_PART_DAYS){ const part=all.slice(k,k+STATS_PART_DAYS), dd=part.filter(d=>days[d]), rr=part.filter(d=>daily[d]);
         // только непустые поля: пустой объект при merge стёр бы в базе всё поле days или daily
-        const a={...(dd.length?{days:Object.fromEntries(dd.map(d=>[d,{n:F.increment(days[d].n),ok:F.increment(days[d].ok)}]))}:{}),
+        const a={...(dd.length?{days:Object.fromEntries(dd.map(d=>[d,incBy(F,days[d])]))}:{}),
           ...(rr.length?{daily:Object.fromEntries(rr.map(d=>[d,{runs:F.arrayUnion(...daily[d])}]))}:{})};
         bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),a,{merge:true})); } },
     saveStats(pend){ if(!me) return localStats.add(pend);
-      const days={}; for(const [d,v] of Object.entries(pend)) days[d]={n:F.increment(v.n),ok:F.increment(v.ok)};   // прибавляем, а не перезаписываем
-      bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),{days},{merge:true})); }
+      const a={}; for(const f of ["days","cal"]){ const x=Object.entries(pend[f]||{}); if(x.length) a[f]=Object.fromEntries(x.map(([k,v])=>[k,incBy(F,v)])); }   // прибавляем, а не перезаписываем
+      bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),a,{merge:true})); }
   };
 }
 
@@ -401,11 +406,12 @@ export async function moveGuestProgress(){
   const list=localProg.list(); if(!list.length) return;
   for(const lp of list){
     try{
-      const sp=await store.getProgress(lp.id), ssrs=sp.srs||{}, smiss=sp.miss||{}, sk=new Set(sp.known||[]), ss=new Set(sp.starred||[]);
+      const sp=await store.getProgress(lp.id), ssrs=sp.srs||{}, sk=new Set(sp.known||[]), ss=new Set(sp.starred||[]);
       const patch={knownAdd:(lp.known||[]).filter(x=>!sk.has(x)), starAdd:(lp.starred||[]).filter(x=>!ss.has(x)), srs:{}, miss:{}, fsrs:{}, missAt:{}};
       const sfs=sp.fsrs||{}, sat=sp.missAt||{};
-      for(const [k,v] of Object.entries(lp.srs||{})) if(!ssrs[k]||(v.reps||0)>(ssrs[k].reps||0)) patch.srs[k]=v;
-      for(const [k,v] of Object.entries(lp.miss||{})) if(v>(smiss[k]||0)) patch.miss[k]=v;
+      const smDay=r=>r.due-r.int;   // день последнего ответа: переносится более свежее расписание
+      for(const [k,v] of Object.entries(lp.srs||{})) if(!ssrs[k]||smDay(v)>smDay(ssrs[k])||smDay(v)===smDay(ssrs[k])&&(v.reps||0)>(ssrs[k].reps||0)) patch.srs[k]=v;
+      for(const [k,v] of Object.entries(lp.miss||{})) if(takeMiss(sp,lp,k)) patch.miss[k]=v;
       for(const [k,v] of Object.entries(lp.fsrs||{})) if(!sfs[k]||(v.last||0)>(sfs[k].last||0)) patch.fsrs[k]=v;
       for(const [k,v] of Object.entries(lp.missAt||{})) if(v>(sat[k]||0)) patch.missAt[k]=v;
       if(lp.title) patch.title=lp.title; patch.opened=lp.opened||Date.now();

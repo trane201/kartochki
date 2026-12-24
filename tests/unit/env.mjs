@@ -15,8 +15,12 @@ globalThis.location = { hash: "", origin: "", pathname: "/", href: "" };
 globalThis.history = { state: null, replaceState() {}, pushState() {} };
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
 globalThis.addEventListener = () => {};
+globalThis.MutationObserver = class { observe() {} };
 globalThis.speechSynthesis = { getVoices: () => [], addEventListener() {} };
 Object.defineProperty(globalThis, "navigator", { value: { onLine: true, userAgent: "node" }, configurable: true });
+
+// отложенные записи (saver.js) не должны держать процесс теста
+const timer = globalThis.setTimeout; globalThis.setTimeout = (...a) => { const t = timer(...a); t.unref?.(); return t; };
 
 const ROOT = new URL("../../", import.meta.url);
 globalThis.FSRS = createRequire(import.meta.url)(fileURLToPath(new URL("ts-fsrs.umd.js", ROOT)));

@@ -3,9 +3,10 @@ import { DAILY_RETURNS_MAX, DAILY_RETURN_MAX, DAILY_RETURN_MIN, DAILY_TYPES, dLa
 import { fsOf } from "../deck.js";
 import { HANZI, loadHanzi } from "../hanzi.js";
 import { PH_TYPES, makePhQ, phDaily, phOpt, phTypesFor } from "../phrases.js";
+import { ALG } from "../progfix.js";
 import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz, wrongTable, warmFeats } from "../quiz.js";
 import { saveSettings, settings } from "../settings.js";
-import { fsDay, nextSrs } from "../srs.js";
+import { fsDay } from "../srs.js";
 import { store, alive } from "../state.js";
 import { stats, statsReady } from "../stats.js";
 import { SB, bindSeg, groupSettings, loading } from "../ui.js";
@@ -26,7 +27,7 @@ export function viewDaily(){
     const total=plan.N+(ph?ph.cards.length:0);
     app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Ежедневный тест${settings.beta?` <span class="badge">бета</span>`:""}</h1>
       <div class="panel"><p style="margin-top:0;font-size:20px"><b>Сегодня ${plural(total,"вопрос","вопроса","вопросов")}</b></p>
-      <p class="muted small">${esc(plan.why)}. ${beta?"Научный режим (FSRS): сначала карточки, которые вы вот-вот забудете, затем недавние ошибки и до 10 новых. Знакомые карточки - в режиме «вспомни сам», варианты ответов похожи друг на друга.":"Карточки - из ваших и общих наборов: около половины - с частыми ошибками, четверть - новые, четверть - уже изученные."} Ошибка вернётся через несколько вопросов другим типом вопроса.</p>
+      <p class="muted small">${esc(plan.why)}. ${beta?"Научный режим (FSRS): сначала карточки, которые вы вот-вот забудете, затем недавние ошибки и новые (до 10 в день). Знакомые карточки - в режиме «вспомни сам», варианты ответов похожи друг на друга.":"Карточки - из ваших и общих наборов: сначала те, которые пора повторить, затем ошибки за неделю, новые (до 10 в день) и уже изученные."} Ошибка вернётся через несколько вопросов другим типом вопроса.</p>
       <p class="small">${plan.parts.map(([l,n])=>`${l}: <b>${n}</b>`).join(" · ")} · всего карточек: ${deck.cards.length}</p>
       <p class="muted small">${dailyDoneToday()?"Сегодня тест уже пройден - можно пройти ещё раз, в серию день засчитывается один раз.":`Серия: ${plural(dailyStreak(),"день","дня","дней")} подряд.`}</p>
       <button class="btn primary" id="go">Начать</button>
@@ -46,7 +47,7 @@ export function runDaily(deck,plan){
   if(ph) ph.cards.forEach((c,j)=>base.splice(Math.round((j+1)*(base.length+1)/(ph.cards.length+1)),0,{c,ph:true}));
   const N=base.length, phN=ph?ph.cards.length:0, avail=(c,rec)=>(rec?RECALL_TYPES:DAILY_TYPES).filter(t=>QT[t].need(c)&&(rec||enoughOpts(deck,t)));
   const usedT=new Map(), updated=new Set(), leeches=new Set(), beta=!!plan.beta;
-  let bi=0, rets=0, seen=0, prevT=null, lastC=null, right=0, retN=0, retOk=0, phRight=0; const pending=[];
+  let bi=0, rets=0, seen=0, prevT=null, lastC=null; const pending=[];
   const pickType=(c,not,rec)=>{ const a=avail(c,rec), u=usedT.get(c)||new Set();
     const ok=a.filter(t=>t!==prevT&&!u.has(t)&&t!==not), ok2=a.filter(t=>t!==prevT&&t!==not);
     const pool=ok.length?ok:ok2.length?ok2:a; return pool[Math.floor(Math.random()*pool.length)]; };
@@ -60,11 +61,10 @@ export function runDaily(deck,plan){
     counter:()=>`${Math.min(bi,N)}/${N}${rets?` +${plural(rets,"повтор","повтора","повторов")}`:""}`,
     counterShort:()=>rets?`${Math.min(bi,N)}/${N} +${rets}`:"",
     progress:()=>Math.min(1,bi/N),
-    onAnswer:(q,ok)=>{ const c=q.card;
-      if(c.unit){ if(!q.dm.ret&&ok){ right++; phRight++; } return; }   // прогресс предложения - в своей «колоде» (q.deck)
-      if(!q.dm.ret){ if(ok) right++;
-        const ls=dLastSeen(deck,c); if(ls!=null&&today()-ls>=3){ retN++; if(ok) retOk++; } }   // «удержание»: повтор через 3+ дня
-      if(!updated.has(c)){ updated.add(c); deck.setKnown(c,ok); deck.setSrs(c,nextSrs(deck.srs(c),ok?2:0)); } },   // прогресс набора - по первому ответу
+    onAnswer:(q,ok,e)=>{ const c=q.card;
+      if(c.unit||q.dm.ret) return;   // прогресс предложения - в своей «колоде» (q.deck)
+      const ls=dLastSeen(deck,c); e.late=ls!=null&&today()-ls>=3; },   // «удержание»: повтор через 3+ дня
+    known:(q,ok)=>{ if(q.card.unit||updated.has(q.card)) return undefined; updated.add(q.card); return ok; },   // «знаю» - по первому ответу
     next:(i,log)=>{
       if(log.length>seen){ const e=log[log.length-1]; seen=log.length;
         if(!e.ok&&(e.q.dm.retN||0)<DAILY_RETURNS_MAX) pending.push({c:e.q.card,at:i+DAILY_RETURN_MIN+Math.floor(Math.random()*(DAILY_RETURN_MAX-DAILY_RETURN_MIN+1)),retN:(e.q.dm.retN||0)+1,not:e.q.type}); }
@@ -81,7 +81,9 @@ export function runDaily(deck,plan){
       rets++; return ask(others[Math.floor(Math.random()*others.length)],{ret:true,retN:DAILY_RETURNS_MAX});
     },
     onFinish:res=>{
-      const acc=N?Math.round(right/N*100):0, d=dayStr(today()), run={mode:settings.beta?"beta":"normal",n:N,acc,retN,retOk,t:Date.now()};
+      const base1=res.log.filter(e=>!e.q.dm.ret), cnt=f=>base1.filter(f).length;   // первые ответы: «засчитать» уже учтено в e.ok
+      const right=cnt(e=>e.ok), phRight=cnt(e=>e.ok&&e.q.card.unit), retN=cnt(e=>e.late), retOk=cnt(e=>e.late&&e.ok);
+      const acc=N?Math.round(right/N*100):0, d=dayStr(today()), run={mode:settings.beta?"beta":"normal",n:N,acc,retN,retOk,t:Date.now(),v:ALG};
       if(res.log.length>=N){ (stats.daily[d]||(stats.daily[d]={runs:[]})).runs.push(run); store.saveDaily(d,run); }   // засчитываем только законченный тест
       dailyResult(deck,res,{N,acc,right,beta,leeches:[...leeches],ph:ph&&{n:phN,right:phRight,env:ph.env},
         tomorrow:beta?deck.cards.filter(c=>{ const x=fsOf(deck,c); return x&&fsDay(x.due)<=today()+1; }).length:null});
