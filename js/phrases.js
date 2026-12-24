@@ -1,4 +1,3 @@
-import { answerBook } from "./answers.js";
 import { beta, fsOrder } from "./beta.js";
 import { isDue, progDue } from "./deck.js";
 import { hz, hzPy } from "./hanzi.js";
@@ -224,7 +223,7 @@ export async function phDaily(){
 /* ---------- Прогресс «Предложений» ---------- */
 // «колода» для runQuiz/runBetaQuiz: состояние FSRS и SM-2 по id предложения; ответ учитывает answers.js, верный отмечает «выучено»
 export async function phDeck(){
-  const uid=user?user.uid:null, p=await store.getProgress(PH_PROG);
+  const uid=user?user.uid:null, [p,{answerBook}]=await Promise.all([store.getProgress(PH_PROG),import("./answers.js")]);
   const pr={known:new Set(p.known||[]),srs:p.srs||{},fsrs:p.fsrs||{},miss:p.miss||{},missAt:p.missAt||{}};
   const dirty={known:new Set(),srs:new Set(),fsrs:new Set(),miss:new Set()};
   const flush=()=>{ const patch={};

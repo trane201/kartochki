@@ -1,4 +1,3 @@
-import { answerBook } from "./answers.js";
 import { kindTts, setKind, setVoice } from "./kinds.js";
 import { settings } from "./settings.js";
 import { FSRS_LEECH, fsDay, fsRetr, progFs, progSm } from "./srs.js";
@@ -15,10 +14,11 @@ export async function resolveIds(idsStr){
 }
 export async function loadDeck(idsStr, starOnly){
   const lv=alive(), uid=user?user.uid:null;
-  const ids=await resolveIds(idsStr);
+  const book=import("./answers.js"), ids=await resolveIds(idsStr);   // учёт ответа главной не нужен - грузится вместе с колодой
+  book.catch(()=>{ /* ошибка загрузки - ниже, где он нужен */ });
   const sets=(await Promise.all(ids.map(id=>getSetC(id,ids.length>1)))).filter(Boolean);   // из нескольких наборов недоступные пропускаем
   if(!sets.length){ if(lv()) notFound(); return null; }
-  const progs={}, own={}, dirty={};
+  const {answerBook}=await book, progs={}, own={}, dirty={};
   await Promise.all(sets.map(async s=>{ const p=await store.getProgress(s.id);
     progs[s.id]={known:new Set(p.known||[]),srs:p.srs||{},fsrs:p.fsrs||{},miss:p.miss||{},missAt:p.missAt||{},starred:new Set(p.starred||[])}; own[s.id]=!!user&&s.ownerId===user.uid; }));
   let cards=[]; sets.forEach(s=>{ const f=cardKind(s); s.cards.forEach(c=>cards.push({...c,sid:s.id,...f})); });

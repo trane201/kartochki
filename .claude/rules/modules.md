@@ -39,7 +39,7 @@ paths:
 | `errors.js` | Ошибки во время занятия: `installErrHandlers()` (window `error`/`unhandledrejection`), `reportErr(e, где)` - плашка `#errbar` «Произошла ошибка: …» и «Отправить разработчику» (`openFeedback({type, diag, text})` со сведениями `errReport`: ошибка, стек, карточка, вид вопроса, версия, прогресс по карточке), `setErrCtx({deck,q})`, `safely(где, fn)`. |
 | `stats.js` | Счётчики ответов (`stats`, `recordAnswer`, `recordNew`, `recordCal`, `newToday`, `dayPortion`, `flushStats`, `streak`), `loadStats`/`statsReady` (статистика с сервера + неотправленные ответы). |
 | `srs.js` | Расписания SM-2 (`nextSrs`) и FSRS (`fs*`, константы `FSRS_*`), единый учёт ответа `applyAnswer`. |
-| `answers.js` | `answerBook()` - ответ по карточке для колод наборов и «Предложений»: расписания, ошибки, «знаю», «засчитать», сроки под кнопками. |
+| `answers.js` | `answerBook()` - ответ по карточке для колод наборов и «Предложений»: расписания, ошибки, «знаю», «засчитать», сроки под кнопками. Грузится вместе с колодой (`import()` в `loadDeck`, `phDeck`), на первом экране не нужен. |
 | `calib.js` | Личная поправка интервалов FSRS по счётчикам ответов (`fitMult`, `calMult`, `calText`). |
 | `deck.js` | `loadDeck`, `cardKind`/`deckKinds`/`kindCards` (тип на карточках и в колоде), `progDue/isDue`, `forecast7`, `dueInfo`. |
 | `files.js` | Excel/CSV, разбор вставленного списка (`parseCards`). |
