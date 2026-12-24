@@ -505,14 +505,14 @@ async def run(browser, name, viewport, mobile):
         ids = await pg.evaluate("[...document.querySelectorAll('.setcard')].map(a=>a.dataset.id).slice(0,2)")
         for i in ids:
             await pg.click(f".setcard[data-id='{i}']"); await settle(pg)
-        await pg.select_option("#gm", "test"); await pg.check("#gs"); await pg.wait_for_timeout(100)
+        await pg.select_option("#gm", "test"); await pg.select_option("#gs", "all"); await pg.wait_for_timeout(100)
         await pg.click("#gogo"); await settle(pg)
         if how == "link": await pg.click("main a:has-text('←')")
         else: await pg.go_back()
         await settle(pg)
-        st = await pg.evaluate("({hash:location.hash, sel:[...document.querySelectorAll('.setcard.sel')].map(a=>a.dataset.id), bar:!!document.querySelector('.selbar'), gm:document.querySelector('#gm')&&document.querySelector('#gm').value, gs:document.querySelector('#gs')&&document.querySelector('#gs').checked})")
-        check(st["hash"] in ("#/", "") and st["bar"] and sorted(st["sel"]) == sorted(ids) and st["gm"] == "test" and st["gs"] is True,
-              f"[{name}] «назад» ({'ссылка ←' if how=='link' else 'кнопка браузера'}): выбор наборов, режим и «только ★» на месте ({st})")
+        st = await pg.evaluate("({hash:location.hash, sel:[...document.querySelectorAll('.setcard.sel')].map(a=>a.dataset.id), bar:!!document.querySelector('.selbar'), gm:document.querySelector('#gm')&&document.querySelector('#gm').value, gs:document.querySelector('#gs')&&document.querySelector('#gs').value})")
+        check(st["hash"] in ("#/", "") and st["bar"] and sorted(st["sel"]) == sorted(ids) and st["gm"] == "test" and st["gs"] == "all",
+              f"[{name}] «назад» ({'ссылка ←' if how=='link' else 'кнопка браузера'}): выбор наборов, режим и «все отмеченные» на месте ({st})")
         check(not await pg.evaluate(overflow), f"[{name}] главная после «назад» помещается по ширине")
     await pg.click("#selmode"); await settle(pg)
     await pg.click("a.logo"); await settle(pg)

@@ -2,6 +2,7 @@ import { installErrHandlers } from "./errors.js";
 import { renderHeader, route, runCleanup, softRefresh } from "./router.js";
 import { saveSettings, settings } from "./settings.js";
 import { setStore, setUser, store } from "./state.js";
+import { setLists } from "./stars.js";
 import { loadStats, resetStatsPend, setStats } from "./stats.js";
 import { demoStore, firebaseStore, localProg, moveGuestProgress, setCache } from "./store.js";
 import { APP_VERSION, LS, SW_CHECK_DELAY_MS, SW_RECHECK_MS, app, errText, esc, firebaseConfig } from "./util.js";
@@ -41,6 +42,7 @@ window.addEventListener("hashchange",route);
 document.addEventListener("touchstart",()=>{},{passive:true});   // без этого Safari на iPhone не показывает :active (отклик на нажатие)
 // настройки из профиля (сейчас - переключатель беты): поменялись - перерисовываем открытую страницу
 function loadPrefs(cur){ store.getPrefs().then(pr=>{
+  if(cur()&&setLists(pr.starLists)) softRefresh();   // списки звёздочек изменились на другом устройстве
   if(cur()&&Array.isArray(pr.phOff)) import("./phrases.js").then(m=>{ if(String(pr.phOff)!==String([...m.phOff()].sort())) m.setPhOff(pr.phOff,true); });   // «Предложения»: выключенные наборы
   if(cur()&&typeof pr.beta==="boolean"&&pr.beta!==settings.beta){
   settings.beta=pr.beta; saveSettings.beta=pr.beta; LS.set("kartochki_settings",settings); softRefresh(); } },e=>console.warn("настройки профиля",e)); }

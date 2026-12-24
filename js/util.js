@@ -36,8 +36,13 @@ export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 export const app = $("#app");
 
-export function toast(msg, ms=2600){ const t=$("#toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove("on"),ms);
+// act {label, run} - кнопка в плашке (тогда она держится дольше)
+export function toast(msg, ms=2600, act=null){ const t=$("#toast"); t.textContent=msg; t.classList.toggle("act",!!act);
+  if(act){ const s=document.createElement("span"); s.textContent=msg; t.replaceChildren(s); const b=document.createElement("button"); b.type="button"; b.textContent=act.label; b.onclick=act.run; t.append(b); }
+  t.classList.add("on"); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove("on"),ms);
   t.onclick=()=>{ clearTimeout(toast.t); t.classList.remove("on"); }; }
+// тонкая иконка со скруглёнными концами: d - контур, label - подпись для VoiceOver
+export const icon=(d,label)=>`<svg class="ic" viewBox="0 0 24 24" ${label?`role="img" aria-label="${label}"`:'aria-hidden="true"'}><path d="${d}"/></svg>`;
 // нажатая кнопка переключателя: вид и состояние для VoiceOver - вместе
 export const onAttr = b => `class="${b?"on":""}" aria-pressed="${!!b}"`;
 export const setOn = (el, b) => { el.classList.toggle("on",!!b); el.setAttribute("aria-pressed",String(!!b)); };

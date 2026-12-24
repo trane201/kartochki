@@ -27,7 +27,8 @@ export function normalizeSet(s){
   return {...s,title:str(s.title).trim()||"Без названия",description:str(s.description),folder:str(s.folder),cards};
 }
 // пустой прогресс (сброс): все поля, иначе в бета-режиме остались бы расписание FSRS и даты ошибок
-export const emptyProgress = (starred=[]) => ({known:[],srs:{},fsrs:{},miss:{},missAt:{},starred});
+// marks - отметки в дополнительных списках звёздочек (stars.js); пустого поля не пишем
+export const emptyProgress = (starred=[],marks={}) => ({known:[],srs:{},fsrs:{},miss:{},missAt:{},starred,...(Object.keys(marks||{}).length?{marks}:{})});
 // сетевая ошибка при загрузке набора - не «набор не найден», а «нет связи»
 const netErr = e => Object.assign(new Error("Нет связи с сервером - набор не загружен. Попробуйте ещё раз, когда появится интернет"),{offline:true,cause:e});
 
@@ -58,12 +59,13 @@ const mixAdd=(to,pend)=>{ for(const [k,v] of Object.entries(pend)){ const c=to[k
 export const localMix={ K:"kartochki_mix_v1", get(){ return LS.get(this.K,{}); },
   add(pend){ const a=mixAdd(this.get(),pend); mixOver(a).forEach(k=>delete a[k]); keepLocal(this.K,a); } };
 /* Изменения прогресса передаются «разницей», а не целыми списками: так iPhone и компьютер не затирают отметки друг друга.
-   patch: {knownAdd, knownDel, starAdd, starDel: [id карточек], srs:{id:{...}}, miss:{id:n}, title?, opened?} */
+   patch: {knownAdd, knownDel, starAdd, starDel: [id карточек], markAdd, markDel: {список звёздочек:[id карточек]}, srs:{id:{...}}, miss:{id:n}, title?, opened?} */
 export function applyPatch(p, patch){
   p={known:[],...p};
   const upd=(list,add,del)=>{ const out=new Set(list||[]); (add||[]).forEach(x=>out.add(x)); (del||[]).forEach(x=>out.delete(x)); return [...out]; };
   if(patch.knownAdd||patch.knownDel) p.known=upd(p.known,patch.knownAdd,patch.knownDel);
   if(patch.starAdd||patch.starDel) p.starred=upd(p.starred,patch.starAdd,patch.starDel);
+  for(const l of new Set([...Object.keys(patch.markAdd||{}),...Object.keys(patch.markDel||{})])) p.marks={...p.marks,[l]:upd((p.marks||{})[l],(patch.markAdd||{})[l],(patch.markDel||{})[l])};
   if(patch.srs) p.srs={...(p.srs||{}),...patch.srs};
   if(patch.miss) p.miss={...(p.miss||{}),...patch.miss};
   if(patch.missAt) p.missAt={...(p.missAt||{}),...patch.missAt};
@@ -88,6 +90,9 @@ export function saveProgressAs(uid, id, patch){
   if((user?user.uid:null)===uid) return store.saveProgress(id,patch);
   if(uid===null) localProg.set(id,capPatch(patch));
 }
+
+// списки звёздочек: {id:{name,pos}} дополнить, {id:null} - удалить
+const patchLists=(cur,patch)=>{ const o={...cur}; Object.entries(patch).forEach(([l,v])=>{ if(v) o[l]={...o[l],...v}; else delete o[l]; }); return o; };
 
 export function demoStore(){
   const K="kartochki_demo_sets_v1";
@@ -116,6 +121,8 @@ export function demoStore(){
     async addStats(days,daily,cal){ localStats.add({days,cal}); for(const [d,runs] of Object.entries(daily)) runs.forEach(r=>localStats.addDaily(d,r)); },
     // настройки профиля и отметки (приветствие, просмотренная версия) - в браузере
     async getPrefs(){ return LS.get(PREFS_KEY,{}); }, savePrefs(pr){ LS.set(PREFS_KEY,{...LS.get(PREFS_KEY,{}),...pr}); },
+    saveStarLists(patch){ const pr=LS.get(PREFS_KEY,{}); LS.set(PREFS_KEY,{...pr,starLists:patchLists(pr.starLists,patch)});
+      const a=localProg.all(), del=Object.keys(patch).filter(l=>!patch[l]); if(del.length){ Object.values(a).forEach(p=>del.forEach(l=>{ if(p.marks) delete p.marks[l]; })); keepLocal(localProg.K,a); } },
     async prefsSure(){ return LS.get(PREFS_KEY,{}); },
     // обратная связь в демо-режиме никуда не отправляется - хранится в браузере
     async sendFeedback(d){ const l=LS.get(FB_KEY,[]); l.unshift({...d,id:rid(),uid:u.uid,email:"",status:"new",createdAt:Date.now()}); LS.set(FB_KEY,l); },
@@ -285,6 +292,8 @@ export async function firebaseStore(cfg){
       if(patch.starAdd?.length) a.starred=F.arrayUnion(...patch.starAdd);
       if(patch.knownDel?.length) b.known=F.arrayRemove(...patch.knownDel);
       if(patch.starDel?.length) b.starred=F.arrayRemove(...patch.starDel);
+      const lists=(o,f)=>Object.fromEntries(Object.entries(o||{}).filter(([,v])=>v.length).map(([l,v])=>[l,f(...v)])), ma=lists(patch.markAdd,F.arrayUnion), md=lists(patch.markDel,F.arrayRemove);
+      if(has(ma)) a.marks=ma; if(has(md)) b.marks=md;   // пустой объект при merge стёр бы все списки
       if(has(patch.srs)) a.srs=patch.srs;
       if(has(patch.miss)) a.miss=patch.miss;
       if(has(patch.missAt)) a.missAt=patch.missAt;
@@ -307,6 +316,12 @@ export async function firebaseStore(cfg){
     async getStats(){ if(!me) return localStats.get(); const s=await val("stats"); return {days:{},...structuredClone(s||{})}; },
     async getPrefs(){ if(!me) return {}; return {...(await val("prefs")||{})}; },
     savePrefs(pr){ if(!me) return; bg(F.setDoc(F.doc(db,"users",me.uid,"meta","prefs"),pr,{merge:true})); },
+    // списки звёздочек: {id:{name,pos}} или {id:null} - удалить список и его отметки во всех наборах
+    saveStarLists(patch){ if(!me) return; if(L&&L.prefs.data) L.prefs.data={...L.prefs.data,starLists:patchLists(L.prefs.data.starLists,patch)};
+      bg(F.setDoc(F.doc(db,"users",me.uid,"meta","prefs"),{starLists:Object.fromEntries(Object.entries(patch).map(([l,v])=>[l,v||F.deleteField()]))},{merge:true}));
+      const del=Object.keys(patch).filter(l=>!patch[l]), docs=del.length&&L?[...L.prog.data].map(([id,p])=>[id,del.filter(l=>p.marks&&l in p.marks),p]).filter(([,l])=>l.length):[]; if(!docs.length) return;
+      bg(writeMany(docs.map(([id,ls])=>w=>w.set(progDoc(id),{marks:Object.fromEntries(ls.map(l=>[l,F.deleteField()]))},{merge:true}))));
+      docs.forEach(([id,ls,p])=>{ const marks={...p.marks}; ls.forEach(l=>delete marks[l]); setProgLive(id,{...p,marks}); }); },
     // отметки профиля, подтверждённые сервером (на новом устройстве кэш может быть пуст); не удалось - null
     async prefsSure(){ if(!me) return null; const ref=F.doc(db,"users",me.uid,"meta","prefs");
       try{ const d=await Promise.race([F.getDocFromServer(ref),sleep(PREFS_SURE_MS).then(()=>null)]); return d?(d.exists()?d.data():{}):null; }catch{ return null; } },

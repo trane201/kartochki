@@ -3,15 +3,12 @@ import { MODE_TIPS, settingTip } from "./help-texts.js";
 import { labels } from "./kinds.js";
 import { toneable } from "./pinyin.js";
 import { saveSettings, settings } from "./settings.js";
+import { ALL, extraLists, getPick, listName, setCur, setPick, starLists } from "./stars.js";
 import { store } from "./state.js";
 import { canHear, canSpeak } from "./tts.js";
-import { $, $$, LOADING_SHOW_MS, MOTION, anim, app, calm, esc, onAttr, setOn, toast } from "./util.js";
+import { $, $$, LOADING_SHOW_MS, MOTION, anim, app, calm, errText, esc, onAttr, setOn, toast } from "./util.js";
 
 /* ---------- Звёздочки, заметки ---------- */
-export const starHtml = on => `<button class="starb ${on?"on":""}" aria-pressed="${!!on}" title="${on?"Снять отметку":"Отметить как трудную"}" aria-label="Отметить как трудную">${on?"★":"☆"}</button>`;
-export function switchStar(b, deck, c){ const on=deck.toggleStar(c);
-  setOn(b,on); b.textContent=on?"★":"☆"; b.title=on?"Снять отметку":"Отметить как трудную"; toast(on?"Отмечено ★":"Отметка снята"); anim(b,[{scale:1},{scale:1.3},{scale:1}]); }
-export function wireStar(b, deck, c){ if(b) b.onclick=e=>{ e.preventDefault(); e.stopPropagation(); switchStar(b,deck,c); }; }
 /* Итог занятия (вызывать сразу после вывода): процент набегает, блоки проявляются по очереди */
 const COUNT_MS=400, STEP_MS=50;
 export function resultIn(){
@@ -20,6 +17,47 @@ export function resultIn(){
   const s=$(".score",app), n=s&&/^\d+%$/.test(s.textContent)?parseInt(s.textContent):0; if(!n) return;
   const t0=performance.now(), f=()=>{ if(!s.isConnected) return; const x=Math.min(1,(performance.now()-t0)/COUNT_MS); s.textContent=Math.round(n*(1-(1-x)**3))+"%"; if(x<1) requestAnimationFrame(f); };
   f(); }
+/* Звёздочка: ★ - карточка в текущем списке, ☆ с точкой - только в других, ☆ - ни в одном (stars.js). Нажатие - в текущий список или из него;
+   удержание (HOLD_MS) или правая кнопка мыши - панель со всеми списками (starsheet.js). */
+const HOLD_MS=450, HOLD_MOVE=10, STAR_TOAST_MS=5000;
+const starState=(deck,c)=>{ const on=deck.isStar(c), many=deck.lists&&extraLists().length>0, other=many&&!on&&deck.isStar(c,ALL), name=many?` «${listName(deck.starId())}»`:"";
+  return {on,other,title:many?(on?`Убрать из списка${name}`:`Добавить в список${name}`):on?"Снять отметку":"Отметить как трудную",
+    label:many?`Отметка: список${name}${other?" (есть в другом списке)":""}`:"Отметить как трудную"}; };
+export const starHtml=(deck,c)=>{ const x=starState(deck,c); return `<button class="starb ${x.on?"on":x.other?"other":""}" aria-pressed="${x.on}" title="${esc(x.title)}" aria-label="${esc(x.label)}">${x.on?"★":"☆"}</button>`; };
+export function paintStar(b,deck,c){ const x=starState(deck,c); setOn(b,x.on); b.classList.toggle("other",x.other); b.textContent=x.on?"★":"☆"; b.title=x.title; b.setAttribute("aria-label",x.label); }
+const starSheet=(b,deck,c)=>import("./starsheet.js").then(m=>m.openStarSheet(deck,c,()=>{ if(b.isConnected) paintStar(b,deck,c); }),e=>toast(`Списки не открылись: ${errText(e)}`));
+export function switchStar(b, deck, c){ const on=deck.toggleStar(c); paintStar(b,deck,c); anim(b,[{scale:1},{scale:1.3},{scale:1}]);
+  if(!deck.lists||!extraLists().length) return toast(on?"Отмечено ★":"Отметка снята");
+  toast(`${on?"Добавлено в":"Убрано из"} «${listName(deck.starId())}»`,STAR_TOAST_MS,{label:"Другой список",run:()=>starSheet(b,deck,c)}); }
+// карточка кнопки: у одиночной - в самой кнопке, в списке набора - у контейнера (starOf: кнопка → [колода, карточка])
+const starOf=b=>{ for(let e=b;e&&e!==document.body;e=e.parentElement) if(e.starOf) return e.starOf(b); return null; };
+export function wireStar(b, deck, c){ if(!b) return; b.starOf=()=>[deck,c]; b.onclick=e=>{ e.preventDefault(); e.stopPropagation(); switchStar(b,deck,c); }; }
+{ let t=0, x0=0, y0=0, held=0;
+  const stop=()=>{ clearTimeout(t); t=0; }, open=b=>{ stop(); const x=starOf(b); if(!x||!x[1]||!x[0].lists) return; held=Date.now(); starSheet(b,...x); };
+  document.addEventListener("pointerdown",e=>{ stop(); held=0; const b=e.target.closest&&e.target.closest(".starb"); if(!b||e.button) return; x0=e.clientX; y0=e.clientY; t=setTimeout(()=>open(b),HOLD_MS); });
+  document.addEventListener("pointermove",e=>{ if(t&&Math.hypot(e.clientX-x0,e.clientY-y0)>HOLD_MOVE) stop(); });
+  for(const k of ["pointerup","pointercancel","scroll"]) document.addEventListener(k,stop,{passive:true,capture:true});
+  document.addEventListener("contextmenu",e=>{ const b=e.target.closest&&e.target.closest(".starb"); if(!b) return; e.preventDefault(); if(!held) open(b); });
+  // нажатие, которым закончилось удержание, - не отметка и не закрытие панели
+  document.addEventListener("click",e=>{ if(!held||!e.detail) return; held=0; e.preventDefault(); e.stopImmediatePropagation(); },true); }
+
+/* Панель «отмеченные» на главной и странице набора: список, тренажёр, «Начать», «Списки». n - счётчики (stars.js starCounter) */
+export const starPanel=(n,modes)=>{ const p=getPick(); if(!n[ALL]&&!extraLists().length) return "";
+  return `<div class="panel stpanel"><span class="sttop"><select id="stlist" aria-label="Список отмеченных карточек">${starListOptions(p.l,n)}</select><button class="btn" id="stedit">Списки</button></span>
+    <span class="stgo"><select id="stmode" aria-label="Тренажёр">${modes.map(([m,l])=>`<option value="${m}"${m===p.m?" selected":""}>${l}</option>`).join("")}</select><button class="btn primary" id="stgo"${n[p.l]?"":" disabled"}>Начать</button></span></div>`; };
+const starListOptions=(cur,n,all=true)=>[...(all?[{id:ALL,name:"Все отмеченные"}]:[]),...starLists()].map(l=>`<option value="${l.id}"${l.id===cur?" selected":""}>${all?"★ ":""}${esc(l.name)}${n?` (${n[l.id]||0})`:""}</option>`).join("");
+// ids - наборы в адресе занятия; onList - выбран другой список (он же становится текущим, кроме «Все отмеченные»)
+export function wireStarPanel(ids,n,onList){
+  const l=$("#stlist"), m=$("#stmode"), go=$("#stgo"); if(!l) return;
+  l.onchange=()=>{ setPick({l:l.value}); if(l.value!==ALL) setCur(l.value); go.disabled=!n[l.value]; if(onList) onList(); };
+  m.onchange=()=>setPick({m:m.value});
+  go.onclick=()=>{ setPick({l:l.value,m:m.value}); location.hash=`#/study/${ids}/${m.value}/star${l.value===ALL?"":"/"+l.value}`; };
+  $("#stedit").onclick=()=>import("./starsheet.js").then(x=>x.openLists(n),e=>toast(`Списки не открылись: ${errText(e)}`)); }
+/* Шестерёнка занятия: настройки тренажёра и, если списков несколько, - в какой из них ставит звёздочку одно нажатие */
+export function openGear(deck,render,onClose){
+  openSheet((root,redraw)=>{ render(root,redraw); if(deck.noStar||!deck.lists||!extraLists().length) return;
+    root.insertAdjacentHTML("beforeend",`<label for="gearstar">Звёздочка ☆ добавляет в список</label><select id="gearstar">${starListOptions(deck.starId(),null,false)}</select>`);
+    $("#gearstar",root).onchange=e=>{ setCur(e.target.value); deck.starList=null; $$(".study-top .starb").forEach(b=>{ const x=starOf(b); if(x) paintStar(b,...x); }); }; },onClose); }
 export const noteHtml = c => c.n ? `<div class="note-txt">${esc(c.n)}</div>` : "";
 export const hasCJK = cards => cards.some(c=>zhHan(c));
 export const ALL_MODES=[["review","Повторение"],["cards","Карточки"],["test","Тест"],["write","Ввод"],["listen","Аудирование"],["tones","Тоны"],["match","Подбор"],["exam","Экзамен"],["endless","Бесконечный"]];

@@ -3,6 +3,7 @@ import { alive, cleanup, nextPage, setAfterLogin, setCleanup, store, user } from
 import { settings } from "./settings.js";
 import { loadFSRS } from "./srs.js";
 import { flushSaves } from "./saver.js";
+import { ALL } from "./stars.js";
 import { setCache } from "./store.js";
 import { closeSheet, loading, openSheet } from "./ui.js";
 import { $, PREFETCH_DELAY_MS, SOFT_REFRESH_MS, app, errText, esc, toast, sheetOpen } from "./util.js";
@@ -99,7 +100,7 @@ const PAGES={
   stats:[()=>viewStats(),"all",{scroll:()=>true}], numbers:[p=>viewNumbers(p[1]),"all",{scroll:()=>true}],
   phrases:[p=>viewPhrases(p[1]),"auth",{scroll:p=>!p[1]}], daily:[()=>viewDaily(),"auth"],
   set:[p=>p[2]?location.replace(`#/study/${p[1]}/${p[2]}`):viewSet(p[1]),"all",{scroll:p=>!p[2]}],
-  study:[p=>viewStudy(decodeURIComponent(p[1]),p[2]||"cards",p[3]==="star"),"all"]
+  study:[p=>viewStudy(decodeURIComponent(p[1]),p[2]||"cards",p[3]==="star"?p[4]||ALL:""),"all"]
 };
 const HOME=[async()=>{ await viewHome(true); prefetchLater(); },"all",{scroll:()=>true}];
 const pageFor=p=>(p[0]==="set"||p[0]==="study")&&!p[1]?HOME:Object.hasOwn(PAGES,p[0]||"")?PAGES[p[0]]:HOME;

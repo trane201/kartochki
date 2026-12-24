@@ -96,7 +96,7 @@ async function viewUser(uid){
 
 /* ---------- Проверка прогресса пользователя: битые записи по наборам и «Исправить» (нормализация progfix.js с записью в базу) ---------- */
 const FIX_WORD={reset:"сброшена",fix:"поправлена",drop:"убрана"};
-const FIELD_NAME={known:"выучено",starred:"звёздочки",srs:"повторение",fsrs:"научное повторение",miss:"ошибки",missAt:"дата ошибки","":"весь прогресс"};
+const FIELD_NAME={known:"выучено",starred:"звёздочки",marks:"списки звёздочек",srs:"повторение",fsrs:"научное повторение",miss:"ошибки",missAt:"дата ошибки","":"весь прогресс"};
 async function checkProgress(uid){
   const box=$("#pchkres"), btn=$("#pchk"); if(!box) return;
   btn.disabled=true; box.innerHTML=`<p class="muted small">Проверяю…</p>`;

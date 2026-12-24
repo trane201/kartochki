@@ -12,8 +12,8 @@ import { cleanup, setCleanup, alive } from "./state.js";
 import { reportErr, setErrCtx } from "./errors.js";
 import { recordAnswer } from "./stats.js";
 import { SPK_SVG, autoSay, canHear, canSpeak, langFor, speak, spkBtn } from "./tts.js";
-import { SB, backLabel, bindSeg, fitTop, gearBtn, groupSettings, modeHead, nSeg, noTypes, openSheet, resultIn, soundSeg, starHtml, topLink, wireStar } from "./ui.js";
-import { $, $$, LS, anim, app, calm, esc, shuffle, toast, sheetOpen } from "./util.js";
+import { SB, backLabel, bindSeg, fitTop, gearBtn, groupSettings, modeHead, nSeg, noTypes, openGear, resultIn, soundSeg, starHtml, topLink, wireStar } from "./ui.js";
+import { $, $$, LS, anim, app, calm, esc, icon, sheetOpen, shuffle, toast } from "./util.js";
 
 /* ---------- Типы вопросов ---------- */
 export const QT={
@@ -162,7 +162,7 @@ const callOr=(v,...a)=>typeof v==="function"?v(...a):v;   // настройка 
 function quizTopHtml(deck,cfg,q,i,right){
   const short=cfg.counterShort?cfg.counterShort(i,q):cfg.counter||cfg.total?"":`${i+1} · ✓${right}`;
   const count=cfg.counter?cfg.counter(i,q):cfg.total?`${i+1} / ${cfg.total}`:`№ ${i+1} · верно ${right}`;
-  return `<div class="study-top">${topLink(deck)}<span class="row" style="gap:4px">${cfg.exam||deck.noStar||q.deck?"":starHtml(deck.isStar(q.card))}<span class="muted small" id="qcnt"${short?` data-short="${esc(short)}"`:""}>${count}</span>${cfg.settings?gearBtn():""}${cfg.endless?`<button class="btn small" id="stop">Стоп</button>`:""}</span></div>`;
+  return `<div class="study-top">${topLink(deck)}<span class="row" style="gap:4px">${cfg.exam||deck.noStar||q.deck?"":starHtml(deck,q.card)}<span class="muted small" id="qcnt"${short?` data-short="${esc(short)}"`:""}>${count}</span>${cfg.settings?gearBtn():""}${cfg.endless?`<button class="btn small" id="stop">Стоп</button>`:""}</span></div>`;
 }
 function progressHtml(cfg,i){
   const share=cfg.progress?cfg.progress(i):cfg.total?i/cfg.total:null;
@@ -184,7 +184,6 @@ const ANSWER_HTML={
           <div class="row" style="margin-top:12px"><button class="btn primary" type="submit" id="chk"${cfg.exam?" data-nxt":""}>${cfg.exam?"Далее"+ARROW:"Ответить"}</button>${cfg.exam?"":`<button class="btn ghost" type="button" id="idk">Не знаю</button>`}</div></form>`
 };
 /* Тонкие иконки со скруглёнными концами, одни и те же на «Далее» и на вариантах ответа */
-const icon=(d,label)=>`<svg class="ic" viewBox="0 0 24 24" ${label?`role="img" aria-label="${label}"`:'aria-hidden="true"'}><path d="${d}"/></svg>`;
 const ARROW=icon("M5 12h14M13 6l6 6-6 6"), TICK=icon("M5 13l4.5 4.5L19 7","верно"), CROSS=icon("M6 6l12 12M18 6L6 18","неверно");
 const NEXT_BTN=`<button class="btn primary" id="nx">Далее${ARROW}</button>`;
 /* Кнопки после ответа (#nxw) закреплены у нижнего края экрана (app.css). Их высота - в --nxh: на столько выше кончается страница
@@ -223,7 +222,7 @@ export function runQuiz(deck,cfg){
     fitTop(); fitOpts();
     if(!cfg.exam&&!q.deck) wireStar($(".study-top .starb"),deck,q.card);
     const stopBtn=$("#stop"); if(stopBtn) stopBtn.onclick=finish;
-    const gr=$("#gear"); if(gr) gr.onclick=()=>openSheet(cfg.settings,()=>{ const inp=$("#ans"); if(inp&&!answered) try{ inp.focus({preventScroll:true}); }catch{ /* фокус - удобство */ } });
+    const gr=$("#gear"); if(gr) gr.onclick=()=>openGear(deck,cfg.settings,()=>{ const inp=$("#ans"); if(inp&&!answered) try{ inp.focus({preventScroll:true}); }catch{ /* фокус - удобство */ } });
     WIRE[q.kind]();
     if(q.say==="listen") speak(q.card.t,sayLang(q.card)); else if(q.sayText) speak(q.sayText,sayLang(q.card)); else if(q.say==="ask") autoSay(q.card);
     if(q.wireAsk) q.wireAsk();

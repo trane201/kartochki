@@ -68,6 +68,9 @@ export function checkProg(raw,cardIds,now=Date.now()){
   ["known","starred"].forEach(f=>{ if(!(f in src)&&f==="starred") return;
     p[f]=list(src[f],w=>add(f,"",w,"fix"));
     if(has){ const keep=p[f].filter(id=>!gone(id)); if(keep.length<p[f].length) p[f].filter(gone).forEach(id=>add(f,id,"карточки нет в наборе","drop")); p[f]=keep; } });
+  // отметки в дополнительных списках звёздочек: {список:[id карточек]}
+  if("marks" in src){ if(!obj(src.marks)){ if(src.marks!=null) add("marks","","не объект: "+show(src.marks),"reset"); delete p.marks; }
+    else p.marks=Object.fromEntries(Object.entries(src.marks).map(([l,v])=>[l,list(v,w=>add("marks","",w,"fix")).filter(id=>{ if(gone(id)) add("marks",id,"карточки нет в наборе","drop"); return !gone(id); })])); }
   const map=(f,fix)=>{ if(!(f in src)) return;
     const v=src[f]; if(v==null){ p[f]={}; return; }
     if(!obj(v)){ add(f,"","не объект: "+show(v),"reset"); p[f]={}; return; }
@@ -138,6 +141,7 @@ export function mergeProg(cur,old){
   for(const [k,v] of Object.entries(g(o,"missAt"))) if(v>(g(c,"missAt")[k]||0)) patch.missAt[k]=v;
   const known=new Set(c.known), star=new Set(c.starred||[]), touched=k=>!!(g(c,"srs")[k]&&!patch.srs[k]||g(c,"fsrs")[k]&&!patch.fsrs[k]);
   patch.knownAdd=o.known.filter(k=>!known.has(k)&&!touched(k)); patch.starAdd=(o.starred||[]).filter(k=>!star.has(k));
+  const marks=Object.entries(g(o,"marks")).map(([l,v])=>[l,v.filter(k=>!(g(c,"marks")[l]||[]).includes(k))]).filter(([,v])=>v.length); if(marks.length) patch.markAdd=Object.fromEntries(marks);
   return patch;
 }
 export const emptyPatch=p=>Object.values(p).every(v=>!(Array.isArray(v)?v.length:Object.keys(v).length));

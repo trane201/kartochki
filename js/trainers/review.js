@@ -9,7 +9,7 @@ import { setCleanup, alive } from "../state.js";
 import { safely } from "../errors.js";
 import { dayPortion, newToday, recordAnswer, statsReady, streak } from "../stats.js";
 import { autoSay, canSpeak, langFor, speak, spkBtn } from "../tts.js";
-import { SB, bindSeg, fitTop, gearBtn, groupSettings, hasCJK, noteHtml, openSheet, seg, starHtml, topLink, wireStar } from "../ui.js";
+import { SB, bindSeg, fitTop, gearBtn, groupSettings, hasCJK, noteHtml, openGear, seg, starHtml, topLink, wireStar } from "../ui.js";
 import { $, $$, NEW_PER_DAY, app, esc, fmtDay, plural, shuffle, today, sheetOpen } from "../util.js";
 
 /* ---------- Режим «Повторение» (интервальное) ---------- */
@@ -61,7 +61,7 @@ export function viewReview(deck){
     const front=rev?`<div>${esc(c.d)}</div>`:`<div><div${termCls(c.t)}>${hz(c.t,c.kind)}</div>${settings.pron==="front"?pronHtml(c):""}</div>`;
     if(settings.decomp&&!HANZI&&hasCJK([c])) { const lv=alive(); loadHanzi().then(()=>{ if(lv()&&queue[0]===c&&!shown) show(); }); }
     const back=`<div><div style="font-size:${[...c.t].length<=3?"1.8em":".8em"}">${hz(c.t,c.kind)}</div>${c.p?`<div class="pron" style="margin:4px 0 14px">${pHtml(c)}</div>`:`<div style="height:12px"></div>`}<div>${esc(c.d)}</div>${noteHtml(c)}${decompHtml(c,deck)}</div>`;
-    app.innerHTML=`<div class="study-top">${topLink(deck)}<span class="row" style="gap:4px">${starHtml(deck.isStar(c))}<span class="muted small" data-short="${queue.length}${sched?"":" · нов."}">осталось ${queue.length}${sched?"":" · новая"}</span>${gearBtn()}</span></div>
+    app.innerHTML=`<div class="study-top">${topLink(deck)}<span class="row" style="gap:4px">${starHtml(deck,c)}<span class="muted small" data-short="${queue.length}${sched?"":" · нов."}">осталось ${queue.length}${sched?"":" · новая"}</span>${gearBtn()}</span></div>
       <div class="flip noanim" id="card"><div class="inner">
         <div class="face front"><span class="hint">${sched?(rev?"Вспомните "+labels(c.kind).t:"Вспомните ответ"):"Новая карточка"}</span>${rev?"":spkBtn(c)}${front}${zhHan(c)&&!rev?hwBtn():""}</div>
         <div class="face back"><span class="hint">Ответ</span>${spkBtn(c)}${back}${zhHan(c)?hwBtn():""}</div></div></div>
@@ -71,7 +71,7 @@ export function viewReview(deck){
     requestAnimationFrame(()=>$("#card")?.classList.remove("noanim"));
     if(!rev) autoSay(c);
     fitTop(); wireStar($(".study-top .starb"),deck,c);
-    $("#gear").onclick=()=>openSheet(reviewSettings);
+    $("#gear").onclick=()=>openGear(deck,reviewSettings);
     $("#card").onclick=reveal; $("#sh").onclick=reveal;
   }
   function reviewSettings(root,redraw){   // шестерёнка: вид карточки обновляется сразу, оценки и очередь сохраняются

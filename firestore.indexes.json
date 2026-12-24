@@ -5,6 +5,8 @@
     { "collectionGroup": "progress", "fieldPath": "fsrs", "indexes": [] },
     { "collectionGroup": "progress", "fieldPath": "miss", "indexes": [] },
     { "collectionGroup": "progress", "fieldPath": "missAt", "indexes": [] },
+    { "collectionGroup": "progress", "fieldPath": "marks", "indexes": [] },
+    { "collectionGroup": "meta", "fieldPath": "pairs", "indexes": [] },
     { "collectionGroup": "meta", "fieldPath": "days", "indexes": [] },
     { "collectionGroup": "meta", "fieldPath": "daily", "indexes": [] }
   ]
