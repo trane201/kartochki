@@ -37,8 +37,10 @@ paths:
 | `store.js` | `demoStore()`, `firebaseStore()` (живые подписки `live()`), `localProg`, `applyPatch`, кэш наборов `getSetC`, `moveGuestProgress`. Прогресс при чтении проходит `normProg` (`progfix.js`). |
 | `progfix.js` | Проверка и нормализация прогресса: `checkProg(raw, cardIds)` → `{p, issues}` (битая запись по карточке сбрасывается, остальное сохраняется; с `cardIds` - убираются записи по удалённым карточкам), `normProg` (при чтении, найденное - в `PROG_ISSUES`), `dupIds(cards)`. Без зависимостей. |
 | `errors.js` | Ошибки во время занятия: `installErrHandlers()` (window `error`/`unhandledrejection`), `reportErr(e, где)` - плашка `#errbar` «Произошла ошибка: …» и «Отправить разработчику» (`openFeedback({type, diag, text})` со сведениями `errReport`: ошибка, стек, карточка, вид вопроса, версия, прогресс по карточке), `setErrCtx({deck,q})`, `safely(где, fn)`. |
-| `stats.js` | Счётчики ответов (`stats`, `recordAnswer`, `flushStats`, `streak`), `loadStats`/`statsReady` (статистика с сервера + неотправленные ответы). |
-| `srs.js` | SM-2 (`nextSrs`) и FSRS (`fs*`, константы `FSRS_*`). |
+| `stats.js` | Счётчики ответов (`stats`, `recordAnswer`, `recordNew`, `recordCal`, `newToday`, `dayPortion`, `flushStats`, `streak`), `loadStats`/`statsReady` (статистика с сервера + неотправленные ответы). |
+| `srs.js` | Расписания SM-2 (`nextSrs`) и FSRS (`fs*`, константы `FSRS_*`), единый учёт ответа `applyAnswer`. |
+| `answers.js` | `answerBook()` - ответ по карточке для колод наборов и «Предложений»: расписания, ошибки, «знаю», «засчитать», сроки под кнопками. |
+| `calib.js` | Личная поправка интервалов FSRS по счётчикам ответов (`fitMult`, `calMult`, `calText`). |
 | `deck.js` | `loadDeck`, `cardKind`/`deckKinds`/`kindCards` (тип на карточках и в колоде), `progDue/isDue`, `forecast7`, `dueInfo`. |
 | `files.js` | Excel/CSV, разбор вставленного списка (`parseCards`). |
 | `import.js` | Импорт нескольких наборов: разбор текста с «#», таблиц, Quizlet, Anki (.txt, .apkg), план (`buildPlan`) и создание (`runPlan`), см. «Импорт наборов». |
@@ -65,7 +67,7 @@ paths:
 - Утилиты, настройки `settings` (localStorage `kartochki_settings`), пиньинь (тоны, цвета, сравнение `pinyinKey`), озвучка (`speechSynthesis`).
 - Хранилища: `demoStore()` (localStorage, когда нет ключа) и `firebaseStore()` (Auth по почте + Firestore с офлайн-кэшем). Общий интерфейс: `mySets, sharedSets, getSet, saveSet, deleteSet, getProgress, saveProgress, resetProgress, studying, removeStudying, getStats, saveStats, onChange, peekSet`.
 - Ленивая загрузка: `ts-fsrs` (`loadFSRS()`), шрифт прописи (CSS подключается при первом `hz()` с иероглифом), `hanzi.json`, xlsx, страницы и тренажёры (`import()`). После показа главной, когда браузер свободен, `prefetchLater()` (`router.js`) докачивает тренажёры, страницу набора и ts-fsrs (не на 2G и не при «экономии трафика»).
-- `loadDeck(ids, starOnly)` - колода из одного/нескольких наборов (`ids` через запятую или `all`) + личный прогресс; методы `isKnown/setKnown, srs/setSrs, isStar/toggleStar, miss`, сохранение - через `saver.js`.
+- `loadDeck(ids, starOnly)` - колода из одного/нескольких наборов (`ids` через запятую или `all`) + личный прогресс; методы `isKnown/setKnown, answer/recount, srs/fsrsState/isNew, isStar/toggleStar, miss`, сохранение - через `saver.js`.
 - Маршрутизация по хэшу: `#/`, `#/login`, `#/new`, `#/edit/ID`, `#/set/ID`, `#/stats`, `#/study/IDS/РЕЖИМ[/star]`, `#/numbers[/режим]`, `#/phrases[/go]`, `#/import`, `#/help[/раздел]` (без входа), `#/admin[/вкладка[/UID]]` (администратор; `#/feedback` → `#/admin/feedback`).
   Страницы - в таблице `PAGES` (`router.js`): функция, доступ (`all`/`auth`), восстановление прокрутки; незнакомый адрес - главная. `route()` ждёт страницу через `await` (иначе ошибка оставит вечную «Загрузку»); после каждого `await` в странице проверять `alive()`. `leaveGuard` - вопрос «уйти без сохранения?» (редактор; функция может вернуть свой текст вопроса - импорт).
 - Режимы (`viewStudy` → функция режима): `review` (интервальное повторение, упрощённый SM-2), `cards`, `test`, `write`, `listen`, `tones`, `match`, `exam`, `endless`.

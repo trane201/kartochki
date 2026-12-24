@@ -31,7 +31,8 @@ export function viewReview(deck){
         <p style="margin-top:0">К повторению сегодня: <b>${due.length}</b>${fresh.length?` · новых карточек: <b>${fresh.length}</b>`:""}</p>
         ${due.length+fresh.length>PORTIONS[0]?`<label>Сколько карточек за раз</label>${seg({size:String(sizeN())},"size",sizes().map(v=>[String(v),v===ALL?"Все":String(v)]))}`:""}
         ${fresh.length?`<label>Сколько новых добавить</label>${seg({n:String(newCount())},"n",news().map(v=>[String(v),v===fresh.length?`Все (${v})`:String(v)]))}`:""}
-        ${fresh.length&&late()&&newN==null?`<p class="muted small" id="latenote">Накопилось много повторений - сначала разберите их, а новые карточки добавьте потом.</p>`:""}
+        ${fresh.length&&late()&&newN==null?`<p class="muted small" id="latenote">Накопилось много повторений - сначала разберите их, а новые карточки добавьте потом.</p>`
+          :fresh.length&&!newCount()&&newN==null?`<p class="muted small" id="newnote">Сегодня вы уже начали ${plural(newToday(),"новую карточку","новые карточки","новых карточек")}. Хотите ещё - выберите, сколько добавить.</p>`:""}
         <label>Что показывать сначала</label>${seg(settings,"revFront",[["t",labels(deck.kind).T],["d",labels(deck.kind).D]])}
         <p class="muted small">Сайт показывает карточку в тот день, когда вы вот-вот её забудете: трудные - чаще, лёгкие - через всё более длинные промежутки. Достаточно заниматься понемногу каждый день.</p>
         <button class="btn primary" id="go" ${portionN()?"":"disabled"}>Начать (${portionN()})</button></div>`;
