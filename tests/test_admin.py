@@ -121,7 +121,7 @@ async def main():
             # 5. страница входа: что видит администратор
             ctx, pg = await device(browser, url, base())
             await pg.goto(url + "#/login"); await pg.wait_for_selector("#privacy")
-            check("Содержимое ваших наборов он не просматривает" in await pg.inner_text("#privacy"), "на странице входа - что видит администратор")
+            check("ваши наборы и правила вместе с содержимым" in await pg.inner_text("#privacy"), "на странице входа - что видит администратор")
             await ctx.close()
         await browser.close()
     sys.exit(check.finish("ИТОГ (администратор и доступ)"))

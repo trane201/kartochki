@@ -221,6 +221,9 @@ async def part_guard(p, b, url):
       document.querySelector(".opt[data-k='1']").scrollIntoView({block:'center'}); c(...mid(document.querySelector(".opt[data-k='1']"))); await new Promise(r=>setTimeout(r,700)); const p=mid(document.querySelector('.optnx')), q=document.querySelector('#qp').__q; c(...p); const nq=document.querySelector('#qp').__q!==q; c(...p); const no=!document.querySelector('#nx');
       await new Promise(r=>setTimeout(r,400)); c(...mid(document.querySelector(".opt[data-k='1']"))); return [nq,no,!!document.querySelector('#nx')]; }""")
     check(r == [True, True, True], f"двойное нажатие на стрелку не отвечает на следующий вопрос {r}"); await next_real(pg, "#nx")
+    r = await pg.evaluate("""()=>{ const o=()=>document.querySelector(".opt[data-k='1']"), c=()=>{ const b=o().getBoundingClientRect(); o().dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1,clientX:b.x+9,clientY:b.y+9})); return !!document.querySelector('#nx'); };
+      const a=c(); document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); return [a,!document.querySelector('#nx'),c()]; }""")
+    check(r == [True, True, True], f"касание, Enter и сразу касание того же места - ответ принят {r}"); await pg.keyboard.press("Enter"); await settle(pg)
     q = await pg.evaluate(CARD); await pg.keyboard.press("1"); await pg.keyboard.press("Enter"); await settle(pg)
     check(await pg.evaluate(CARD) != q, "клавиша варианта и сразу Enter - следующий вопрос без задержки")
     await pg.click(".opt >> nth=0"); await settle(pg)

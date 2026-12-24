@@ -195,7 +195,7 @@ export function runQuiz(deck,cfg){
   const live=alive();
   let i=0, q=null, answered=false, selK=null, right=0, done=false, guardT=0, tap=null, dbl=null;
   // второе из двух быстрых нажатий («Далее», стрелка, оценка) приходится на то же место уже нового вопроса: ответом его не считаем
-  const onTap=e=>{ if(!(e.detail>0)) return; const t=performance.now();
+  const onTap=e=>{ if(!(e.detail>0)){ tap=null; return; } const t=performance.now();
     if(dbl&&t-dbl.t<TAP_GUARD_MS&&Math.hypot(e.clientX-dbl.x,e.clientY-dbl.y)<TAP_NEAR_PX&&app.contains(e.target)){ e.preventDefault(); e.stopPropagation(); return; }
     tap={x:e.clientX,y:e.clientY,t}; };
   const wrong=[], log=[];
@@ -345,7 +345,7 @@ export function runQuiz(deck,cfg){
   function next(){ if(!answered) return; i++; show(); }
   function finish(){ if(done) return; done=true; document.removeEventListener("click",onTap,true); setErrCtx(null); if(quizKey){ document.removeEventListener("keydown",quizKey); quizKey=null; } flushSaves(); cfg.onFinish({right,total:log.length,wrong,log}); }
   if(quizKey) document.removeEventListener("keydown",quizKey);
-  quizKey=e=>{
+  quizKey=e=>{ tap=null;   // вопрос, открытый клавишей, от касаний не защищаем
     if(!q||done||sheetOpen()||e.target.matches("textarea,select")) return;
     if(e.target.matches("input")&&!(answered&&e.key==="Enter")) return;
     if(e.code==="Space"&&q.say==="listen"&&!answered){ e.preventDefault(); speak(q.card.t,sayLang(q.card),true); return; }
