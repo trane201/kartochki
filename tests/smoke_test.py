@@ -643,14 +643,14 @@ async def run(browser, name, viewport, mobile):
     await setbeta(False)
     fs_lines = "水=shuǐ — вода\n火=huǒ — огонь\n山=shān — гора\n口=kǒu — рот\n日=rì — солнце\n月=yuè — луна"
     sid_f = await mkset("FSRS", fs_lines)
-    # бета выключена: ответы в тесте пишут fsrs{}, а srs{} - нет (как раньше)
+    # ответ в любом тренажёре обновляет оба расписания, какой бы режим ни был включён
     await pg.evaluate("localStorage.setItem('kartochki_test_opts', JSON.stringify({dir:'td',n:'all'}))")
     await pg.goto(URL + "#/"); await pg.goto(URL + f"#/study/{sid_f}/test"); await settle(pg); await pg.click("#go"); await settle(pg)
     for k in range(3):
         await pg.click(".opt >> nth=0"); await pg.wait_for_timeout(50); await pg.click("#nx"); await pg.wait_for_timeout(50)
     await pg.goto(URL + "#/"); await settle(pg)
     pf = await progof(sid_f)
-    check(len(pf.get("fsrs", {})) == 3 and not pf.get("srs"), f"[{name}] FSRS: ответы в тесте пишут fsrs{{}}, srs{{}} не трогают при выключенной бете ({len(pf.get('fsrs', {}))}, srs={pf.get('srs')})")
+    check(len(pf.get("fsrs", {})) == 3 and set(pf["fsrs"]) == set(pf.get("srs", {})), f"[{name}] ответы в тесте обновляют оба расписания - fsrs{{}} и srs{{}} ({len(pf.get('fsrs', {}))}, srs={pf.get('srs')})")
     one = next(iter(pf["fsrs"].values()))
     check(all(k in one for k in ["due", "stab", "diff", "reps", "lapses", "state", "last"]), f"[{name}] FSRS: компактное состояние карточки ({sorted(one)})")
     # «Повторение» обновляет оба расписания
@@ -659,7 +659,8 @@ async def run(browser, name, viewport, mobile):
     await pg.goto(URL + "#/"); await settle(pg)
     pf2 = await progof(sid_f)
     both = [k for k in pf2.get("srs", {}) if k in pf2.get("fsrs", {})]
-    check(len(pf2.get("srs", {})) == 1 and len(both) == 1, f"[{name}] FSRS: «Повторение» обновляет и srs{{}}, и fsrs{{}}")
+    ch = lambda f: [k for k in both if pf2[f][k] != pf[f].get(k)]
+    check(3 <= len(both) <= 4 and len(ch("srs")) == 1 and ch("srs") == ch("fsrs"), f"[{name}] «Повторение» обновляет и srs{{}}, и fsrs{{}} одной карточки ({ch('srs')}, {ch('fsrs')})")
     # включение и выключение беты прогресс не теряет
     await pg.goto(URL + "#/"); await settle(pg)
     await pg.click(".betatog .sw"); await settle(pg)

@@ -262,7 +262,7 @@ async def part_dates(b, url):
     while await answer_q(pg, lambda c: True): pass
     await pg.evaluate("location.hash='#/'"); sv = await wait_server(pg, lambda s: sum(d["n"] for d in s.get(f"users/{UA}/meta/stats", {}).get("days", {}).values()) == 6 and len(s.get(P, {}).get("fsrs", {})) == 6)
     d = sv.get(f"users/{UA}/meta/stats", {}).get("days", {})
-    check(d.get("2026-05-10") == {"n": 2, "ok": 2} and d.get("2026-05-11") == {"n": 4, "ok": 4}, f"полночь во время занятия: ответы разнесены по дням {d}")
+    check(d.get("2026-05-10") == {"n": 2, "ok": 2, "nw": 2} and d.get("2026-05-11") == {"n": 4, "ok": 4, "nw": 4}, f"полночь во время занятия: ответы разнесены по дням {d}")
     check(len(sv[P]["fsrs"]) == 6 and not pg.errs, f"полночь во время занятия: прогресс по всем карточкам, ошибок нет {pg.errs[:1]}")
     # часы переведены назад на два дня: занятие идёт, дата последнего повторения не в будущем
     await set_clock(pg, "2026-05-09T12:00:00+03:00"); await pg.reload(); await start(pg, url, "#/study/s1/test")
@@ -414,7 +414,8 @@ async def part_ends(b, url):
             await pg.evaluate("""()=>{ const T=window.__pairs=%s; const all=[...document.querySelectorAll('.mt')]; for(const c of T){ const f=x=>all.find(b=>b.innerText.split('\\n').some(l=>l.trim()===x)); f(c[0]).click(); f(c[1]).click(); } }""" % json.dumps([[c["t"], c["d"]] for c in small["sets/s1"]["cards"]]))
         else:
             while await answer_q(pg, lambda c: True): pass
-        sv = await wait_server(pg, done, 2); check(done(sv), f"{mode}: на итоге всё уже сохранено ({len(sv.get(P, {}).get('fsrs', {}))} карточек, {total(sv)} ответов) {pg.errs[:1]}")
+        ok = done if mode != "match" else lambda s: total(s) >= 6 and not s.get(P, {}).get("fsrs") and not s.get(P, {}).get("srs")   # «Подбор» расписание не меняет
+        sv = await wait_server(pg, ok, 2); check(ok(sv), f"{mode}: на итоге всё уже сохранено ({len(sv.get(P, {}).get('fsrs', {}))} карточек, {total(sv)} ответов) {pg.errs[:1]}")
         await ctx.close()
     for what, js in (("свернули приложение", "Object.defineProperty(document,'hidden',{get:()=>true}); document.dispatchEvent(new Event('visibilitychange'))"), ("ушли на главную", "location.hash='#/'")):
         if "главную" in what:   # все 6 карточек к повторению: после трёх верных ответов должно остаться 3
@@ -468,7 +469,7 @@ async def part_marks(b, url):
     ctx, pg = await device(b, url, base, user=A); await open_page(pg, url, "#/", ".setcard"); await open_page(pg, url, "#/study/s1/write", "#go"); await pg.click("#go"); await pg.wait_for_selector("#ans")
     c = await pg.get_attribute("#qp", "data-c"); await pg.fill("#ans", "zzz"); await pg.click("#chk"); await pg.click("#ovr"); await pg.evaluate("location.hash='#/'")
     sv = await wait_server(pg, lambda s: s.get(f"users/{UA}/meta/stats", {}).get("days") and P in s); d = list(sv[f"users/{UA}/meta/stats"]["days"].values()); p = sv[P]
-    check(d == [{"n": 1, "ok": 1}] and not p.get("miss", {}).get(c) and p["fsrs"][c]["reps"] == 1 and p["fsrs"][c]["lapses"] == 0, f"«засчитать»: один верный ответ, а не два {d} {p.get('miss')}")
+    check(d == [{"n": 1, "ok": 1, "nw": 1}] and not p.get("miss", {}).get(c) and p["fsrs"][c]["reps"] == 1 and p["fsrs"][c]["lapses"] == 0, f"«засчитать»: один верный ответ, а не два {d} {p.get('miss')}")
     await ctx.close()
 
     # гость занимался набором по ссылке, потом вошёл: в аккаунт переходит всё, более свежее в аккаунте не затирается

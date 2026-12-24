@@ -1,8 +1,8 @@
-// Расписания: SM-2 (nextSrs), перенос в FSRS (fsFromSm2), оценка ответа, FSRS на случайных ответах
+// Расписания: SM-2 (nextSrs), перенос между SM-2 и FSRS. Учёт ответа (applyAnswer) - answers.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SEED, at, mod, random } from "./env.mjs";
-const S = await mod("srs.js"), U = await mod("util.js"), { normProg } = await mod("progfix.js");
+const S = await mod("srs.js"), U = await mod("util.js");
 const DAY = 864e5, ZONES = ["Pacific/Honolulu", "America/New_York", "UTC", "Europe/Moscow", "Asia/Shanghai", "Asia/Vladivostok", "Pacific/Apia"];
 
 test("SM-2: интервалы и лёгкость - как договорено", () => {
@@ -50,27 +50,12 @@ test("SM-2 → FSRS: последнее повторение не в будущ�
   }
 });
 
-test("оценка ответа для FSRS", () => {
-  const f = S.fsRating;
-  assert.equal(f(false, 500, "choice"), 1); assert.equal(f(true, 500, "choice", true), 2);
-  assert.deepEqual([2999, 3000, 10000, 10001].map(ms => f(true, ms, "choice")), [4, 3, 3, 2]);
-  assert.deepEqual([5999, 6000, 20000, 20001].map(ms => f(true, ms, "write")), [4, 3, 3, 2]);
-});
-
-test(`FSRS на случайных и исправленных после порчи записях: не падает, повторение не в будущем (зерно ${SEED})`, () => {
-  const r = random(), f = S.fsrsApi(); assert.ok(f, "ts-fsrs загружена");
-  for (let k = 0; k < 1500; k++) {
-    let ms = Date.UTC(2026, r.int(0, 11), r.int(1, 28), r.int(0, 23), r.int(0, 59)), x = null; const tz = r.pick(ZONES);
-    for (let n = 0; n < 8; n++) {
-      if (x && r.next() < .3) {   // запись «испортилась»: сбилось одно поле - дальше как в сайте, через нормализацию при чтении
-        const bad = { ...x, [r.pick(["due", "stab", "diff", "last", "step", "reps", "lapses", "state"])]: r.pick([null, NaN, -5, "x", ms + 5 * DAY, undefined]) };
-        x = at(ms, tz, () => normProg({ known: [], fsrs: { c: bad } }).fsrs.c) || null;
-      }
-      const rating = r.int(1, 4);
-      at(ms, tz, () => { const now = new Date(); x = S.fsFromCard(f.next(x ? S.fsToCard(x) : globalThis.FSRS.createEmptyCard(now), now, rating).card); });
-      assert.ok(x.last <= ms, "последнее повторение не позже ответа"); assert.ok(x.due >= ms, "срок - не раньше ответа");
-      assert.ok(x.stab > 0 && x.diff >= 1 && x.diff <= 10 && [1, 2, 3].includes(x.state), JSON.stringify(x));
-      ms += r.pick([1e3, 6e5, DAY / 2, DAY, 3 * DAY, 40 * DAY, -36e5]);   // в том числе часы перевели назад
-    }
-  }
+test("FSRS → SM-2 на лету: тот же день повторения, интервал - сколько ждали, новая и забытая - с начала", () => {
+  const now = Date.now(), T = U.today(), x = { due: now + 6 * DAY, stab: 10, diff: 5, reps: 4, lapses: 1, state: 2, last: now - 4 * DAY, step: 0 };
+  assert.deepEqual(S.smFromFs(x), { reps: 4, int: 10, ease: 2.5, lapses: 1, due: T + 6 });
+  assert.deepEqual(S.smFromFs({ ...x, state: 3, due: now }), { reps: 0, int: 0, ease: 2.5, lapses: 1, due: T });
+  assert.equal(S.smFromFs({ ...x, diff: 9 }).ease, 1.3); assert.equal(S.smFromFs({ ...x, diff: 1 }).ease, 2.5);
+  const p = { srs: { a: { reps: 2, int: 3, ease: 2.5, lapses: 0, due: T } }, fsrs: { b: x } };
+  assert.ok(S.progFs(p, "a").stab === 3 && S.progSm(p, "b").int === 10 && S.progFs(p, "c") === null && S.progSm(p, "c") === null);
+  assert.deepEqual(["a", "b", "c"].map(id => S.isNewCard(p, id)), [false, false, true]);
 });

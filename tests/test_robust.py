@@ -343,9 +343,9 @@ async def part_morning(p, wk, url):
             pg.warns.clear(); pg.errs.clear()
             n, stuck = await run30(pg, url, "test")
             check(n >= 30 and not stuck, f"[{name}] «Тест» ({'научный' if beta else 'обычный'} режим) после ответов SM-2 этим утром: 30 ответов, «Далее» каждый раз")
-            await fs_ok(pg, f"[{name}] «Тест» ({'научный' if beta else 'обычный'})", 2)
+            await fs_ok(pg, f"[{name}] «Тест» ({'научный' if beta else 'обычный'})", 1)   # сегодня уже ответили верно - повторный верный ответ расписание не меняет
         if tz != "Asia/Vladivostok": await ctx.close(); continue
-        # ежедневный тест: первый ответ пишет SM-2, затем тот же ответ - FSRS (перенос из только что записанного SM-2)
+        # ежедневный тест: ответ пишет оба расписания
         await setup(pg, url, {"known": []}); pg.warns.clear(); pg.errs.clear()
         await nav(pg, "#/daily", "#go"); await pg.tap("#go"); await pg.wait_for_timeout(300)
         for _ in range(8):
