@@ -5,7 +5,7 @@ CLS (прыжки страницы) и задачи дольше 50 мс. Fireba
 
     python tests/test_vitals.py            # таблица замеров
     python tests/test_vitals.py 1          # один прогон вместо трёх (быстрая проверка)
-    python tests/test_vitals.py --check    # то же + проверка пределов: LCP 2,5 с, INP 200 мс, CLS 0,1
+    python tests/test_vitals.py --check    # то же + проверка пределов (.claude/rules/speed.md): первый запуск, повторный, INP, CLS
 """
 import asyncio, json, shutil, statistics, sys
 from playwright.async_api import async_playwright
@@ -14,7 +14,8 @@ from test_perf_fb import UID, new_iphone, site_copy
 
 check = Checks()
 RUNS = next((int(a) for a in sys.argv[1:] if a.isdigit()), 3)
-LIMITS = {"LCP": 2500, "INP": 200, "CLS": 0.1}
+FIRST_BASE = 6330   # LCP первого запуска прошлой версии (2.9), мс; новая может быть медленнее на 0,5 с
+LIMITS = {"Первый запуск": FIRST_BASE + 500, "Повторный запуск": 1500, "INP": 200, "CLS": 0.1}
 
 OBSERVE = """
 window.__v={lcp:0,cls:0,ev:[],long:[],at:[]};
@@ -105,7 +106,7 @@ async def main():
         lcp = med(r["LCP"]) if "запуск" in name else None; inp = med(r["INP"]); cls = med(r["CLS"]); n = med([len(x) for x in r["long"]]); mx = med([max(x or [0]) for x in r["long"]])
         print(f"| {name} | {f'{lcp:.0f} мс ({r[chr(101) + chr(108)]})' if lcp else '-'} | {f'{inp:.0f} мс' if inp else '-'} | {cls:.3f} | {n:.0f}, {mx:.0f} мс |")
         if "--check" in sys.argv:
-            if lcp: check(lcp <= LIMITS["LCP"], f"{name}: LCP {lcp:.0f} мс - до {LIMITS['LCP']}")
+            if lcp: check(lcp <= LIMITS[name], f"{name}: LCP {lcp:.0f} мс - до {LIMITS[name]}")
             if inp: check(inp <= LIMITS["INP"], f"{name}: INP {inp:.0f} мс - до {LIMITS['INP']}")
             check(cls <= LIMITS["CLS"], f"{name}: CLS {cls:.3f} - до {LIMITS['CLS']}")
     sys.exit(check.finish("скорость на больших данных"))
