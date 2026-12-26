@@ -1,3 +1,4 @@
+import { uniteReview } from "../daily.js";
 import { labels } from "../kinds.js";
 import { betaOn, byUrgency, isDue, nextDueDay } from "../deck.js";
 import { HANZI, decompHtml, hasPron, hwBtn, hz, loadHanzi, pronHtml, termCls, zhHan } from "../hanzi.js";
@@ -15,6 +16,7 @@ import { $, $$, NEW_PER_DAY, app, esc, fmtDay, plural, shuffle, today, sheetOpen
 /* ---------- Режим «Повторение» (интервальное) ---------- */
 const PORTIONS=[20,40], ALL=1e6;   // карточек за раз; ещё - обычное для пользователя число (dayPortion)
 export function viewReview(deck){
+  if(deck.idsStr==="all"&&!deck.starOnly&&!deck.copies) uniteReview(deck);   // все наборы: одно слово - один раз, ответ обновляет все копии
   const t=today();
   const beta=betaOn(deck);
   // очередь: due - к повторению, самые срочные первыми; fresh - новые. Занятие идёт порциями по size карточек

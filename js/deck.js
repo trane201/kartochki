@@ -83,8 +83,14 @@ const smOf=(deck,c)=>deck&&typeof deck.srs==="function"?deck.srs(c)||null:null;
 // подошёл ли срок карточки: в бета-режиме - по FSRS, иначе - по SM-2 (p - прогресс набора)
 export const progDue=(p,id,t=today())=>{ if(settings.beta){ const x=progFs(p,id); return !!x&&fsDay(x.due)<=t; } const r=progSm(p,id); return !!r&&r.due<=t; };
 export const isDue=(deck,c,t=today())=>{ if(betaOn(deck)){ const x=fsOf(deck,c); return !!x&&fsDay(x.due)<=t; } const r=smOf(deck,c); return !!r&&r.due<=t; };
+// срок карточки (номер дня); новая - null
+export const dueDay=(deck,c,B=betaOn(deck))=>{ const x=B?fsOf(deck,c):smOf(deck,c); return x?(B?fsDay(x.due):x.due):null; };
+/* Одно слово в нескольких наборах (тип + термин) в «Повторении», ежедневном тесте и счётчиках - один раз.
+   addDue - слова набора s, которым пора повториться (подошёл срок любой копии), в общий Set words */
+export const wordKey=(kind,t)=>kind+"\u0001"+String(t).trim();
+export function addDue(words,s,pr,t){ let kind=null; for(const c of s.cards) if(progDue(pr,c.id,t)) words.add(wordKey(kind??=setKind(s),c.t)); }
 // день следующего повторения (после сегодня, after=true - строго позже сегодняшнего дня) - по тому же расписанию, что и отбор
-export const nextDueDay=(deck,after)=>{ const t=today(), ds=deck.cards.map(c=>{ const B=betaOn(deck), x=B?fsOf(deck,c):smOf(deck,c); return x?(B?fsDay(x.due):x.due):null; })
+export const nextDueDay=(deck,after)=>{ const t=today(), B=betaOn(deck), ds=deck.cards.flatMap(c=>[c,...(deck.copies?deck.copies(c):[])]).map(c=>dueDay(deck,c,B))
   .filter(x=>x!=null&&(!after||x>t)); return ds.length?Math.min(...ds):null; };
 // прогноз на 7 дней (бета): сколько карточек подойдёт в каждый день; просроченные - в «сегодня»
 export function forecast7(list){ const t=today(), out=Array(7).fill(0); list.forEach(x=>{ if(!x) return; const d=Math.max(0,fsDay(x.due)-t); if(d<7) out[d]++; }); return out; }
