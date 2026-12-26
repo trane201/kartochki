@@ -10,7 +10,7 @@ import { ALL, hasList, loadLists, starCounter, starLists } from "../stars.js";
 import { statsReady } from "../stats.js";
 import { PH_PROG, getSetC, localProg, mySetsC, sharedSetsC } from "../store.js";
 import { ALL_MODES, STAR_MODES, betaToggle, demoNote, loading, starPanel, tipBtn, wireStarPanel } from "../ui.js";
-import { $, $$, SEARCH_MAX, app, errText, esc, plural, toast, today } from "../util.js";
+import { $, $$, SEARCH_MAX, app, errText, esc, homeNums, plural, toast, today } from "../util.js";
 
 /* ---------- Главная ---------- */
 export let homeSel=null, homeGm=null, homeGs="";   // homeSel: null - обычный режим, Set - выбор наборов; homeGm - режим, homeGs - какие карточки: "" - все, ALL или id списка звёздочек
@@ -26,10 +26,16 @@ export async function viewHome(fromRoute){
   app.innerHTML=homeHtml(x);
   bindRemove(); wireSelection(x); wireStarPanel("all",x.stars);
   if(keepY) window.scrollTo(0,keepY);
-  bindFootLinks(); wireHome(x);
+  bindFootLinks(); wireHome(x); if(!store.demo) setTimeout(()=>{ if(lv()) fillLinks(x); },0);
   // приветствие (один раз) или «Что нового» - только на главной, когда она показана
   if(fromRoute&&!homeSel) import("../onboard.js").then(m=>{ if(lv()) m.maybeOnboard({hasSets:x.mine.length>0,hasShared:x.shared.length>0}); }).catch(e=>console.warn("приветствие",e));
 }
+/* Что загружается уже после показа главной: пары «Что я путаю». До загрузки - числа, сохранённые на устройстве */
+const PAIRS_MIN=3;   // строка на главной - только если пар накопилось
+const linksHtml=()=>{ if(store.demo) return ""; const n=homeNums(user.uid).mix||0;
+  return `<div class="hlinks"><a href="#/mix" id="mixl"${n<PAIRS_MIN?" hidden":""}>Что я путаю: ${plural(n,"пара","пары","пар")}</a></div>`; };
+function fillLinks({mine,shared,avail}){ const uid=user.uid;
+  import("../pairs.js").then(m=>m.showPairs($("#mixl"),PAIRS_MIN,[...mine,...shared,...avail])).then(n=>{ if(n!=null) homeNums(uid,{mix:n}); }).catch(e=>console.warn("что с чем перепутано",e)); }
 const guestHtml=localSt=>`<div class="panel center" style="padding:32px 20px">
       <h1>Учите с карточками и тестами</h1>
       <p class="muted">Слова любого языка, термины, определения: вставьте список «слово - перевод», учите на телефоне и компьютере, делитесь ссылкой.</p>
@@ -48,7 +54,7 @@ async function loadHome(){
   const avail=otherSets.filter(Boolean), t=today(), stMap=Object.fromEntries(studying.map(x=>[x.id,x]));
   // китайские подсказки и «Числа по-китайски» - только если у пользователя есть китайские наборы (свои, открытые или изучаемые общие)
   const hasZh=[...mine,...avail,...shared.filter(x=>stMap[x.id])].some(x=>setKind(x)==="zh");
-  return {mine,shared,other,stMap,t,...countCards([...mine,...shared,...avail],stMap,t),
+  return {mine,shared,other,avail,stMap,t,...countCards([...mine,...shared,...avail],stMap,t),
     anySrs:studying.some(x=>(x.srs&&Object.keys(x.srs).length)||(settings.beta&&x.fsrs&&Object.keys(x.fsrs).length)),
     hasZh,anyZh:hasZh||shared.some(x=>setKind(x)==="zh"),phDue:phDueN(php,t),
     allIds:[...shared,...mine,...other.filter(s=>!s.gone)].map(s=>s.id),   // для «Выбрать все»
@@ -68,7 +74,7 @@ function homeHtml(x){
   return `${demoNote()}
     ${homeHeadHtml(x)}
     ${dueHtml(x)}
-    ${dailyTile()}${hasZh?numbersTile()+phrasesTile(phDue):""}${rulesTile()}
+    ${dailyTile()}${linksHtml()}${hasZh?numbersTile()+phrasesTile(phDue):""}${rulesTile()}
     ${starPanel(x.stars,STAR_MODES)}
     ${any?`<input type="search" id="q" aria-label="Поиск по всем карточкам" placeholder="Поиск по всем карточкам" style="margin-bottom:6px"><div id="sr"></div>`:""}
     ${setsHtml(x)}

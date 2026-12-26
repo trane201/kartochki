@@ -1,6 +1,7 @@
 import { emptyPatch, mergeProg } from "./progfix.js";
 import { restorePlan } from "./notes.js";
 import { route, softRefresh } from "./router.js";
+import { PAIR_DAYS } from "./pairs.js";
 import { applySettings, settings } from "./settings.js";
 import { alive, store } from "./state.js";
 import { MAIN, MAX_LISTS, addList, extraLists, loadLists, okListId, parseLists, starLists } from "./stars.js";
@@ -119,12 +120,14 @@ export function statsDiff(cur,old){
     const have=new Set(arr(obj(obj(cur.daily)[d]).runs).map(r=>r.t)), add=arr(obj(v).runs).filter(r=>isObj(r)&&!have.has(r.t)); if(add.length) daily[d]=add; }
   return {days,daily,cal};
 }
-// перепутанные пары: как статистика - остаётся большее число, повторное восстановление ничего не меняет
+/* Перепутанные пары: как статистика - остаётся большее число ошибок и более поздний счёт верных дней; повторное восстановление ничего не меняет */
 export function mixDiff(cur,old){
   const out={}, num=v=>Number.isFinite(v)&&v>0?Math.floor(v):0, term=v=>typeof v==="string"&&v.length>0&&[...v].length<=40;
   for(const v of Object.values(obj(old)).slice(0,MIX_MAX)){ if(!isObj(v)||!term(v.a)||!term(v.b)||v.a===v.b||!/^[a-z]{2,4}$/.test(v.k)) continue;
     const [a,b]=[v.a,v.b].sort(), key=a+"|"+b, c=obj(obj(cur)[key]), n=num(v.n)-num(c.n), at=Math.min(num(v.at),today());
-    if(n>0) out[key]={a,b,k:v.k,n,s:Math.max(0,Math.min(num(v.s),num(v.n))-num(c.s)),at:Math.max(at,num(c.at))}; }
+    const last=Math.max(at,num(c.at)), rd=Math.min(num(v.rd),today()), good=rd>num(c.rd)&&rd>last&&num(v.r)?{r:Math.min(num(v.r),PAIR_DAYS),rd}:{};
+    if(n>0) out[key]={a,b,k:v.k,n,s:Math.max(0,Math.min(num(v.s),num(v.n))-num(c.s)),at:last,...good};
+    else if(good.rd&&c.n) out[key]={a,b,k:v.k,n:0,s:0,...good}; }
   return out;
 }
 // в памяти - сразу: снимок с собственной записью приходит позже и сам страницу не обновляет

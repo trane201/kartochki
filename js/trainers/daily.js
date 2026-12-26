@@ -4,7 +4,8 @@ import { fsOf } from "../deck.js";
 import { HANZI, loadHanzi } from "../hanzi.js";
 import { PH_TYPES, makePhQ, phDaily, phOpt, phTypesFor } from "../phrases.js";
 import { ALG } from "../progfix.js";
-import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz, wrongTable, warmFeats } from "../quiz.js";
+import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz, wrongTable } from "../quiz.js";
+import { warmDeck } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { fsDay } from "../srs.js";
 import { store, alive } from "../state.js";
@@ -34,7 +35,7 @@ export function viewDaily(){
       <div id="betabox" data-sgroup>${SB.beta()}</div></div>`;
     groupSettings($(".panel",app),{prefix:true});
     $("#go").onclick=()=>runDaily(deck,plan);
-    warmFeats(deck.cards);
+    warmDeck(deck);
     bindSeg(settings,()=>{ saveSettings(); viewDaily(); },$("#betabox"));
   });
 }

@@ -6,7 +6,8 @@ import { STATS_SAVE_MS, dayStr, today } from "./util.js";
 /* stats: days{день:{n - ответов, ok - верных, nw - новых карточек}}, daily{день:{runs:[…]}}, cal - счётчики личной поправки (calib.js).
    statsPend - то, что ещё не отправлено на сервер: {days, cal, mix}. Всё уходит одной записью и только прибавлением (increment).
    mix - пары перепутанных карточек, отдельный документ meta/mix: pairs{"a|b":{a, b - термины по алфавиту, k - тип набора, n - сколько раз
-   перепутаны, s - из них при вводе и в «Подборе», at - день (номер)}}, не больше MIX_MAX пар. */
+   перепутаны, s - из них при вводе и в «Подборе», at - день последней ошибки (номер), r - в скольких днях потом различили верно, rd - последний
+   такой день}}, не больше MIX_MAX пар. Правила пар - pairs.js. */
 const noPend=()=>({days:{},cal:{},mix:{}});
 export let stats={days:{},daily:{}}, statsPend=noPend();
 export const setStats=v=>{ stats=v; };
@@ -21,8 +22,9 @@ export function recordAnswer(ok, fix){                    // fix - «засчи�
 // новая карточка (первый ответ по ней) и ответ для личной поправки: пишутся вместе с ответом, отдельной записи в базу нет
 export function recordNew(){ const d=dayStr(today()); bumpDay(stats.days,d,0,0,1); bumpDay(statsPend.days,d,0,0,1); saveSoon(flushStats,STATS_SAVE_MS); }
 export function recordCal(key,n,ok){ const k=ok?1:0; bumpCal(stats.cal||={},key,n,k); bumpCal(statsPend.cal,key,n,k); saveSoon(flushStats,STATS_SAVE_MS); }
-export function recordMix(x,y,k,sure,n){ const [a,b]=[x,y].sort(), key=a+"|"+b, m=statsPend.mix, c=m[key]||{a,b,k,n:0,s:0}; if(/^__.*__$/.test(key)) return;   // таких имён полей в базе не бывает
-  const v={...c,n:c.n+n,s:c.s+(sure?n:0),at:today()}; if(v.n||v.s) m[key]=v; else delete m[key]; saveSoon(flushStats,STATS_SAVE_MS); }
+// изменение пары p - {a,b,k}: в d числа n и s прибавляются, at, r и rd заменяются. Ошибка и её отмена («засчитать») до записи гасят друг друга
+export function pendMix(key,{a,b,k},{n=0,s=0,...d}){ const m=statsPend.mix, c=m[key]||{a,b,k,n:0,s:0}, v={...c,...d,n:c.n+n,s:c.s+s};
+  if(!v.n&&!v.s) delete v.at; if(v.n||v.s||v.rd) m[key]=v; else delete m[key]; saveSoon(flushStats,STATS_SAVE_MS); }
 export const newToday=()=>(stats.days[dayStr(today())]||{}).nw||0;   // сколько новых карточек сегодня уже начато
 /* Порция «Повторения» по умолчанию - медиана числа ответов в день за последние 14 дней (сегодняшний неполный день не считается),
    15-50, кратно 5. Меньше 3 дней с занятиями - 20. */

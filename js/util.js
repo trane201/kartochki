@@ -62,6 +62,8 @@ export const LS = {
   // false - не записалось (хранилище браузера заполнено или запрещено); для данных пользователя это проверяют и сообщают
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ console.warn("localStorage",k,e); return false; } }
 };
+// числа для главной, сохранённые на устройстве для пользователя: показываются сразу, пока свежие считаются в фоне. Удаляются при выходе (store.js)
+export const homeNums = (uid, patch) => { const k="kartochki_home_"+uid, v={...LS.get(k,{}),...patch}; if(patch) LS.set(k,v); return v; };
 export const tzMs = () => new Date().getTimezoneOffset()*6e4;
 export const today = () => Math.floor((Date.now()-tzMs())/864e5);              // номер текущего дня (локально)
 export const dayStr = n => new Date(n*864e5).toISOString().slice(0,10);         // номер дня -> "2026-11-24"

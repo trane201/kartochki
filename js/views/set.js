@@ -37,6 +37,7 @@ export async function viewSet(id){
   if(!own) store.saveProgress(id,{title:s.title,opened:Date.now()});
   app.innerHTML=topHtml(x)+modesHtml(x)+`<div id="stbox"></div>`+actionsHtml(x)+listHtml(x,first);
   wireVoice(x); wireStars(x); wireCards(x,first); wireActions(x);
+  if(user&&!store.demo) import("../pairs.js").then(m=>m.showPairs($("#mixl")));
 }
 
 /* ---------- Разметка ---------- */
@@ -64,6 +65,7 @@ function actionsHtml({id,deck,own,known,di}){ return `<div class="row">
       ${!own&&user?`<button class="btn" id="cp">Скопировать к себе</button>`:""}
       ${known||di.due||di.long||Object.keys(deck.progs[id].srs).length?`<button class="btn ghost" id="rp">Сбросить прогресс</button>`:""}
       ${own?`<button class="btn ghost danger" id="dl">Удалить</button>`:""}
+      <a class="btn ghost plain" href="#/mix" id="mixl" hidden></a>
     </div>
     <div class="row" style="margin-top:10px"><span class="muted small">Скачать набор:</span><button class="btn small" id="xx">Excel</button><button class="btn small" id="xc">CSV</button></div>`; }
 function listHtml(x,first){ const {deck,own,c0}=x; return `<div class="row" style="justify-content:space-between;align-items:flex-end"><h2>Все карточки</h2>${deck.kind==="en"&&canSpeak&&c0.voice?`<span class="small" id="envo">${seg(settings,"enVoice",[["en-US","US"],["en-GB","UK"]])}</span>`:""}${hasCJK(deck.cards)?`<label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="dcp" ${settings.decomp?"checked":""}> разбор иероглифов</label><label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="hwc" ${settings.hwMode!=="print"?"checked":""}> пропись</label>`:""}</div>

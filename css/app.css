@@ -548,3 +548,21 @@ mark.hl{background:var(--warn-soft);color:inherit;border-radius:3px;box-shadow:0
 #fb>*,.mx,#tippop,#upd,#errbar,#sheet .sheet-bg,#onb,details[open]>:not(summary){animation:appear var(--norm) var(--ease)}
 /* «Меньше движения» в настройках телефона: вид меняется сразу (в скриптах - calm() и anim() из util.js) */
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+/* ---------- «Что я путаю» (views/pairs.js): два слова рядом, строки колонок на одной высоте ---------- */
+.hlinks{display:flex;flex-wrap:wrap;gap:0 20px;margin:-6px 0 8px;padding:0 4px}
+.hlinks:not(:has(>:not([hidden]))){display:none}
+.hlinks a{font-size:15px;padding:9px 0}
+.btn.plain{color:var(--accent);font-weight:500}
+.pr-top{justify-content:space-between;flex-wrap:nowrap;gap:12px;margin:0 0 14px}
+.pair{margin-bottom:12px;padding:14px 12px 8px}
+.pr{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(4,auto);row-gap:2px;text-align:center}
+.pr-c{display:grid;grid-row:span 4;grid-template-rows:subgrid;min-width:0;padding:0 8px;overflow-wrap:break-word}
+.pr-c+.pr-c{border-left:1px solid var(--line)}
+.pr-t{font-size:32px;line-height:1.3;align-self:center}.pr-t.long{font-size:20px}
+.pr-p{font-size:17px;min-height:36px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap}.pr-p:empty{min-height:0}
+.pr-d{font-size:15px;hyphens:auto}
+.pr-x{font-size:15px;color:var(--muted);margin-top:8px}.pr-x .own{color:var(--accent);font-weight:600}.pr-x small{font-weight:400;font-size:12px}
+.pr-n{text-align:center;font-size:14px;margin:8px 0 0;color:var(--muted)}
+.pr-f{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;border-top:1px solid var(--line);padding:6px 0 0 4px}
+.pr-f .btn{flex:none;font-weight:500;color:var(--muted)}
+#fb .mx .pr-c+.pr-c{border-color:var(--mx-l)}
