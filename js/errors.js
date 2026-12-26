@@ -42,12 +42,8 @@ export function reportErr(e,where){
   const close=()=>{ bar.remove(); shown=0; document.body.style.paddingBottom=""; };
   bar.querySelector("#errsend").onclick=()=>{ close(); import("./feedback.js").then(m=>m.openFeedback({type:"bug",diag:true,text:"\n\n"+text})); };
   bar.querySelector("#errx").onclick=close;
-  // плашка не должна закрывать кнопки: место под ней внизу страницы, «Далее» (появится после ответа) - выше плашки
-  setTimeout(()=>{ if(!bar.isConnected) return;
-    const h=bar.getBoundingClientRect().height+24; document.body.style.paddingBottom=h+"px";
-    const nx=document.getElementById("nx"); if(!nx) return;
-    const r=nx.getBoundingClientRect(), top=bar.getBoundingClientRect().top;
-    if(r.bottom>top-8) window.scrollBy(0,r.bottom-top+16); },0);
+  // плашка не должна закрывать кнопки: место под ней внизу страницы; над закреплённой «Далее» её поднимает app.css
+  setTimeout(()=>{ if(bar.isConnected) document.body.style.paddingBottom=bar.getBoundingClientRect().height+24+"px"; },0);
 }
 // неперехваченные ошибки и отказы промисов - плашка только во время занятия
 export function installErrHandlers(){

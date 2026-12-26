@@ -2,7 +2,7 @@ export const firebaseConfig = window.FIREBASE_CONFIG || {};
 
 /* Версия сайта - поднимать при каждом выпуске (и добавлять запись в changelog.json). Из неё же - имя кэша service worker
    (sw.js регистрируется как sw.js?v=APP_VERSION: новая версия - новый service worker и новый кэш), «Что нового» и данные обратной связи. */
-export const APP_VERSION = "2.9";
+export const APP_VERSION = "3.0";
 // сравнение версий "1.10" > "1.9": >0 - a новее
 export const verCmp = (a, b) => { const x=String(a||"0").split(".").map(Number), y=String(b||"0").split(".").map(Number);
   for(let i=0;i<Math.max(x.length,y.length);i++){ const d=(x[i]||0)-(y[i]||0); if(d) return d; } return 0; };
@@ -19,18 +19,30 @@ export const STATS_SAVE_MS = 120000;        // то же для счётчико
 // список карточек на странице набора: первые строки - сразу, остальные - частями: на компьютере подряд в фоне, на телефоне -
 // когда до конца нарисованного осталось меньше SET_ROWS_SCREENS экранов (2000 строк подряд занимали бы телефон на несколько секунд)
 export const SET_ROWS_FIRST = 50, SET_ROWS_STEP = 50, SET_ROWS_PAUSE_MS = 16, SET_ROWS_SCREENS = 3;
+export const MIX_MAX = 300;                  // пар перепутанных карточек храним не больше, лишние - самые старые
 export const LOADING_SHOW_MS = 250;         // «Загрузка…» показывается, только если страница не открылась за это время
 export const SOFT_REFRESH_MS = 400;         // тихое обновление страницы после изменения данных - не чаще
 export const PREFETCH_DELAY_MS = 1500;      // через сколько после показа главной начинать фоновую предзагрузку
 export const SW_CHECK_DELAY_MS = 4000;      // проверка новой версии сайта - через столько после запуска (не мешая загрузке данных)
 export const SW_RECHECK_MS = 30*60*1000;    // и при возвращении в приложение, если оно было свёрнуто дольше
 export const $ = (s, r = document) => r.querySelector(s);
+// система просит меньше движения: без анимаций и плавной прокрутки
+export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+/* Лёгкие анимации (длительности и кривая - те же, что в app.css, --fast/--norm/--soft/--ease). Только transform и opacity; нажатий не ждут и не
+   задерживают. frames - кадры; при «меньше движения» ничего не происходит. */
+export const MOTION = {norm:200,soft:280,ease:"cubic-bezier(.2,.8,.2,1)"};
+export const anim = (el, frames, o={}) => { if(el&&el.animate&&!calm()) el.animate(frames,{duration:MOTION.soft,easing:MOTION.ease,...o}); };
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 export const app = $("#app");
 
-export function toast(msg, ms=2600){ const t=$("#toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove("on"),ms);
+// act {label, run} - кнопка в плашке (тогда она держится дольше)
+export function toast(msg, ms=2600, act=null){ const t=$("#toast"); t.textContent=msg; t.classList.toggle("act",!!act);
+  if(act){ const s=document.createElement("span"); s.textContent=msg; t.replaceChildren(s); const b=document.createElement("button"); b.type="button"; b.textContent=act.label; b.onclick=act.run; t.append(b); }
+  t.classList.add("on"); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove("on"),ms);
   t.onclick=()=>{ clearTimeout(toast.t); t.classList.remove("on"); }; }
+// тонкая иконка со скруглёнными концами: d - контур, label - подпись для VoiceOver
+export const icon=(d,label)=>`<svg class="ic" viewBox="0 0 24 24" ${label?`role="img" aria-label="${label}"`:'aria-hidden="true"'}><path d="${d}"/></svg>`;
 // нажатая кнопка переключателя: вид и состояние для VoiceOver - вместе
 export const onAttr = b => `class="${b?"on":""}" aria-pressed="${!!b}"`;
 export const setOn = (el, b) => { el.classList.toggle("on",!!b); el.setAttribute("aria-pressed",String(!!b)); };

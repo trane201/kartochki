@@ -1,10 +1,11 @@
 import { kindTts, setKind, setVoice } from "./kinds.js";
 import { settings } from "./settings.js";
 import { FSRS_LEECH, fsDay, fsRetr, progFs, progSm } from "./srs.js";
+import { ALL, MAIN, asSets, curList, hasList, inList, listName, loadLists } from "./stars.js";
 import { store, user, alive } from "./state.js";
 import { getSetC, mySetsC, saveProgressAs } from "./store.js";
 import { saveSoon } from "./saver.js";
-import { PROGRESS_SAVE_MS, STAR_SAVE_MS, app, plural, today } from "./util.js";
+import { PROGRESS_SAVE_MS, STAR_SAVE_MS, app, esc, plural, today } from "./util.js";
 
 /* ---------- Колода: один или несколько наборов + прогресс ---------- */
 export async function resolveIds(idsStr){
@@ -12,25 +13,28 @@ export async function resolveIds(idsStr){
   const [m,studying]=await Promise.all([mySetsC(),store.studying()]);
   return [...new Set([...m.map(s=>s.id),...studying.map(s=>s.id)])];
 }
-export async function loadDeck(idsStr, starOnly){
+// star - только отмеченные: "" - все карточки, ALL - из любого списка звёздочек, иначе - id списка (MAIN - основной)
+export async function loadDeck(idsStr, star=""){
   const lv=alive(), uid=user?user.uid:null;
-  const book=import("./answers.js"), ids=await resolveIds(idsStr);   // учёт ответа главной не нужен - грузится вместе с колодой
+  const book=import("./answers.js"), [ids]=await Promise.all([resolveIds(idsStr),loadLists()]);   // учёт ответа главной не нужен - грузится вместе с колодой
   book.catch(()=>{ /* ошибка загрузки - ниже, где он нужен */ });
   const sets=(await Promise.all(ids.map(id=>getSetC(id,ids.length>1)))).filter(Boolean);   // из нескольких наборов недоступные пропускаем
   if(!sets.length){ if(lv()) notFound(); return null; }
   const {answerBook}=await book, progs={}, own={}, dirty={};
   await Promise.all(sets.map(async s=>{ const p=await store.getProgress(s.id);
-    progs[s.id]={known:new Set(p.known||[]),srs:p.srs||{},fsrs:p.fsrs||{},miss:p.miss||{},missAt:p.missAt||{},starred:new Set(p.starred||[])}; own[s.id]=!!user&&s.ownerId===user.uid; }));
+    progs[s.id]={known:new Set(p.known||[]),srs:p.srs||{},fsrs:p.fsrs||{},miss:p.miss||{},missAt:p.missAt||{},...asSets(p)}; own[s.id]=!!user&&s.ownerId===user.uid; }));
   let cards=[]; sets.forEach(s=>{ const f=cardKind(s); s.cards.forEach(c=>cards.push({...c,sid:s.id,...f})); });
-  if(starOnly){ cards=cards.filter(c=>progs[c.sid].starred.has(c.id));
-    if(!cards.length){ if(lv()) app.innerHTML=`<p class="small"><a href="#/">← Назад</a></p><div class="panel">Отмеченных карточек нет. Отмечайте трудные карточки звёздочкой ☆ во время занятий или в списке карточек.</div>`; return null; } }
+  const back=sets.length===1&&idsStr!=="all"?`#/set/${sets[0].id}`:"#/";
+  if(star){ const known=star===ALL||hasList(star); cards=known?cards.filter(c=>inList(progs[c.sid],star,c.id)):[];
+    if(!cards.length){ if(lv()) app.innerHTML=`<p class="small"><a href="${back}">← Назад</a></p><div class="panel">${known?star===ALL||star===MAIN?"Отмеченных карточек нет.":`В списке «${esc(listName(star))}» пока нет карточек.`:"Этого списка больше нет."} Отмечайте трудные карточки звёздочкой ☆ во время занятий или в списке карточек.</div>`; return null; } }
   // dirty[sid] - что изменилось с последней записи; на сервер уходят только эти изменения
-  const mark=(sid,kind,id)=>{ const d=dirty[sid]||={known:new Set(),starred:new Set(),srs:new Set(),fsrs:new Set(),miss:new Set()}; d[kind].add(id); saveSoon(flushAll,kind==="starred"?STAR_SAVE_MS:PROGRESS_SAVE_MS); };
+  const mark=(sid,kind,id)=>{ const d=dirty[sid]||={known:new Set(),starred:new Set(),marks:new Set(),srs:new Set(),fsrs:new Set(),miss:new Set()}; d[kind].add(id); saveSoon(flushAll,kind==="starred"||kind==="marks"?STAR_SAVE_MS:PROGRESS_SAVE_MS); };
   // старые данные без missAt: такие ошибки просто не считаются «недавними»
   const flush=sid=>{ const d=dirty[sid]; delete dirty[sid];
     const p=progs[sid], s=sets.find(x=>x.id===sid), patch={};
     if(d.known.size){ patch.knownAdd=[...d.known].filter(x=>p.known.has(x)); patch.knownDel=[...d.known].filter(x=>!p.known.has(x)); }
     if(d.starred.size){ patch.starAdd=[...d.starred].filter(x=>p.starred.has(x)); patch.starDel=[...d.starred].filter(x=>!p.starred.has(x)); }
+    for(const x of d.marks){ const k=x.indexOf("|"), l=x.slice(0,k), id=x.slice(k+1), f=(patch[p.marks[l]&&p.marks[l].has(id)?"markAdd":"markDel"]||={}); (f[l]||=[]).push(id); }   // "список|карточка"
     for(const f of ["srs","fsrs"]){ const e=[...d[f]].filter(x=>p[f][x]).map(x=>[x,p[f][x]]); if(e.length) patch[f]=Object.fromEntries(e); }
     if(d.miss.size){ patch.miss=Object.fromEntries([...d.miss].map(x=>[x,p.miss[x]||0]));
       const at=[...d.miss].filter(x=>p.missAt[x]!=null); if(at.length) patch.missAt=Object.fromEntries(at.map(x=>[x,p.missAt[x]])); }
@@ -39,12 +43,15 @@ export async function loadDeck(idsStr, starOnly){
   const flushAll=()=>Object.keys(dirty).forEach(flush);
   const deck={
     ...answerBook(c=>progs[c.sid],(c,f)=>mark(c.sid,f,c.id),true),   // учёт ответа, расписания, ошибки, «знаю»
-    ids:sets.map(s=>s.id), sets, cards, ...deckKinds(cards), progs, idsStr, starOnly:!!starOnly, q:starOnly?"/star":"",
-    title: (idsStr==="all"?"Все наборы":sets.length===1?sets[0].title:plural(sets.length,"набор","набора","наборов"))+(starOnly?" · ★":""),
-    back: sets.length===1&&idsStr!=="all"?`#/set/${sets[0].id}`:"#/",
+    ids:sets.map(s=>s.id), sets, cards, ...deckKinds(cards), progs, idsStr, starOnly:!!star, q:star?star===ALL?"/star":"/star/"+star:"",
+    starList:star&&star!==ALL?star:null,   // занятие по списку: звёздочка относится к нему, иначе - к текущему списку
+    title: (idsStr==="all"?"Все наборы":sets.length===1?sets[0].title:plural(sets.length,"набор","набора","наборов"))+(star?" · ★"+(star===ALL?"":" "+listName(star)):""),
+    back,
     isKnown:c=>progs[c.sid].known.has(c.id),
-    isStar:c=>progs[c.sid].starred.has(c.id),
-    toggleStar(c){ const starred=progs[c.sid].starred, on=!starred.has(c.id); on?starred.add(c.id):starred.delete(c.id); mark(c.sid,"starred",c.id); return on; },
+    lists:!!user, starId:()=>deck.starList&&hasList(deck.starList)?deck.starList:curList(),   // lists - можно ли вести несколько списков (гость - только основной)
+    isStar:(c,l)=>inList(progs[c.sid],l||deck.starId(),c.id),
+    toggleStar(c,l=deck.starId()){ const p=progs[c.sid], at=l===MAIN?p.starred:p.marks[l]||=new Set(), on=!at.has(c.id); on?at.add(c.id):at.delete(c.id);
+      if(l===MAIN) mark(c.sid,"starred",c.id); else mark(c.sid,"marks",l+"|"+c.id); if(deck.onStar) deck.onStar(c); return on; },
     flushAll
   };
   return deck;

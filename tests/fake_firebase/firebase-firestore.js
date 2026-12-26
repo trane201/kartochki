@@ -22,6 +22,7 @@ async function net(op, target, fn) {
     const e = new Error("Failed to get document because the client is offline."); e.code = "unavailable"; throw e; }
   if (!connected) { connecting ||= sleep(2 * lat()).then(() => { connected = true; }); await connecting; }
   await sleep(lat());
+  if (window.__fsDeny && op !== "write" && target.includes(window.__fsDeny)) { const e = new Error("Missing or insufficient permissions."); e.code = "permission-denied"; throw e; }   // «правила базы не опубликованы»
   const r = fn(); const docs = r && r.__docs != null ? r.__docs : undefined;
   window.__fsLog.push({ op, target, src: "server", docs, t0, t1: performance.now() });
   return r;
@@ -49,14 +50,17 @@ export const arrayUnion = (...v) => ({ __op: "union", v });
 export const arrayRemove = (...v) => ({ __op: "remove", v });
 export const increment = n => ({ __op: "inc", n });
 export const serverTimestamp = () => ({ __op: "ts" });   // в поддельной базе - число мс
+export const deleteField = () => ({ __op: "del" });
+const canon = v => Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.keys(v).sort().map(k => [k, canon(v[k])]) : v;
+const same = (a, b) => a === b || (typeof a === "object" && JSON.stringify(canon(a)) === JSON.stringify(canon(b)));   // как в Firestore - по содержимому
 const plain = v => v && typeof v === "object" && !Array.isArray(v) && !v.__op;
 function resolve(base, v, top = false) {   // top - сам документ; пустой объект внутри него при merge стирает поле, как в настоящем Firestore
-  if (v && v.__op === "union") { const a = Array.isArray(base) ? base.slice() : []; v.v.forEach(x => { if (!a.includes(x)) a.push(x); }); return a; }
-  if (v && v.__op === "remove") return (Array.isArray(base) ? base : []).filter(x => !v.v.includes(x));
+  if (v && v.__op === "union") { const a = Array.isArray(base) ? base.slice() : []; v.v.forEach(x => { if (!a.some(y => same(x, y))) a.push(x); }); return a; }
+  if (v && v.__op === "remove") return (Array.isArray(base) ? base : []).filter(x => !v.v.some(y => same(x, y)));
   if (v && v.__op === "inc") return (typeof base === "number" ? base : 0) + v.n;
   if (v && v.__op === "ts") return Date.now();
   if (plain(v) && !top && !Object.keys(v).length) return {};
-  if (plain(v)) { const o = plain(base) ? { ...base } : {}; for (const [k, x] of Object.entries(v)) { if (x === undefined) continue; o[k] = resolve(o[k], x); } return o; }
+  if (plain(v)) { const o = plain(base) ? { ...base } : {}; for (const [k, x] of Object.entries(v)) { if (x === undefined) continue; if (x && x.__op === "del") { delete o[k]; continue; } o[k] = resolve(o[k], x); } return o; }
   return clone(v);
 }
 const applyTo = (base, data, merge) => merge ? resolve(base, data, true) : resolve(undefined, data, true);
@@ -120,7 +124,7 @@ export function onSnapshot(t, a, b, c) {
   window.__fsLog.push({ op: "onSnapshot", target: tkey(t), src: "listen", t0: performance.now(), t1: performance.now() });
   if (synced.has(tkey(t)) || (t.type === "doc" && t.path in cache)) setTimeout(() => l.emit(true), 3);
   const fetch = t.type === "doc" ? getDocFromServer(t) : getDocsFromServer(t);
-  fetch.then(() => l.emit(false), e => { if (!synced.has(tkey(t))) l.emit(true); if (err && e.code !== "unavailable") err(e); });
+  fetch.then(() => l.emit(false), e => { if (!synced.has(tkey(t)) && e.code !== "permission-denied") l.emit(true); if (err && e.code !== "unavailable") err(e); });
   return () => { l.dead = true; listeners.delete(l); };
 }
 // изменение «с другого устройства» (для тестов): window.__fakeRemote(path, data|null)

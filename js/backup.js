@@ -1,14 +1,16 @@
 import { emptyPatch, mergeProg } from "./progfix.js";
+import { restorePlan } from "./notes.js";
 import { route, softRefresh } from "./router.js";
 import { applySettings, settings } from "./settings.js";
 import { alive, store } from "./state.js";
+import { MAIN, MAX_LISTS, addList, extraLists, loadLists, okListId, parseLists, starLists } from "./stars.js";
 import { bumpDay, flushStats, stats, statsReady } from "./stats.js";
 import { PH_PROG, emptyProgress, getSetC, mySetsC, normalizeSet, setCache } from "./store.js";
-import { LS, MAX_CARDS, dayStr, errText, plural, toast, today } from "./util.js";
+import { LS, MAX_CARDS, MIX_MAX, dayStr, errText, plural, toast, today } from "./util.js";
 
 /* ---------- Резервная копия ----------
    Версия 2: {app, version:2, exported, sets:[свои наборы с прогрессом], others:[{id, title, progress} - выданные и открытые по ссылке],
-   phrases - прогресс «Предложений», stats:{days, daily, cal}, settings, opts:{ключ: настройки тренажёра}}.
+   phrases - прогресс «Предложений», stats:{days, daily, cal}, mix:{ключ:пара} - перепутанные карточки (stats.js), starLists:{id:{name,pos}} - списки звёздочек (stars.js), notes:[свои разделы «Правил»: {id, title, items}] (notes.js), settings, opts:{ключ: настройки тренажёра}}.
    Версия 1 (только sets) читается так же. Версия сайта 2.7 читает из файла версии 2 только sets - формат наборов прежний. */
 /* Настройки тренажёров: ключ → {поле: допустимые значения}; [[…]] - список из этих значений. Поле n - количество, остальные - только «да/нет».
    Всё, чего здесь нет, из файла не берётся: копию мог прислать кто угодно, а настройки попадают в разметку. */
@@ -27,37 +29,55 @@ function cleanOpts(key,v){
   return Object.fromEntries(Object.entries(v).filter(ok)); }
 const PH_OPTS="kartochki_phrases_opts";
 const isObj=v=>!!v&&typeof v==="object"&&!Array.isArray(v), obj=v=>isObj(v)?v:{}, arr=v=>Array.isArray(v)?v:[];
-const progOf=p=>({known:p.known||[],srs:p.srs||{},fsrs:p.fsrs||{},miss:p.miss||{},missAt:p.missAt||{},starred:p.starred||[]});
+const progOf=p=>({known:p.known||[],srs:p.srs||{},fsrs:p.fsrs||{},miss:p.miss||{},missAt:p.missAt||{},starred:p.starred||[],...(isObj(p.marks)&&Object.keys(p.marks).length?{marks:p.marks}:{})});
 const nSets=n=>plural(n,"набор","набора","наборов");
 
 export async function makeBackup(){
   flushStats();
-  const [mine,studying]=await Promise.all([mySetsC(),store.studying(),statsReady]), own=new Set(mine.map(s=>s.id));
+  const [mine,studying]=await Promise.all([mySetsC(),store.studying(),statsReady,loadLists()]), own=new Set(mine.map(s=>s.id));
   const sets=[], opts={};
   for(const set of mine) sets.push({id:set.id,title:set.title,description:set.description||"",folder:set.folder||"",lang:set.lang||"auto",
     ...(set.voice===false?{voice:false}:{}),...(set.phrases?{phrases:true}:{}),public:!!set.public,cards:set.cards,progress:progOf(await store.getProgress(set.id))});
   const others=studying.filter(p=>!own.has(p.id)&&p.title).map(p=>({id:p.id,title:p.title,progress:progOf(p)}));
   const phrases=progOf(await store.getProgress(PH_PROG));
   OPT_KEYS.forEach(k=>{ const v=LS.get(k,null); if(isObj(v)) opts[k]=v; });
-  return {app:"kartochki",version:2,exported:new Date().toISOString(),sets,others,phrases,stats:{days:stats.days,daily:stats.daily||{},cal:stats.cal||{}},settings:{...settings},opts};
+  const notes=(await store.getNotes()).own.map(({id,title,items})=>({id,title,items}));
+  return {app:"kartochki",version:2,exported:new Date().toISOString(),sets,others,phrases,stats:{days:stats.days,daily:stats.daily||{},cal:stats.cal||{}},mix:await store.getMix(),starLists:Object.fromEntries(extraLists().map(({id,name,pos})=>[id,{name,pos}])),notes,settings:{...settings},opts};
 }
 export async function backupAll(){
   const { download }=await import("./files.js"), out=await makeBackup();
   download(new Blob([JSON.stringify(out)],{type:"application/json"}),`kartochki-${dayStr(today())}.json`);
-  toast(`Скачано: ${nSets(out.sets.length)}, прогресс, статистика и настройки`);
+  toast(`Скачано: ${nSets(out.sets.length)}${out.notes.length?`, ${plural(out.notes.length,"раздел","раздела","разделов")} правил`:""}, прогресс, статистика и настройки`);
 }
 
 /* Наборы добавляются как новые (существующие не меняются), поэтому ссылки на id своих наборов в прогрессе «Предложений»
    (ключ «набор~карточка») и в списке выключенных наборов переводятся на новые id. */
-async function restoreSets(list,ids,failed){
+/* Списки звёздочек: список с тем же id или названием уже есть - отметки добавляются в него, нет - создаётся. Возвращает Map «id в копии → id сейчас» */
+async function restoreLists(raw,failed){
+  await loadLists(); const to=new Map(), lost=[];
+  for(const l of parseLists(raw)){ const have=starLists().find(x=>x.id===l.id)||starLists().find(x=>x.name.toLowerCase()===l.name.toLowerCase());
+    if(have){ to.set(l.id,have.id); continue; }
+    const r=addList(l.name,l.id); if(r.err) lost.push(l.name); else to.set(l.id,l.id); }
+  if(lost.length) failed.push(`списки звёздочек (их может быть не больше ${MAX_LISTS}): ${lost.map(x=>`«${x}»`).join(", ")}`);
+  return to;
+}
+// отметки из копии - по нынешним id списков; отметки списков, которых в копии нет, пропускаются
+function moveMarks(pr,to){
+  const out={starred:arr(pr.starred).map(String),marks:{}};
+  for(const [l,v] of Object.entries(obj(pr.marks))){ const id=okListId(l)&&to.get(l); if(!id) continue;
+    if(id===MAIN) out.starred=[...new Set([...out.starred,...arr(v).map(String)])]; else out.marks[id]=[...new Set([...(out.marks[id]||[]),...arr(v).map(String)])]; }
+  if(!Object.keys(out.marks).length) delete out.marks;
+  return out;
+}
+async function restoreSets(list,ids,failed,lists){
   let n=0;
   for(const x of list){
     const cards=normalizeSet({cards:x.cards}).cards.slice(0,MAX_CARDS).map(({id,t,d,p,n})=>({id,t,d,...(p?{p}:{}),...(n?{n}:{})}));
     if(!cards.length) continue;
     try{
       const nid=await store.saveSet({title:x.title.slice(0,200),description:String(x.description||""),folder:String(x.folder||""),lang:String(x.lang||"auto"),...(x.voice===false?{voice:false}:{}),...(x.phrases===true?{phrases:true}:{}),public:false,cards});
-      const pr=obj(x.progress);
-      await store.resetProgress(nid,{...emptyProgress(arr(pr.starred)),known:arr(pr.known),srs:obj(pr.srs),fsrs:obj(pr.fsrs),miss:obj(pr.miss),missAt:obj(pr.missAt)});
+      const pr=obj(x.progress), st=moveMarks(pr,lists);
+      await store.resetProgress(nid,{...emptyProgress(st.starred,st.marks),known:arr(pr.known),srs:obj(pr.srs),fsrs:obj(pr.fsrs),miss:obj(pr.miss),missAt:obj(pr.missAt)});
       if(x.id) ids.set(String(x.id),nid); n++;
     }catch(e){ console.error(e); failed.push(`«${x.title}» - ${errText(e)}`); }
   }
@@ -67,15 +87,17 @@ async function restoreSets(list,ids,failed){
 const UNION_PART=400;
 function saveMerged(id,patch,extra={}){
   if(emptyPatch(patch)) return;
-  const {knownAdd,starAdd,...rest}=patch; store.saveProgress(id,{...rest,...extra});
+  const {knownAdd,starAdd,markAdd={},...rest}=patch; store.saveProgress(id,{...rest,...extra});
+  for(const [l,v] of Object.entries(markAdd)) for(let k=0;k<v.length;k+=UNION_PART) store.saveProgress(id,{markAdd:{[l]:v.slice(k,k+UNION_PART)}});
   for(let k=0;k<Math.max(knownAdd.length,starAdd.length);k+=UNION_PART) store.saveProgress(id,{knownAdd:knownAdd.slice(k,k+UNION_PART),starAdd:starAdd.slice(k,k+UNION_PART)});
 }
 // прогресс набора, который не принадлежит пользователю, - только если набор сейчас доступен (не забран и не удалён)
-async function restoreOthers(list,failed){
+async function restoreOthers(list,failed,lists){
   for(const x of list){
     const set=await getSetC(String(x.id),true);
     if(!set){ failed.push(`прогресс «${x.title||"без названия"}» - набор сейчас недоступен`); continue; }
-    const cur=await store.getProgress(set.id), patch=mergeProg(cur,obj(x.progress)), seen={title:set.title,opened:Date.now()};
+    const cur=await store.getProgress(set.id), pr={...obj(x.progress)}, st=moveMarks(pr,lists); delete pr.marks;
+    const patch=mergeProg(cur,{...pr,...st}), seen={title:set.title,opened:Date.now()};
     if(!emptyPatch(patch)) saveMerged(set.id,patch,seen); else if(cur.title==null) store.saveProgress(set.id,seen);   // не изучался - просто возвращаем в список
   }
 }
@@ -97,6 +119,14 @@ export function statsDiff(cur,old){
     const have=new Set(arr(obj(obj(cur.daily)[d]).runs).map(r=>r.t)), add=arr(obj(v).runs).filter(r=>isObj(r)&&!have.has(r.t)); if(add.length) daily[d]=add; }
   return {days,daily,cal};
 }
+// перепутанные пары: как статистика - остаётся большее число, повторное восстановление ничего не меняет
+export function mixDiff(cur,old){
+  const out={}, num=v=>Number.isFinite(v)&&v>0?Math.floor(v):0, term=v=>typeof v==="string"&&v.length>0&&[...v].length<=40;
+  for(const v of Object.values(obj(old)).slice(0,MIX_MAX)){ if(!isObj(v)||!term(v.a)||!term(v.b)||v.a===v.b||!/^[a-z]{2,4}$/.test(v.k)) continue;
+    const [a,b]=[v.a,v.b].sort(), key=a+"|"+b, c=obj(obj(cur)[key]), n=num(v.n)-num(c.n), at=Math.min(num(v.at),today());
+    if(n>0) out[key]={a,b,k:v.k,n,s:Math.max(0,Math.min(num(v.s),num(v.n))-num(c.s)),at:Math.max(at,num(c.at))}; }
+  return out;
+}
 // в памяти - сразу: снимок с собственной записью приходит позже и сам страницу не обновляет
 function showStats(days,daily,cal){
   for(const [d,v] of Object.entries(days)) bumpDay(stats.days,d,v.n,v.ok,v.nw);
@@ -116,12 +146,15 @@ export async function restoreBackup(file){
   const full=data.version>=2;
   if(!list.length&&!full) return toast("В файле нет наборов");
   if(!confirm((list.length?`Восстановить ${nSets(list.length)} из копии? Они добавятся как новые, существующие наборы не изменятся.`:"Восстановить данные из копии?")
-    +(full?"\n\nПрогресс выданных наборов и «Предложений» и статистика дополнятся, более свежие данные не изменятся. Настройки станут как в копии.":""))) return;
-  const live=alive(), ids=new Map(), failed=[], made=await restoreSets(list,ids,failed);
+    +(full?"\n\nПрогресс выданных наборов и «Предложений», статистика и «Правила» дополнятся, более свежие данные не изменятся. Настройки станут как в копии.":""))) return;
+  const live=alive(), ids=new Map(), failed=[], lists=full?await restoreLists(data.starLists,failed):new Map(), made=await restoreSets(list,ids,failed,lists);
   if(full){
-    await restoreOthers(others,failed); await restorePhrases(obj(data.phrases),ids);
+    await restoreOthers(others,failed,lists); await restorePhrases(obj(data.phrases),ids);
     flushStats(); const {days,daily,cal}=statsDiff(await store.getStats(),obj(data.stats));
     if([days,daily,cal].some(x=>Object.keys(x).length)){ await store.addStats(days,daily,cal); showStats(days,daily,cal); }
+    const mix=mixDiff(await store.getMix(),data.mix); if(Object.keys(mix).length) store.saveStats({days:{},cal:{},mix});
+    if(arr(data.notes).length) try{ const own=await store.getNotes(); if(own.err) throw own.err;
+      const p=restorePlan(own.own,data.notes,store.newNoteId); failed.push(...p.failed); for(const op of p.ops) await store.writeNotes([op]); }catch(e){ console.error(e); failed.push(`правила - ${errText(e)}`); }
     await restoreSettings(data,ids);
   }
   setCache.clear();

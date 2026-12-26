@@ -8,7 +8,7 @@ axe-core в проект не входит (только для проверки
 """
 import asyncio, json, os, sys, time
 from playwright.async_api import async_playwright
-from settle import settle
+from settle import next_q, settle
 from helpers import DESKTOP, IPHONE, Checks, launch
 from fakefb import ADMIN, device, fake_site, uid_of
 
@@ -23,11 +23,12 @@ def data():
     s = lambda title, words, lang, **x: {"title": title, "description": "Описание", "folder": x.pop("folder", ""), "lang": lang, "public": True, "shared": True, "ownerId": U, "createdAt": 1, "updatedAt": MS, **x,
         "cards": [{"id": f"c{k}", "t": t, "p": p, "d": d, **({"n": "заметка"} if k == 1 else {})} for k, (t, p, d) in enumerate(words)]}
     fs = lambda due, lapses=0: {"due": MS + due * DAY, "stab": 5, "diff": 6, "reps": 9, "lapses": lapses, "state": 2, "last": MS - 3 * DAY, "step": 0}
-    pr = {"known": ["c0", "c1"], "starred": ["c2", "c3"], "miss": {"c1": 2}, "missAt": {"c1": T}, "srs": {"c0": {"reps": 2, "int": 3, "ease": 2.5, "lapses": 0, "due": T - 1}}, "fsrs": {f"c{k}": fs(k % 7 - 1, 7 if k == 2 else 0) for k in range(10)}}
+    pr = {"known": ["c0", "c1"], "starred": ["c2", "c3"], "marks": {"L1": ["c1", "c4"]}, "miss": {"c1": 2}, "missAt": {"c1": T}, "srs": {"c0": {"reps": 2, "int": 3, "ease": 2.5, "lapses": 0, "due": T - 1}}, "fsrs": {f"c{k}": fs(k % 7 - 1, 7 if k == 2 else 0) for k in range(10)}}
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(time.time() - n * 86400))
     return {"sets/zh": s("Китайский", ZH, "zh", folder="HSK"), "sets/en": s("Английский", EN, "en"), f"users/{U}/progress/zh": pr, f"users/{U}/progress/gone": {"known": [], "title": "Удалённый", "opened": 4},
             f"users/{U}/meta/stats": {"days": {day(k): {"n": 20 + k, "ok": 15} for k in range(9)}, "daily": {day(k): {"runs": [{"mode": "beta" if k % 2 else "normal", "n": 30, "acc": .8, "retN": 10, "retOk": 8, "t": MS - k * DAY}]} for k in range(1, 6)}},
-            f"users/{U}/meta/prefs": {"beta": True, "welcomeSeen": True, "seenVersion": "999"}, f"users/{U}": {"email": ADMIN, "created": MS, "lastLogin": MS},
+            f"users/{U}/meta/prefs": {"beta": True, "welcomeSeen": True, "seenVersion": "999", "starLists": {"L1": {"name": "Глаголы", "pos": 1}}},
+            "notes/n1": {"title": "Порядок слов", "ownerId": U, "createdAt": 1, "updatedAt": MS, "items": [{"id": "r1", "title": "Время 时间", "text": "Сначала **время**\n- потом место", "ex": [{"t": "我去", "p": "wǒ qù", "d": "Я иду"}, {"t": "slowly", "d": "медленно"}], "at": 1}]}, f"users/{U}": {"email": ADMIN, "created": MS, "lastLogin": MS},
             "feedback/f1": {"uid": U, "email": ADMIN, "type": "bug", "text": "Не работает кнопка", "status": "new", "version": "2.7", "ua": "x", "device": "iPhone", "page": "#/", "createdAt": MS}}
 
 
@@ -66,6 +67,9 @@ async def theme(b, url, scheme):
     for h in ("#/admin", f"#/admin/users/{U}", "#/admin/sets", "#/admin/feedback"): await go(h); await look(h, 200)
     await go("#/numbers"); await look("числа")
     await go("#/phrases"); await look("предложения", 200)
+    await go("#/rules", ".rule"); await look("правила"); await pg.click(".rshort"); await look("правила: только названия"); await pg.click(".rshort"); await pg.select_option("#rsec", "n1"); await look("правила: раздел"); await pg.click("#rren"); await look("правила: название раздела"); await close()
+    await go("#/rules/edit/n1/r1", "#fok"); await look("форма правила", 400); await pg.fill("#fx", ""); await pg.fill("#ft", ""); await pg.fill("#fe", ""); await pg.click("#fok"); await look("форма правила: ошибка"); await pg.click("#fok"); await go("#/rules", ".rule"); await look("правила: черновик")
+    await go("#/", "#stedit"); await pg.click("#stedit"); await look("списки звёздочек"); await close(); await go("#/set/zh", "#ctab"); await pg.click("#ctab .starb >> nth=0", button="right"); await look("в какие списки"); await close(); await pg.click("#ctab .starb >> nth=0"); await look("плашка с кнопкой")
     await go("#/study/zh/review"); await look("повторение")
     if await pg.locator("#show").count(): await pg.click("#show"); await look("повторение: ответ")
     await go("#/study/zh/cards", "#card"); await look("карточки"); await pg.click("#card"); await look("карточки: оборот"); await pg.click("#gear"); await look("карточки: настройки"); await close()
@@ -90,7 +94,7 @@ async def theme(b, url, scheme):
             elif q["kind"] == "build": await pg.click("[data-nk] >> nth=0"); await pg.click("#chk")
             else: await pg.fill("#ans", q["ans"] if ok else "zzz"); await pg.click("#chk")
             if new: await look(f"{name}: {q['type']}, {'верно' if ok else 'неверно'}")
-            if await pg.locator("#nx").count(): await pg.click("#nx")
+            if await pg.locator("#nx").count(): await next_q(pg)
         if await pg.locator("#gear").count(): await pg.click("#gear"); await look(name + ": панель настроек"); await close()
         if await pg.locator("#stop").count(): await pg.click("#stop"); await look(name + ": итог")
     for m, n in (("test", 4), ("write", 4), ("listen", 2), ("tones", 2), ("exam", 3), ("endless", 5)): await go(f"#/study/zh/{m}"); await quiz(m, n)
@@ -144,7 +148,7 @@ async def keys(b, url):
     await pg.keyboard.press("Space"); await settle(pg); check(await pg.get_attribute(".setcard[data-id='zh']", "aria-checked") == "false", "выбор наборов: пробел снимает отметку")
     # у каждой кнопки, ссылки и поля есть имя
     bad = []
-    for h in ("#/", "#/set/zh", "#/new", "#/edit/zh", "#/import", "#/stats", "#/help", "#/numbers", "#/phrases", "#/study/zh/cards", "#/study/zh/review", "#/study/zh/match", "#/admin", "#/daily"):
+    for h in ("#/", "#/set/zh", "#/new", "#/edit/zh", "#/import", "#/stats", "#/help", "#/numbers", "#/phrases", "#/rules", "#/rules/new", "#/study/zh/cards", "#/study/zh/review", "#/study/zh/match", "#/admin", "#/daily"):
         await pg.evaluate("h=>{location.hash=h}", h); await settle(pg, 150)
         bad += [f"{h}: {x}" for x in await pg.evaluate("""[...document.querySelectorAll('header button,header a,main button,main a[href],main input:not([type=hidden]):not([type=file]),main select,main textarea,main [role=button]')].filter(e=>e.offsetParent&&!(
             e.getAttribute('aria-label')||e.getAttribute('aria-labelledby')||e.title||(e.labels&&e.labels.length)||(!/INPUT|SELECT|TEXTAREA/.test(e.tagName)&&/[\\p{L}\\p{N}]/u.test(e.innerText)))).map(e=>e.outerHTML.slice(0,90))""")]

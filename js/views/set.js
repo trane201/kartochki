@@ -5,10 +5,11 @@ import { HANZI, decompHtml, hasPron, hz, loadHanzi, pronHtml } from "../hanzi.js
 import { kindName, labels, setLabel } from "../kinds.js";
 import { route } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
+import { starCounter, starsOf } from "../stars.js";
 import { store, user, alive } from "../state.js";
 import { emptyProgress, setCache } from "../store.js";
 import { LANG_RU, canSpeak, spkBtn, voiceOk, voicesReady } from "../tts.js";
-import { STAR_MODES, betaToggle, bindSeg, hasCJK, loading, modeOk, modesFor, noteHtml, seg, starHtml, tipBtn, switchStar } from "../ui.js";
+import { STAR_MODES, betaToggle, bindSeg, hasCJK, loading, modeOk, modesFor, noteHtml, paintStar, seg, starHtml, starPanel, switchStar, tipBtn, wireStarPanel } from "../ui.js";
 import { $, $$, SET_ROWS_FIRST, SET_ROWS_PAUSE_MS, SET_ROWS_SCREENS, SET_ROWS_STEP, app, errText, esc, hash, plural, toast } from "../util.js";
 
 /* ---------- Страница набора ---------- */
@@ -32,10 +33,10 @@ export async function viewSet(id){
   const deck=await loadDeck(id); if(!lv()||!deck) return;
   const s=deck.sets[0], own=!!user&&s.ownerId===user.uid;
   const x={id,deck,s,own,lv,L:labels(deck.kind),c0:deck.cards[0]||{},N:s.cards.length,di:dueInfo(deck),
-    known:deck.cards.filter(deck.isKnown).length,stars:deck.cards.filter(deck.isStar).length,cardById:new Map(deck.cards.map(c=>[c.id,c]))};
+    known:deck.cards.filter(deck.isKnown).length,cardById:new Map(deck.cards.map(c=>[c.id,c]))};
   if(!own) store.saveProgress(id,{title:s.title,opened:Date.now()});
-  app.innerHTML=topHtml(x)+modesHtml(x)+starsHtml(x)+actionsHtml(x)+listHtml(x,first);
-  wireVoice(x); wireCards(x,first); wireActions(x);
+  app.innerHTML=topHtml(x)+modesHtml(x)+`<div id="stbox"></div>`+actionsHtml(x)+listHtml(x,first);
+  wireVoice(x); wireStars(x); wireCards(x,first); wireActions(x);
 }
 
 /* ---------- Разметка ---------- */
@@ -58,7 +59,6 @@ function modesHtml({id,deck,di,L}){ return `<div class="modes">
       <a class="panel mode" href="#/study/${id}/endless"><b>Бесконечный${tipBtn("endless")}</b><span class="muted small">Выбранные тренажёры по кругу, пока не остановитесь</span></a>
     </div>
 `; }
-function starsHtml({id,deck,stars}){ return `${stars?`<div class="panel row" style="justify-content:space-between;margin-bottom:12px"><span>★ Отмеченные: <b>${stars}</b>${tipBtn("star")}</span><span class="row" style="gap:6px">${modesFor(STAR_MODES,deck.cards).map(([m,l])=>`<a class="btn small" href="#/study/${id}/${m}/star">${l}</a>`).join("")}</span></div>`:""}`; }
 function actionsHtml({id,deck,own,known,di}){ return `<div class="row">
       ${own?`<button class="btn" id="sh">Поделиться</button><a class="btn" href="#/edit/${id}">Изменить</a>`:""}
       ${!own&&user?`<button class="btn" id="cp">Скопировать к себе</button>`:""}
@@ -69,7 +69,7 @@ function actionsHtml({id,deck,own,known,di}){ return `<div class="row">
 function listHtml(x,first){ const {deck,own,c0}=x; return `<div class="row" style="justify-content:space-between;align-items:flex-end"><h2>Все карточки</h2>${deck.kind==="en"&&canSpeak&&c0.voice?`<span class="small" id="envo">${seg(settings,"enVoice",[["en-US","US"],["en-GB","UK"]])}</span>`:""}${hasCJK(deck.cards)?`<label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="dcp" ${settings.decomp?"checked":""}> разбор иероглифов</label><label class="small" style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0 0 10px"><input type="checkbox" id="hwc" ${settings.hwMode!=="print"?"checked":""}> пропись</label>`:""}</div>
     <div class="panel" style="padding:4px 8px"><div id="ctab">${rowsHtml(x,deck.cards.slice(0,first))}</div>
     ${own?`<button class="btn ghost small" id="addc" style="margin:6px 0">+ Добавить карточку</button>`:""}</div>`; }
-const rowHtml=({deck,own},c)=>`<tr data-cid="${esc(c.id)}"><td>${hz(c.t,c.kind)}${spkBtn(c,"inline")}${settings.beta&&leech(fsOf(deck,c))?` <span class="badge warn" title="Часто забывается">трудная</span>`:""}${pronHtml(c)}</td><td>${esc(c.d)}${noteHtml(c)}</td><td class="acts">${starHtml(deck.isStar(c))}${own?`<button class="iconb" data-edit title="Изменить карточку" aria-label="Изменить">✎</button>`:""}</td></tr>`;
+const rowHtml=({deck,own},c)=>`<tr data-cid="${esc(c.id)}"><td>${hz(c.t,c.kind)}${spkBtn(c,"inline")}${settings.beta&&leech(fsOf(deck,c))?` <span class="badge warn" title="Часто забывается">трудная</span>`:""}${pronHtml(c)}</td><td>${esc(c.d)}${noteHtml(c)}</td><td class="acts">${starHtml(deck,c)}${own?`<button class="iconb" data-edit title="Изменить карточку" aria-label="Изменить">✎</button>`:""}</td></tr>`;
 // каждая часть списка - отдельная таблица (ширины колонок заданы в app.css, поэтому одинаковы): иначе браузер
 // после каждой добавленной части заново раскладывает все строки
 const rowsHtml=(x,cards)=>`<table><tbody>${cards.map(c=>rowHtml(x,c)).join("")}</tbody></table>`;
@@ -82,6 +82,14 @@ function wireVoice({deck,c0,lv}){
     $$("#ctab .spk").forEach(b=>b.remove()); const nv=$("#novoice"); if(!nv) return;
     const name=LANG_RU[c0.tts.split("-")[0]]||kindName(deck.kind).toLowerCase();
     nv.innerHTML=`<div class="note small">Озвучка скрыта: в системе нет голоса для языка «${esc(name)}». Добавьте голос в настройках речи (iPhone: Настройки → Универсальный доступ → Устный контент → Голоса; Windows: Параметры → Время и язык → Речь) и перезапустите браузер.</div>`; });
+}
+
+/* ---------- Панель «отмеченные»: счётчики меняются сразу после нажатия на звёздочку; выбран другой список - меняются звёздочки в списке карточек ---------- */
+function wireStars({id,deck,cardById}){
+  const box=$("#stbox"), tab=$("#ctab"), paint=()=>$$(".starb",tab).forEach(b=>paintStar(b,...tab.starOf(b)));
+  const draw=()=>{ const s=starCounter(); s.add(deck.progs[id],deck.cards); const h=starPanel(s.n,modesFor(STAR_MODES,deck.cards)); box.innerHTML=h; wireStarPanel(id,s.n,paint); };
+  tab.starOf=b=>[deck,cardById.get(b.closest("tr[data-cid]")?.dataset.cid)];
+  deck.onStar=draw; draw();
 }
 
 /* ---------- Список карточек: дорисовка, звёздочки, разбор иероглифов, пропись, правка ---------- */
@@ -157,6 +165,6 @@ function wireActions({id,s,deck,own}){
     try{ const nid=await store.saveSet({title:s.title,description:s.description,folder:"",lang:s.lang,...(s.voice===false?{voice:false}:{}),...(s.phrases?{phrases:true}:{}),cards:s.cards,public:false}); toast("Набор скопирован"); location.hash="#/set/"+nid; }
     catch(e){ cp.disabled=false; toast(`Не удалось скопировать: ${errText(e)}`); } };
   const rp=$("#rp"); if(rp) rp.onclick=async()=>{ if(!confirm("Сбросить прогресс по этому набору (отметки «знаю», интервальное повторение и счётчик ошибок)? Звёздочки останутся.")) return;
-    deck.flushAll(); await store.resetProgress(id,{...emptyProgress([...deck.progs[id].starred]),...(own?{}:{title:s.title,opened:Date.now()})}); route(); };
+    deck.flushAll(); await store.resetProgress(id,{...emptyProgress(...starsOf(deck.progs[id])),...(own?{}:{title:s.title,opened:Date.now()})}); route(); };
   const dl=$("#dl"); if(dl) dl.onclick=async()=>{ if(!confirm(`Удалить набор «${s.title}»? Это нельзя отменить.`)) return; try{ await store.deleteSet(id); }catch(e){ return toast(`Не удалось удалить: ${errText(e)}`); } setCache.delete(id); toast("Набор удалён"); location.hash="#/"; };
 }

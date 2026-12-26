@@ -2,7 +2,7 @@ import { beta, fsOrder } from "../beta.js";
 import { QT, enoughOpts, makeQ, qName, runList, wrongTable } from "../quiz.js";
 import { matchGame, uniqPairs } from "../trainers/match.js";
 import { isZhCard } from "../hanzi.js";
-import { HZ_OFF_NOTE, SB, backLabel, bindSeg, groupSettings, modeHead, needTwo, noTypes, optsSeg, seg } from "../ui.js";
+import { HZ_OFF_NOTE, SB, backLabel, bindSeg, groupSettings, modeHead, needTwo, noTypes, optsSeg, resultIn, seg } from "../ui.js";
 import { $, LS, app, shuffle } from "../util.js";
 
 /* ---------- Экзамен ---------- */
@@ -61,6 +61,7 @@ export function viewExam(deck){
       <h2>По тренажёрам</h2><div class="panel" style="padding:4px 8px"><table>${Object.entries(by).map(([t,[a,b]])=>`<tr><td>${qName(t,deck.kind)}</td><td>${a} из ${b}</td></tr>`).join("")}
       ${m?`<tr><td>Подбор</td><td>${m.pairs} пар, ошибок ${m.miss} · ${(m.time/1000).toFixed(1).replace(".",",")} с → ${mp} из ${m.pairs}</td></tr>`:""}</table></div>
       ${wrongTable(res.wrong,`<p class="muted">Ошибок в вопросах нет.</p>`)}`;
+    resultIn();
     $("#ag").onclick=start; $("#stp").onclick=setup;
   };
   setup();

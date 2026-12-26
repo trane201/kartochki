@@ -6,7 +6,7 @@
 """
 import asyncio, datetime, json, sys, time
 from playwright.async_api import async_playwright
-from settle import settle
+from settle import next_q, settle
 from helpers import DESKTOP, Checks, answer_q, demo_page, launch, server
 from fakefb import ADMIN, device, fake_site, server_get, uid_of
 
@@ -467,7 +467,7 @@ async def part_marks(b, url):
 
     # «Я ответил верно - засчитать»: в статистике один ответ, и он верный; ошибка снята, у FSRS одна оценка
     ctx, pg = await device(b, url, base, user=A); await open_page(pg, url, "#/", ".setcard"); await open_page(pg, url, "#/study/s1/write", "#go"); await pg.click("#go"); await pg.wait_for_selector("#ans")
-    c = await pg.get_attribute("#qp", "data-c"); await pg.fill("#ans", "zzz"); await pg.click("#chk"); await pg.click("#ovr"); await pg.evaluate("location.hash='#/'")
+    c = await pg.get_attribute("#qp", "data-c"); await pg.fill("#ans", "zzz"); await pg.click("#chk"); await next_q(pg, "#ovr"); await pg.evaluate("location.hash='#/'")
     sv = await wait_server(pg, lambda s: s.get(f"users/{UA}/meta/stats", {}).get("days") and P in s); d = list(sv[f"users/{UA}/meta/stats"]["days"].values()); p = sv[P]
     check(d == [{"n": 1, "ok": 1, "nw": 1}] and not p.get("miss", {}).get(c) and p["fsrs"][c]["reps"] == 1 and p["fsrs"][c]["lapses"] == 0, f"«засчитать»: один верный ответ, а не два {d} {p.get('miss')}")
     await ctx.close()

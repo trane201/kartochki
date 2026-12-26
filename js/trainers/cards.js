@@ -9,8 +9,8 @@ import { safely } from "../errors.js";
 import { recordAnswer } from "../stats.js";
 import { autoSay, canSpeak, langFor, speak, spkBtn } from "../tts.js";
 import { RECALL_GRADES } from "../quiz.js";
-import { SB, bindSeg, fitTop, gearBtn, hasCJK, noteHtml, openSheet, seg, starHtml, topLink, wireStar } from "../ui.js";
-import { $, app, esc, shuffle, toast, sheetOpen } from "../util.js";
+import { SB, bindSeg, fitTop, gearBtn, hasCJK, noteHtml, openGear, seg, starHtml, topLink, wireStar } from "../ui.js";
+import { $, app, calm, esc, sheetOpen, shuffle, toast } from "../util.js";
 
 /* ---------- Режим «Карточки» ---------- */
 // смахивание: сдвиг (px), после которого жест считается горизонтальным или вертикальным; сдвиг, после которого карточка улетает
@@ -34,7 +34,7 @@ export function viewCards(deck){
     const F=opt.front==="t"
       ? [term+(opt.pron==="front"?pronHtml(c):"")+`</div>`, (opt.pron==="back"&&c.p?`<div class="pron" style="margin:0 0 12px">${pHtml(c)}</div>`:"")+def+extra, L.T, c.p&&L.p&&opt.pron==="back"?`${L.P} и ${L.d}`:L.D, spkBtn(c), spkBtn(c)]
       : [def, term+pronHtml(c)+extra+`</div>`, L.D, L.T, spkBtn(c), spkBtn(c)];
-    app.innerHTML=`<div class="study-top">${topLink(deck)}<span class="row" style="gap:4px">${deck.noStar?"":starHtml(deck.isStar(c))}<span class="muted small">${i+1} / ${order.length}</span>${gearBtn()}</span></div>
+    app.innerHTML=`<div class="study-top">${topLink(deck)}<span class="row" style="gap:4px">${deck.noStar?"":starHtml(deck,c)}<span class="muted small">${i+1} / ${order.length}</span>${gearBtn()}</span></div>
       ${lch?`<div class="center" style="margin-bottom:6px">${LEECH_BADGE}</div>`:""}<div class="flip noanim ${flipped?"flipped":""}" id="card"><div class="inner">
         <div class="face front"><span class="hint">${F[2]}${deck.isKnown(c)?" · знаю":""}</span>${F[4]}<div>${F[0]}</div>${zhHan(c)?hwBtn():""}</div>
         <div class="face back"><span class="hint">${F[3]}</span>${F[5]}<div>${F[1]}</div>${zhHan(c)?hwBtn():""}</div></div></div>
@@ -62,7 +62,7 @@ export function viewCards(deck){
     card.addEventListener("touchend",endDrag); card.addEventListener("touchcancel",endDrag);
     if(B) app.querySelectorAll("[data-cg]").forEach(b=>b.onclick=()=>grade(+b.dataset.cg));
     else { $("#no").onclick=()=>mark(false); $("#yes").onclick=()=>mark(true); $("#pv").onclick=()=>go(-1); $("#nx").onclick=()=>go(1); }
-    $("#gear").onclick=()=>openSheet(cardsSettings);
+    $("#gear").onclick=()=>openGear(deck,cardsSettings);
   }
   // настройки (шестерёнка): вид карточки меняется сразу, порядок и «только невыученные» - для оставшихся карточек, счёт круга сохраняется
   function cardsSettings(root,redraw){
@@ -88,7 +88,7 @@ export function viewCards(deck){
     if(busy||!order.length) return;
     const card=$("#card"), out=dir>0?-1:1, lv=alive();
     const next=()=>{ busy=false; if(!lv()) return; i=(i+dir+order.length)%order.length; flipped=false; render(true,true); };
-    if(!card||matchMedia("(prefers-reduced-motion: reduce)").matches) return next();
+    if(!card||calm()) return next();
     busy=true; card.classList.remove("enter","back-in"); card.classList.add("fly");
     card.style.transform=`translate(${out*120}vw, 80px) rotate(${out*28}deg)`; card.style.opacity="0";
     setTimeout(next,FLY_MS);
@@ -101,7 +101,7 @@ export function viewCards(deck){
     const c=order[i]; if(!c||busy) return; const k=r>=2;
     account(c,r); if(k) round.k++; else { round.u++; unknown.push(c); }
     const card=$("#card"), lv=alive(), next=()=>{ busy=false; if(!lv()) return; i++; flipped=false; render(true,!!fly); };
-    if(!fly||!card||matchMedia("(prefers-reduced-motion: reduce)").matches) return next();
+    if(!fly||!card||calm()) return next();
     busy=true; card.classList.remove("enter","back-in"); card.classList.add("fly");
     card.style.transform=`translate(${fly*120}vw, 80px) rotate(${fly*28}deg)`; card.style.opacity="0";
     setTimeout(next,FLY_MS);

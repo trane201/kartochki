@@ -17,12 +17,12 @@ const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 const KAITI = "./fonts/kaiti/";
 // Модули приложения (js/) - все, включая тренажёры, которые грузятся по требованию:
 // иначе без интернета не открылся бы тренажёр, в который ещё не заходили. Новый модуль - добавить сюда.
-const MODULES = ["./js/answers.js","./js/calib.js","./js/daily.js","./js/beta.js","./js/admin.js", "./js/deck.js", "./js/errors.js", "./js/progfix.js", "./js/feedback.js", "./js/files.js", "./js/backup.js", "./js/conflict.js", "./js/size.js", "./js/import.js", "./js/hanzi.js", "./js/help-texts.js", "./js/kinds.js", "./js/main.js", "./js/onboard.js",
-  "./js/numbers.js", "./js/phrases.js", "./js/pinyin.js", "./js/quiz.js", "./js/router.js", "./js/saver.js", "./js/settings.js",
-  "./js/sfx.js", "./js/srs.js", "./js/state.js", "./js/stats.js", "./js/store.js",
+const MODULES = ["./js/answers.js","./js/calib.js","./js/daily.js","./js/beta.js","./js/admin.js", "./js/deck.js", "./js/errors.js", "./js/progfix.js", "./js/feedback.js", "./js/files.js", "./js/backup.js", "./js/conflict.js", "./js/size.js", "./js/import.js", "./js/hanzi.js", "./js/help-texts.js", "./js/tips.js", "./js/kinds.js", "./js/main.js", "./js/mix.js", "./js/onboard.js",
+  "./js/notes.js", "./js/numbers.js", "./js/phrases.js", "./js/pinyin.js", "./js/quiz.js", "./js/router.js", "./js/saver.js", "./js/settings.js",
+  "./js/sfx.js", "./js/srs.js", "./js/stars.js", "./js/starsheet.js", "./js/state.js", "./js/stats.js", "./js/store.js",
   "./js/trainers/basic.js", "./js/trainers/cards.js", "./js/trainers/daily.js", "./js/trainers/endless.js", "./js/trainers/exam.js",
   "./js/trainers/match.js", "./js/trainers/numbers.js", "./js/trainers/phrases.js", "./js/trainers/review.js", "./js/tts.js", "./js/ui.js",
-  "./js/util.js", "./js/views/editor.js", "./js/views/help.js", "./js/views/home.js", "./js/views/import.js", "./js/views/login.js", "./js/views/set.js",
+  "./js/util.js", "./js/views/editor.js", "./js/views/help.js", "./js/views/home.js", "./js/views/import.js", "./js/views/login.js", "./js/views/rules.js", "./js/views/set.js",
   "./js/views/stats.js"];
 // файлы сайта - одна версия: обновляются только все вместе
 const APP = ["./", "./index.html", "./css/app.css", "./config.js", "./icon-180.png", "./ts-fsrs.umd.js", "./changelog.json", ...MODULES];

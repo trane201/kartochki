@@ -9,12 +9,13 @@
 Сайт копируется во временную папку с config.js «как у настоящего» (ключ AIza…), чтобы работал и service worker.
 
     python tests/test_perf_fb.py            # таблица замеров
-    python tests/test_perf_fb.py --check    # то же + проверка целей (переход < 300 мс, первая загрузка < 2 с)
+    python tests/test_perf_fb.py --check    # то же + проверка пределов (.claude/rules/speed.md)
 """
 import asyncio, json, os, shutil, statistics, sys, tempfile, time
 os.environ.setdefault("PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS", "1")   # чтобы route() видел запросы service worker'а
 from playwright.async_api import async_playwright
 from helpers import ROOT, STUB, Checks, IPHONE, launch, server
+from settle import next_q
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FAKE = os.path.join(HERE, "fake_firebase")
@@ -24,6 +25,8 @@ CPU = 4
 FB_SIZES = {"app": 9_000, "auth": 45_000, "firestore": 115_000}   # байт, сжатые модули Firebase 10.x (оценка)
 CONFIG = 'window.FIREBASE_CONFIG={apiKey:"AIzaFAKE-perf",authDomain:"x",projectId:"kartochki-perf",appId:"1"};'
 UID = "u_perf"
+FIRST_BASE, FIRST_SLOWER = 5430, 500    # первый запуск прошлой версии (2.9), мс, и на сколько новая может быть медленнее
+RESTART_MAX, PAGE_MAX = 1500, 700       # повторный запуск; переход между страницами (цель 300 мс, процессор ×4, погрешность 15 %)
 check = Checks()
 
 
@@ -126,7 +129,7 @@ async def scenario(browser, url, rows):
     await step(pg, rows, "4. Набор → «Тест» (экран «Начать»)", lambda: pg.click("a.mode[href$='/test']"), "#go")
     await step(pg, rows, "5. «Начать» → первый вопрос", lambda: pg.click("#go"), ".opt")
     async def answer():
-        await pg.click(".opt >> nth=0"); await pg.wait_for_selector("#nx"); await pg.click("#nx")
+        await pg.click(".opt >> nth=0"); await pg.wait_for_selector("#nx"); await next_q(pg)
     await step(pg, rows, "6. Ответ и «Далее» → следующий вопрос", answer, ".opt:not([disabled])", wall=True)
     await step(pg, rows, "7. Тренажёр → «Назад» к набору", lambda: pg.go_back(), ".mode")
     await step(pg, rows, "8. Набор → «Назад» на главную", lambda: pg.go_back(), ".setcard")
@@ -179,9 +182,9 @@ async def main():
         print(f"  {k}: " + "; ".join(v[-1]["ops"]))
     if "--check" in sys.argv:
         for k, ms in out.items():
-            if k.startswith("1."): check(ms < 2000 * 2.5, f"{k}: {ms:.0f} мс (первая загрузка, с медленной сетью и процессором ×4)")
-            elif k.startswith("2."): check(ms < 2000, f"{k}: {ms:.0f} мс < 2 с")
-            elif not k.startswith("6."): check(ms < 300 * 2, f"{k}: {ms:.0f} мс (цель 300 мс; процессор ×4)")
+            if k.startswith("1."): check(ms <= FIRST_BASE + FIRST_SLOWER, f"{k}: {ms:.0f} мс (прошлая версия {FIRST_BASE}, допустимо +{FIRST_SLOWER})")
+            elif k.startswith("2."): check(ms <= RESTART_MAX, f"{k}: {ms:.0f} мс - до {RESTART_MAX}")
+            elif not k.startswith("6."): check(ms <= PAGE_MAX, f"{k}: {ms:.0f} мс - до {PAGE_MAX}")
     sys.exit(check.finish("ИТОГ (скорость с Firebase)"))
 
 if __name__ == "__main__":

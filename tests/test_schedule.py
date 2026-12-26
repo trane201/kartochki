@@ -6,7 +6,7 @@
 import asyncio, datetime, json, sys
 from playwright.async_api import async_playwright
 from helpers import IPHONE, OVERFLOW, PROG_KEY, Checks, answer_q, demo_page, launch, put_set, server
-from settle import settle
+from settle import next_q, settle
 
 check = Checks()
 AT = datetime.datetime(2026, 6, 10, 12, 0, tzinfo=datetime.timezone.utc)
@@ -87,7 +87,7 @@ async def p3(b, url):
         ctx, pg = await page(b, url, en(6), beta=beta, kartochki_write_opts2={"dir": "wtd", "n": "all"})
         await begin(pg, "#/study/s1/write"); n = 0
         while await pg.query_selector("#ans") and n < 30:
-            await pg.fill("#ans", "совсем не то"); await pg.click("#chk"); await pg.click("#ovr"); await settle(pg); n += 1
+            await pg.fill("#ans", "совсем не то"); await pg.click("#chk"); await next_q(pg, "#ovr"); await settle(pg); n += 1
         txt, p = await pg.inner_text("main"), await prog(pg)
         check(n == 6 and "100%" in txt and "6 из 6" in txt and "Ошибки" not in txt, f"3. {tag}, «Ввод»: «засчитать» на всех - 100%, ошибок и возвратов нет (вопросов {n}, {txt.splitlines()[1:4]})")
         fd, sd = FS_DAYS(p), SM_DAYS(p)

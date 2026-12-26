@@ -5,7 +5,7 @@
 """
 import asyncio, json, random, sys, time
 from playwright.async_api import async_playwright
-from settle import settle
+from settle import next_q, settle
 from helpers import IPHONE, OVERFLOW, Checks, answer_all, answer_q, demo_page, launch, put_set, server
 
 check = Checks()
@@ -39,7 +39,7 @@ async def run_collect(pg, limit=60):
     for _ in range(limit):
         qp = await pg.query_selector("#qp")
         if await pg.query_selector("#nx"):
-            await pg.click("#nx"); await pg.wait_for_timeout(30); continue
+            await next_q(pg); await pg.wait_for_timeout(30); continue
         if qp:
             qts.append(await qp.get_attribute("data-qt"))
         if await pg.query_selector("#rshow"):
@@ -196,7 +196,7 @@ async def beta_trainer_tests(browser, url):
             fb = await pg.inner_html("#fb")
             voice = await pg.evaluate("speechSynthesis.getVoices().some(v=>/^zh/i.test(v.lang))")
             check("水" in fb and "decomp" in fb and "Загрузка" not in fb and ("spk" in fb or not voice), f"научный режим: после ошибки - правильный ответ с разбором (и озвучкой, если есть голос)")
-            await pg.click("#nx"); await pg.wait_for_timeout(40)
+            await next_q(pg); await pg.wait_for_timeout(40)
             log.append(r); continue
         if await pg.query_selector(".leech"): check(await pg.get_attribute("#qp", "data-c") == "z2", "научный режим: метка «трудная карточка» у пиявки")
         r = await answer_q(pg, wrong_once)
@@ -321,7 +321,7 @@ async def numbers_settings_tests(browser, url):
     t = await pg.inner_text("#sheet")
     check("Направление" in t and "Количество заданий" not in t, "шестерёнка в «Числах»: настройки режима без количества заданий")
     await pg.click("#sheet [data-o='dir'][data-v='cz']"); await pg.keyboard.press("Escape"); await settle(pg)
-    await pg.click(".opt >> nth=0"); await pg.click("#nx"); await settle(pg)
+    await pg.click(".opt >> nth=0"); await next_q(pg); await settle(pg)
     check(await pg.query_selector("#qp .numbig") is not None, "шестерёнка: изменение действует со следующего задания")
     await go(pg, url, "#/numbers/endless", "#go"); await pg.click("#go"); await pg.wait_for_selector("#qp")
     await pg.click("#gear"); await pg.wait_for_selector("#sheet [data-nm='modes']")
@@ -343,7 +343,7 @@ async def build_run(pg, n_q, keyboard=False, pause=0):
             else: await pg.click(f"[data-nk='{ch}']")
         await pg.click("#chk"); await pg.wait_for_timeout(120 + pause)
         if "right" not in await pg.get_attribute("#qp", "class"): orders.append("WRONG " + zh)
-        await pg.click("#nx"); await pg.wait_for_timeout(80)
+        await next_q(pg); await pg.wait_for_timeout(80)
     return orders
 
 
@@ -399,7 +399,7 @@ async def numbers_build_tests(browser, url):
             got = []
             for _ in range(120):
                 if len(got) >= k: break
-                await pg.click("#idk, .opt >> nth=0"); await pg.wait_for_timeout(60); await pg.click("#nx"); await pg.wait_for_timeout(80)
+                await pg.click("#idk, .opt >> nth=0"); await pg.wait_for_timeout(60); await next_q(pg); await pg.wait_for_timeout(80)
                 if await pg.query_selector("[data-nk]"):
                     got.append(await pg.evaluate("[...document.querySelectorAll('[data-nk]')].map(b=>b.dataset.nk).join('')"))
             return got
@@ -414,7 +414,7 @@ async def numbers_build_tests(browser, url):
             rets = []
             for _ in range(30):
                 rets.append(await pg.evaluate("document.querySelector('#qp').__q.retN||0"))
-                await pg.click("#idk, .opt >> nth=0"); await pg.wait_for_timeout(60); await pg.click("#nx"); await pg.wait_for_timeout(80)
+                await pg.click("#idk, .opt >> nth=0"); await pg.wait_for_timeout(60); await next_q(pg); await pg.wait_for_timeout(80)
             check(max(rets) <= 3 and rets.count(0) >= 5 and rets[-15:].count(0) >= 1, f"бесконечный «Чисел»: ошибка возвращается не больше 3 раз, новые задания приходят {rets}")
         await pg.reload(); await pg.wait_for_selector("#go")
         check(await pg.get_attribute("#nform [data-o='shuffleKeys'][data-v='false']", "class") == "on", f"{mode}: после перезагрузки настройка сохранена")
@@ -456,7 +456,7 @@ async def beta_artificial_tests(browser, url):
     await go(pg, url, "#/numbers/endless", "#go"); await pg.click("#go"); await settle(pg)
     for _ in range(12):
         if await pg.query_selector(".nbuild"):   # сборка числа: одна кнопка и «Проверить» (ошибка - возвращается)
-            await pg.click("#af .keypad button >> nth=0"); await pg.click("#chk"); await pg.wait_for_timeout(40); await pg.click("#nx"); await pg.wait_for_timeout(40)
+            await pg.click("#af .keypad button >> nth=0"); await pg.click("#chk"); await pg.wait_for_timeout(40); await next_q(pg); await pg.wait_for_timeout(40)
         elif not await answer_q(pg, lambda c: random.random() < 0.7): break
     await pg.click("#stop"); await settle(pg)
     check(await at_result(pg), "«Числа» → «Бесконечный» в научном режиме: «Стоп» и итог")
@@ -486,7 +486,7 @@ async def beta_artificial_tests(browser, url):
         await lch.click(); await settle(pg); await pg.click("#rc"); await settle(pg)
         for _ in range(12):
             if await pg.query_selector("#rshow"): await pg.click("#rshow"); await pg.click("[data-rg='2']"); await pg.wait_for_timeout(40)
-            if await pg.query_selector("#nx"): await pg.click("#nx"); await pg.wait_for_timeout(40)
+            if await pg.query_selector("#nx"): await next_q(pg); await pg.wait_for_timeout(40)
         check(await at_result(pg), "«Разобрать трудные» в «Предложениях»: «вспомни сам» до итога")
     check(not pg.errs, f"научный режим в «Числах» и «Предложениях»: без ошибок в консоли {pg.errs[:3]}")
     await ctx.close()

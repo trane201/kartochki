@@ -9,7 +9,7 @@ import { saveSettings, settings } from "../settings.js";
 import { fsDay } from "../srs.js";
 import { store, alive } from "../state.js";
 import { stats, statsReady } from "../stats.js";
-import { SB, bindSeg, groupSettings, loading } from "../ui.js";
+import { SB, bindSeg, groupSettings, loading, resultIn } from "../ui.js";
 import { $, app, dayStr, esc, plural, today } from "../util.js";
 
 export function viewDaily(){
@@ -99,6 +99,7 @@ export function dailyResult(deck,res,{N,acc,right,beta,leeches=[],tomorrow,ph}){
     ${tomorrow!=null?`<p>Завтра ждёт: <b>${plural(tomorrow,"карточка","карточки","карточек")}</b></p>`:""}
     <div class="row" style="justify-content:center;margin-top:12px">${wrongCards.length?`<button class="btn primary" id="rw">Повторить ошибки (${wrongCards.length})</button>`:""}${beta&&leeches.length?`<button class="btn" id="lch">Разобрать трудные (${leeches.length})</button>`:""}<a class="btn ghost" href="#/">На главную</a></div></div>
     ${wrongTable(wrongCards)}`;
+  resultIn();
   const rw=$("#rw"); if(rw) rw.onclick=()=>{ const cs=wrongCards.map(w=>w.card), again=()=>runList(deck,cs.map(c=>()=>{ const a=DAILY_TYPES.filter(t=>QT[t].need(c)&&enoughOpts(deck,t)); if(c.unit) return phAsk(c,ph); return makeQ(a[Math.floor(Math.random()*a.length)],c,deck); }),{again,title:"Ежедневный тест - ошибки"},{rich:beta}); again(); };
   const lc=$("#lch"); if(lc) lc.onclick=()=>viewLeeches(deck,leeches);
 }

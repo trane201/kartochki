@@ -6,23 +6,25 @@ import { hs, route, setHs } from "../router.js";
 import { settings } from "../settings.js";
 import { isAdmin, store, user, alive } from "../state.js";
 import { openFeedback } from "../router.js";
+import { ALL, hasList, loadLists, starCounter, starLists } from "../stars.js";
 import { statsReady } from "../stats.js";
 import { PH_PROG, getSetC, localProg, mySetsC, sharedSetsC } from "../store.js";
-import { ALL_MODES, STAR_MODES, betaToggle, demoNote, loading, tipBtn } from "../ui.js";
+import { ALL_MODES, STAR_MODES, betaToggle, demoNote, loading, starPanel, tipBtn, wireStarPanel } from "../ui.js";
 import { $, $$, SEARCH_MAX, app, errText, esc, plural, toast, today } from "../util.js";
 
 /* ---------- Главная ---------- */
-export let homeSel=null, homeGm=null, homeGs=false;   // homeSel: null - обычный режим, Set - выбор наборов; homeGm - режим, homeGs - «только ★»
+export let homeSel=null, homeGm=null, homeGs="";   // homeSel: null - обычный режим, Set - выбор наборов; homeGm - режим, homeGs - какие карточки: "" - все, ALL или id списка звёздочек
 export const saveHomeState=()=>setHs({selMode:!!homeSel,sel:homeSel?[...homeSel]:[],gm:homeGm,gs:homeGs});
 export async function viewHome(fromRoute){
-  if(fromRoute){ const hst=hs(); homeSel=hst.selMode?new Set(hst.sel||[]):null; homeGm=hst.gm||null; homeGs=!!hst.gs; }   // при «назад» - как было
+  if(fromRoute){ const hst=hs(); homeSel=hst.selMode?new Set(hst.sel||[]):null; homeGm=hst.gm||null; homeGs=hst.gs===true?ALL:hst.gs||""; }   // при «назад» - как было
   const keepY=fromRoute?0:scrollY;   // перерисовка при выборе наборов не прыгает наверх
   if(!user){ app.innerHTML=guestHtml(localProg.list()); bindRemove(); return; }
   loading(); const lv=alive();
   const x=await loadHome(); if(!lv()) return;
   if(isAdmin()) x.mine.filter(s=>s.shared!==true).forEach(s=>store.saveSet(s).catch(e=>console.warn("набор администратора",s.id,e)));   // старые наборы администратора делаем общими
+  if(homeGs&&homeGs!==ALL&&!hasList(homeGs)) homeGs="";   // список удалён
   app.innerHTML=homeHtml(x);
-  bindRemove(); wireSelection(x);
+  bindRemove(); wireSelection(x); wireStarPanel("all",x.stars);
   if(keepY) window.scrollTo(0,keepY);
   bindFootLinks(); wireHome(x);
   // приветствие (один раз) или «Что нового» - только на главной, когда она показана
@@ -36,7 +38,7 @@ const guestHtml=localSt=>`<div class="panel center" style="padding:32px 20px">
 
 /* Данные главной: свои наборы (mine), выданные общие (shared), открытые по ссылке (other), прогресс stMap и счётчики */
 async function loadHome(){
-  const [mine,studying,sh,,php]=await Promise.all([mySetsC(),store.studying(),user&&!store.demo?sharedSetsC():[],statsReady,store.getProgress(PH_PROG)]);
+  const [mine,studying,sh,,php]=await Promise.all([mySetsC(),store.studying(),user&&!store.demo?sharedSetsC():[],statsReady,store.getProgress(PH_PROG),loadLists()]);
   const ids=new Set(mine.map(s=>s.id));
   const shared=sh.filter(s=>!ids.has(s.id)).sort((a,b)=>(a.folder||"").localeCompare(b.folder||"","ru")||a.title.localeCompare(b.title,"ru"));
   const shIds=new Set(shared.map(s=>s.id));
@@ -53,11 +55,11 @@ async function loadHome(){
     folders:{}};   // «раздел:папка» → наборы, для «выбрать всю папку» (заполняет groupHtml)
 }
 const dueIn=(s,pr,t)=>s.cards.filter(c=>progDue(pr,c.id,t)).length;
-// к повторению сегодня и отмеченных звёздочкой - по прогрессу всех наборов
+// к повторению сегодня и отмеченных звёздочкой (по спискам) - по прогрессу всех наборов
 function countCards(sets,stMap,t){
-  let due=0, stars=0;
-  sets.forEach(s=>{ const pr=stMap[s.id]||{}, starred=new Set(pr.starred||[]); due+=dueIn(s,pr,t); stars+=s.cards.filter(c=>starred.has(c.id)).length; });
-  return {due,stars};
+  let due=0; const stars=starCounter();
+  sets.forEach(s=>{ const pr=stMap[s.id]||{}; due+=dueIn(s,pr,t); stars.add(pr,s.cards); });
+  return {due,stars:stars.n};
 }
 
 /* ---------- Разметка главной ---------- */
@@ -66,8 +68,8 @@ function homeHtml(x){
   return `${demoNote()}
     ${homeHeadHtml(x)}
     ${dueHtml(x)}
-    ${dailyTile()}${hasZh?numbersTile()+phrasesTile(phDue):""}
-    ${starsHtml(x)}
+    ${dailyTile()}${hasZh?numbersTile()+phrasesTile(phDue):""}${rulesTile()}
+    ${starPanel(x.stars,STAR_MODES)}
     ${any?`<input type="search" id="q" aria-label="Поиск по всем карточкам" placeholder="Поиск по всем карточкам" style="margin-bottom:6px"><div id="sr"></div>`:""}
     ${setsHtml(x)}
     ${footLinks()}
@@ -79,14 +81,13 @@ const homeHeadHtml=({mine,shared,other})=>`<div class="row" style="justify-conte
     ${betaToggle()}`;
 const dueHtml=({due,anySrs})=>due?`<a class="panel row" href="#/study/all/review" style="justify-content:space-between;margin-bottom:14px;color:var(--text)"><span><b>Повторение на сегодня</b><br><span class="muted small">${plural(due,"карточка ждёт","карточки ждут","карточек ждут")} повторения во всех наборах</span></span><span class="btn primary">Начать</span></a>`
       :anySrs?`<div class="note">На сегодня всё повторено. Новые карточки можно добавить в повторение на странице набора.</div>`:"";
-const starsHtml=({stars})=>stars?`<div class="panel row" style="justify-content:space-between;margin-bottom:14px"><span>★ Отмеченные карточки: <b>${stars}</b>${tipBtn("star")}</span><span class="row" style="gap:6px">${STAR_MODES.map(([m,l])=>`<a class="btn small" href="#/study/all/${m}/star">${l}</a>`).join("")}</span></div>`:"";
 const setsHtml=x=>{ const {mine,shared,other}=x; return `<div id="sets">${shared.length?`<h2>Общие наборы</h2>${groupHtml(x,shared,"s")}<h2 style="margin-top:30px">Мои наборы</h2>`:""}
       ${mine.length?groupHtml(x,mine,"m")
       :`<div class="panel muted">${shared.length?"Здесь появятся ваши собственные наборы. Общие наборы выше можно учить и без них.":"Пока нет наборов. Нажмите «Новый набор» и вставьте список слов."}</div>`}
     ${other.length?`<h2>Открытые по ссылке</h2><div class="grid">${other.map(studyCard).join("")}</div>`:""}</div>`; };
 const backupHtml=({mine})=>mine.length?`<div class="row" style="margin-top:14px"><span class="muted small">Резервная копия всех наборов и прогресса:</span><button class="btn small" id="bk">Скачать</button><button class="btn small" id="rsb">Восстановить из файла</button><input type="file" id="rsf" accept=".json,application/json" hidden></div>`:"";
 const selbarHtml=({allIds,anyZh})=>homeSel?`<div class="selbar"><span class="small muted">Выбрано: ${homeSel.size}</span><button class="btn small" id="selall">${allIds.every(id=>homeSel.has(id))?"Снять все":"Выбрать все"}</button><select id="gm" aria-label="Режим занятия" style="width:auto;padding:8px 10px">${ALL_MODES.filter(([m])=>m!=="tones"||anyZh).map(([m,l])=>`<option value="${m}" ${m===homeGm?"selected":""}>${l}</option>`).join("")}</select>
-      <label class="small" style="display:inline-flex;gap:6px;align-items:center;margin:0;font-weight:400"><input type="checkbox" id="gs" ${homeGs?"checked":""}> только ★</label>
+      <select id="gs" aria-label="Какие карточки" style="width:auto;max-width:180px;padding:8px 10px">${[["","Все карточки"],[ALL,"★ Все отмеченные"],...starLists().map(l=>[l.id,"★ "+l.name])].map(([v,l])=>`<option value="${v}"${v===homeGs?" selected":""}>${esc(l)}</option>`).join("")}</select>
       <button class="btn small primary" id="gogo" ${homeSel.size?"":"disabled"}>Начать</button></div>`:"";
 // наборы по папкам; единственная группа «без папки» - просто плитками
 function groupHtml(x,list,pref){
@@ -108,7 +109,7 @@ function setTile({stMap,t},s){
 }
 
 /* ---------- Обработчики главной ---------- */
-// режим «Выбрать несколько»: отмеченные наборы, «все», «вся папка», режим занятия и «только ★»
+// режим «Выбрать несколько»: отмеченные наборы, «все», «вся папка», режим занятия и какие карточки (все или список звёздочек)
 function wireSelection({allIds,folders}){
   const redraw=()=>{ saveHomeState(); return viewHome(); };
   const sm=$("#selmode"); if(sm) sm.onclick=()=>{ homeSel=homeSel?null:new Set(); redraw(); };
@@ -121,9 +122,9 @@ function wireSelection({allIds,folders}){
   $$("[data-selfolder]").forEach(a=>a.onclick=e=>{ e.preventDefault(); (folders[a.dataset.selfolder]||[]).forEach(s=>sel.add(s.id)); redraw(); });
   const gm=$("#gm"), gs=$("#gs"); if(!homeGm) homeGm=gm.value;
   gm.onchange=()=>{ homeGm=gm.value; saveHomeState(); };
-  gs.onchange=()=>{ homeGs=gs.checked; saveHomeState(); };
-  $("#gogo").onclick=()=>{ homeGm=gm.value; homeGs=gs.checked; saveHomeState(); setHs({scroll:Math.round(scrollY)});
-    location.hash=`#/study/${[...sel].join(",")}/${homeGm}${homeGs?"/star":""}`; };
+  gs.onchange=()=>{ homeGs=gs.value; saveHomeState(); };
+  $("#gogo").onclick=()=>{ homeGm=gm.value; homeGs=gs.value; saveHomeState(); setHs({scroll:Math.round(scrollY)});
+    location.hash=`#/study/${[...sel].join(",")}/${homeGm}${homeGs?homeGs===ALL?"/star":"/star/"+homeGs:""}`; };
 }
 // поиск и резервная копия (её код грузится по кнопке - первому запуску он не нужен)
 function wireHome({mine,shared,other}){
@@ -138,6 +139,9 @@ export const numbersTile=()=>`<a class="panel row numtile" href="#/numbers"><spa
 // «Предложения»: на плитке - сколько предложений ждёт повторения (в общий счётчик «Повторение на сегодня» не входят)
 const phDueN=(p,t)=>{ if(!p) return 0; const ids=new Set([...Object.keys(p.srs||{}),...Object.keys(p.fsrs||{})]); let n=0; ids.forEach(id=>{ if(progDue(p,id,t)) n++; }); return n; };
 export const phrasesTile=due=>`<a class="panel row numtile" href="#/phrases" id="phtile"><span class="numglyph">我是</span><span style="flex:1"><b>Предложения</b>${tipBtn("phrases")}<br><span class="muted small">${due?`<span class="badge warn">к повторению: ${due}</span>`:"Сборка, перевод, на слух, ответ на реплику"}</span></span><span class="btn">Открыть</span></a>`;
+// «Правила»: записи с занятий - для всех, кто вошёл, на любом языке
+const NOTE_SVG=`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 8h6M9 12h6M9 16h3"/></svg>`;
+export const rulesTile=()=>`<a class="panel row numtile" href="#/rules" id="rltile"><span class="numglyph">${NOTE_SVG}</span><span style="flex:1"><b>Правила</b>${tipBtn("rules")}<br><span class="muted small">Записи с занятий: правила и примеры</span></span><span class="btn">Открыть</span></a>`;
 export const studyCard=s=>`<a class="panel setcard ${homeSel&&homeSel.has(s.id)?"sel":""}"${selAttr(s.id)} href="#/set/${s.id}" data-id="${s.id}">${homeSel?`<span class="chk"></span>`:`<button class="x" data-rm="${s.id}" title="Убрать из списка">×</button>`}
   <b>${esc(s.title||"Набор")}</b><span class="muted small">${s.gone?`<span class="badge warn">недоступен</span> автор удалил набор или закрыл ссылку`:`выучено ${(s.known||[]).length}`}</span></a>`;
 export function bindRemove(){ $$("[data-rm]").forEach(b=>b.onclick=async e=>{ e.preventDefault(); e.stopPropagation(); await store.removeStudying(b.dataset.rm); route(); }); }
