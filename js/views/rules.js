@@ -18,7 +18,7 @@ const errHtml=e=>e.code==="permission-denied"
 
 export async function viewRules(sub,sec,id){
   if(sub==="new"||sub==="edit") return viewForm(sub==="edit"?{sec,id}:null);
-  if(sub){ location.replace("#/rules"); return; }
+  if(sub){ if(sub==="sec"&&sec) setView({sec}); location.replace("#/rules"); return; }   // rules/sec/{id} - сразу нужный раздел
   const quiet=loading.quiet, q0=quiet?$("#rq")?.value||"":""; loading(); const lv=alive();
   const d=await store.getNotes(); if(!lv()) return;
   if(d.err&&!d.granted.length){ app.innerHTML=`${back}<h1>Правила</h1>${errHtml(d.err)}`; return; }

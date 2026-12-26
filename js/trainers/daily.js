@@ -4,7 +4,8 @@ import { fsOf } from "../deck.js";
 import { HANZI, loadHanzi } from "../hanzi.js";
 import { PH_TYPES, makePhQ, phDaily, phOpt, phTypesFor } from "../phrases.js";
 import { ALG } from "../progfix.js";
-import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz, wrongTable, warmFeats } from "../quiz.js";
+import { QT, RECALL_TYPES, enoughOpts, makeQ, runList, runQuiz, wrongTable } from "../quiz.js";
+import { warmDeck } from "../router.js";
 import { saveSettings, settings } from "../settings.js";
 import { fsDay } from "../srs.js";
 import { store, alive } from "../state.js";
@@ -34,21 +35,21 @@ export function viewDaily(){
       <div id="betabox" data-sgroup>${SB.beta()}</div></div>`;
     groupSettings($(".panel",app),{prefix:true});
     $("#go").onclick=()=>runDaily(deck,plan);
-    warmFeats(deck.cards);
+    warmDeck(deck);
     bindSeg(settings,()=>{ saveSettings(); viewDaily(); },$("#betabox"));
   });
 }
 // задание «Предложений»: вид - из включённых в тренажёре, не повторяя только что заданный и тот, на котором ошиблись
 const phAsk=(c,ph,not)=>{ const all=phTypesFor(c.unit,phOpt().types), ts=all.length?all:phTypesFor(c.unit,PH_TYPES.map(t=>t[0])), ok=ts.filter(t=>"p"+t[0]!==not&&t!==not);
   const pool=ok.length?ok:ts; return makePhQ(pool[Math.floor(Math.random()*pool.length)],c,ph.env); };
-export function runDaily(deck,plan){
-  const base=dailyOrder(plan.items), ph=plan.ph;
-  // предложения - равномерно между карточками
-  if(ph) ph.cards.forEach((c,j)=>base.splice(Math.round((j+1)*(base.length+1)/(ph.cards.length+1)),0,{c,ph:true}));
-  const N=base.length, phN=ph?ph.cards.length:0, avail=(c,rec)=>(rec?RECALL_TYPES:DAILY_TYPES).filter(t=>QT[t].need(c)&&(rec||enoughOpts(deck,t)));
-  const usedT=new Map(), updated=new Set(), leeches=new Set(), beta=!!plan.beta;
+/* Ход занятия - общий для ежедневного теста и «Подготовки к уроку»: вопросы base по порядку, у карточки вид вопроса не повторяется, ошибка
+   возвращается через DAILY_RETURN_MIN-DAILY_RETURN_MAX вопросов, одна карточка не дважды подряд. Возвращает части cfg для runQuiz; «знаю» - по первому
+   ответу; q.dm.ret - это возврат. more() - чем разделить два вопроса по последней оставшейся карточке. */
+export function testFlow(deck,base,{beta=false,ph=null,more=()=>deck.cards}={}){
+  const N=base.length, avail=(c,rec)=>(rec?RECALL_TYPES:DAILY_TYPES).filter(t=>QT[t].need(c)&&(rec||enoughOpts(deck,t)));
+  const usedT=new Map(), updated=new Set(), leeches=new Set();
   let bi=0, rets=0, seen=0, prevT=null, lastC=null; const pending=[];
-  const pickType=(c,not,rec)=>{ const a=avail(c,rec), u=usedT.get(c)||new Set();
+  const pickType=(c,not,rec)=>{ const can=avail(c,rec), a=can.length?can:["wtd"], u=usedT.get(c)||new Set();
     const ok=a.filter(t=>t!==prevT&&!u.has(t)&&t!==not), ok2=a.filter(t=>t!==prevT&&t!==not);
     const pool=ok.length?ok:ok2.length?ok2:a; return pool[Math.floor(Math.random()*pool.length)]; };
   const ask=(c,meta)=>{
@@ -57,13 +58,10 @@ export function runDaily(deck,plan){
     const q=makeQ(t,c,deck); q.dm=meta;
     if(beta&&isLeech(deck,c)){ leeches.add(c); q.badge=LEECH_BADGE; }
     return q; };
-  runQuiz(deck,{rich:beta,
+  return {N,leeches,cfg:{rich:beta,
     counter:()=>`${Math.min(bi,N)}/${N}${rets?` +${plural(rets,"повтор","повтора","повторов")}`:""}`,
     counterShort:()=>rets?`${Math.min(bi,N)}/${N} +${rets}`:"",
     progress:()=>Math.min(1,bi/N),
-    onAnswer:(q,ok,e)=>{ const c=q.card;
-      if(c.unit||q.dm.ret) return;   // прогресс предложения - в своей «колоде» (q.deck)
-      const ls=dLastSeen(deck,c); e.late=ls!=null&&today()-ls>=3; },   // «удержание»: повтор через 3+ дня
     known:(q,ok)=>{ if(q.card.unit||updated.has(q.card)) return undefined; updated.add(q.card); return ok; },   // «знаю» - по первому ответу
     next:(i,log)=>{
       if(log.length>seen){ const e=log[log.length-1]; seen=log.length;
@@ -76,10 +74,20 @@ export function runDaily(deck,plan){
       if(k>=0){ [base[bi],base[k]]=[base[k],base[bi]]; const it=base[bi++]; return ask(it.c,{recall:it.recall}); }
       const any=pending.find(x=>x.c!==lastC); if(any) return retQ(any);
       if(bi>=N&&!pending.length) return null;
-      const others=deck.cards.filter(c=>c!==lastC);
+      const others=more().filter(c=>c!==lastC);
       if(!others.length){ if(bi<N) return ask(base[bi++].c,{}); return retQ(pending[0]); }
       rets++; return ask(others[Math.floor(Math.random()*others.length)],{ret:true,retN:DAILY_RETURNS_MAX});
-    },
+    }}};
+}
+export function runDaily(deck,plan){
+  const base=dailyOrder(plan.items), ph=plan.ph, beta=!!plan.beta, phN=ph?ph.cards.length:0;
+  // предложения - равномерно между карточками
+  if(ph) ph.cards.forEach((c,j)=>base.splice(Math.round((j+1)*(base.length+1)/(phN+1)),0,{c,ph:true}));
+  const {N,leeches,cfg}=testFlow(deck,base,{beta,ph});
+  runQuiz(deck,{...cfg,
+    onAnswer:(q,ok,e)=>{ const c=q.card;
+      if(c.unit||q.dm.ret) return;   // прогресс предложения - в своей «колоде» (q.deck)
+      const ls=dLastSeen(deck,c); e.late=ls!=null&&today()-ls>=3; },   // «удержание»: повтор через 3+ дня
     onFinish:res=>{
       const base1=res.log.filter(e=>!e.q.dm.ret), cnt=f=>base1.filter(f).length;   // первые ответы: «засчитать» уже учтено в e.ok
       const right=cnt(e=>e.ok), phRight=cnt(e=>e.ok&&e.q.card.unit), retN=cnt(e=>e.late), retOk=cnt(e=>e.late&&e.ok);
@@ -89,6 +97,9 @@ export function runDaily(deck,plan){
         tomorrow:beta?deck.cards.filter(c=>{ const x=fsOf(deck,c); return x&&fsDay(x.due)<=today()+1; }).length:null});
     }});
 }
+// «Повторить ошибки»: те же карточки, случайный вид вопроса
+export function redoWrong(deck,cs,title,{beta=false,ph=null}={}){
+  const again=()=>runList(deck,cs.map(c=>()=>{ if(c.unit) return phAsk(c,ph); const a=DAILY_TYPES.filter(t=>QT[t].need(c)&&enoughOpts(deck,t)); return makeQ(a.length?a[Math.floor(Math.random()*a.length)]:"wtd",c,deck); }),{again,title},{rich:beta}); again(); }
 export function dailyResult(deck,res,{N,acc,right,beta,leeches=[],tomorrow,ph}){
   const wrongCards=[...new Map(res.wrong.map(w=>[w.card,w])).values()];
   app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p>
@@ -100,6 +111,6 @@ export function dailyResult(deck,res,{N,acc,right,beta,leeches=[],tomorrow,ph}){
     <div class="row" style="justify-content:center;margin-top:12px">${wrongCards.length?`<button class="btn primary" id="rw">Повторить ошибки (${wrongCards.length})</button>`:""}${beta&&leeches.length?`<button class="btn" id="lch">Разобрать трудные (${leeches.length})</button>`:""}<a class="btn ghost" href="#/">На главную</a></div></div>
     ${wrongTable(wrongCards)}`;
   resultIn();
-  const rw=$("#rw"); if(rw) rw.onclick=()=>{ const cs=wrongCards.map(w=>w.card), again=()=>runList(deck,cs.map(c=>()=>{ const a=DAILY_TYPES.filter(t=>QT[t].need(c)&&enoughOpts(deck,t)); if(c.unit) return phAsk(c,ph); return makeQ(a[Math.floor(Math.random()*a.length)],c,deck); }),{again,title:"Ежедневный тест - ошибки"},{rich:beta}); again(); };
+  const rw=$("#rw"); if(rw) rw.onclick=()=>redoWrong(deck,wrongCards.map(w=>w.card),"Ежедневный тест - ошибки",{beta,ph});
   const lc=$("#lch"); if(lc) lc.onclick=()=>viewLeeches(deck,leeches);
 }

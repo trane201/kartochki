@@ -68,9 +68,10 @@ export const localStats = { get(){ return LS.get("kartochki_stats_v1",{days:{}})
   add({days={},cal={}}){ const a=this.get();
     for(const [to,from] of [[a.days||={},days],[a.cal||={},cal]]) for(const [k,v] of Object.entries(from)){ const c=to[k]||{n:0,ok:0}; to[k]={...c,n:c.n+v.n,ok:c.ok+v.ok,...(v.nw?{nw:(c.nw||0)+v.nw}:{})}; }
     keepLocal("kartochki_stats_v1",a); } };
-/* Перепутанные пары (stats.js): pend - {ключ:{a,b,k,n,s,at}}, n и s прибавляются. mixOver - самые старые пары сверх MIX_MAX */
+/* Перепутанные пары (stats.js): pend - {ключ:{a,b,k,n,s,at,r,rd}}, n и s прибавляются, остальное заменяется. Верное различение (n и s - нули)
+   пару не создаёт. mixOver - самые старые пары сверх MIX_MAX */
 const mixOver=pairs=>Object.keys(pairs).sort((x,y)=>(pairs[y].at||0)-(pairs[x].at||0)).slice(MIX_MAX);
-const mixAdd=(to,pend)=>{ for(const [k,v] of Object.entries(pend)){ const c=to[k]||{n:0,s:0}; to[k]={...v,n:c.n+v.n,s:c.s+v.s}; if(to[k].n<=0) delete to[k]; } return to; };
+export const mixAdd=(to,pend)=>{ for(const [k,v] of Object.entries(pend)){ if(!to[k]&&!v.n) continue; const c=to[k]||{n:0,s:0}; to[k]={...c,...v,n:(c.n||0)+v.n,s:(c.s||0)+v.s}; if(to[k].n<=0) delete to[k]; } return to; };
 export const localMix={ K:"kartochki_mix_v1", get(){ return LS.get(this.K,{}); },
   add(pend){ const a=mixAdd(this.get(),pend); mixOver(a).forEach(k=>delete a[k]); keepLocal(this.K,a); } };
 /* Изменения прогресса передаются «разницей», а не целыми списками: так iPhone и компьютер не затирают отметки друг друга.
@@ -131,7 +132,7 @@ export function demoStore(){
     async removeStudying(id){ localProg.remove(id); },
     async getStats(){ return localStats.get(); },
     saveStats(pend){ localStats.add(pend); if(pend.mix&&Object.keys(pend.mix).length) localMix.add(pend.mix); },
-    async getMix(){ return localMix.get(); },
+    async getMix(){ return localMix.get(); }, async getLessons(){ return {}; },   // «Подготовки к уроку» в демо-режиме нет
     saveDaily(d,run){ localStats.addDaily(d,run); },
     // «Правила» - как в базе: {own, granted, err}
     async getNotes(){ return {own:Object.values(LS.get(NOTES_KEY,{})).map(normalizeNote).filter(Boolean).sort(byTitle),granted:[],err:null}; },
@@ -227,13 +228,17 @@ export async function firebaseStore(cfg){
     return L.notes=x;
   }
   const putNote=(id,n)=>{ const o=L&&L.notes&&L.notes.own; if(o) o.data=[...o.data.filter(x=>x.id!==id),...(n?[normalizeNote({...n,id})]:[])]; };   // своя правка видна сразу
-  /* Перепутанные пары, meta/mix: читаются один раз за сеанс (при первой записи - чтобы знать, какие лишние). Пока не прочитаны, лишние не удаляются. */
-  let mixUid=null, mixP=null, mixNow=null;
-  const loadMix=()=>{ if(mixUid!==me.uid){ mixUid=me.uid; mixNow=null; mixP=null; } const uid=me.uid;
-    return mixP||=get(F.doc(db,"users",uid,"meta","mix")).then(d=>{ const p=d.exists()?d.data().pairs||{}:{}; if(mixUid===uid) mixNow={...p}; },e=>{ console.warn("перепутанные пары",e); if(mixUid===uid) mixP=null; }); };
+  /* Перепутанные пары, meta/mix: подписка начинается при первой надобности (занятие, «Что я путаю», запись), запуск сайта её не ждёт.
+     Пока пары не прочитаны, лишние не удаляются. */
+  const metaDoc=id=>F.doc(db,"users",me.uid,"meta",id);
+  function lazyLive(kind,conv){ const x=L&&L[kind]; if(!L||x&&!(x.err&&!x.ok)) return x; if(x) x.stop(); return L[kind]=live(metaDoc(kind),kind,d=>conv(d.exists()?d.data():{}),{}); }
+  const liveMix=()=>lazyLive("mix",d=>d.pairs||{});
+  const liveLessons=()=>lazyLive("lesson",d=>d.items||{});   // «Подготовка к уроку»: тоже после показа главной
   function mixPatch(pend){
-    const out=Object.fromEntries(Object.entries(pend).map(([k,v])=>[k,{...v,n:F.increment(v.n),s:F.increment(v.s)}])); loadMix();
-    if(mixNow){ mixAdd(mixNow,pend); mixOver(mixNow).forEach(k=>{ delete mixNow[k]; out[k]=F.deleteField(); }); }
+    const out={}, x=liveMix(), cur=x&&x.ok?{...x.data}:null;
+    for(const [k,{a,b,k:kind,n,s,...v}] of Object.entries(pend)){
+      if(n||s) out[k]={a,b,k:kind,n:F.increment(n),s:F.increment(s),...v}; else if(!cur||cur[k]) out[k]=v; }   // верно различили: только счёт дней
+    if(cur){ mixAdd(cur,pend); mixOver(cur).forEach(k=>{ delete cur[k]; out[k]=F.deleteField(); }); x.data=cur; }
     return out; }
   const has=o=>!!o&&Object.keys(o).length>0;
   const isAdm=()=>!!me&&(me.email||"").toLowerCase()===ADMIN_EMAIL;
@@ -246,7 +251,7 @@ export async function firebaseStore(cfg){
       stats:live(F.doc(db,"users",uid,"meta","stats"),"stats",d=>d.exists()?d.data():{},{}),
       prefs:live(F.doc(db,"users",uid,"meta","prefs"),"prefs",d=>d.exists()?d.data():{},{})};
   }
-  function stopLive(){ if(!L) return; for(const k of ["notes","mine","shared","prog","stats","prefs"]) try{ if(L[k]) L[k].stop(); }catch(e){ console.warn(e); } L=null; }
+  function stopLive(){ if(!L) return; for(const k of ["notes","mix","lesson","mine","shared","prog","stats","prefs"]) try{ if(L[k]) L[k].stop(); }catch(e){ console.warn(e); } L=null; }
   // ошибка подписки (нет прав, нет сети без кэша) - как раньше: исключение у списков наборов, пустые данные у остального
   const val=async(k,strict)=>{ const x=L&&L[k]; if(!x) return undefined; await x.ready; if(strict&&x.err&&!x.ok) throw x.err; return x.data; };
   // свой ответ виден сразу, не дожидаясь снимка подписки: счётчики на главной верны и в первую секунду после занятия, и без сети
@@ -277,7 +282,7 @@ export async function firebaseStore(cfg){
       await flushOtherTabs();   // занятие в соседней вкладке дописывает ответы, пока вход ещё действует
       const sent=await Promise.race([F.waitForPendingWrites(db).then(()=>true,()=>true),sleep(SIGNOUT_WAIT_MS).then(()=>false)]);
       if(!sent&&!confirm("Часть изменений ещё не отправлена на сервер (нет интернета). Если выйти сейчас, они пропадут. Выйти?")) return false;
-      stopLive(); await A.signOut(auth); localStorage.removeItem("kartochki_rule_drafts");   // черновики правил (notes.js)
+      const uid=me&&me.uid; stopLive(); await A.signOut(auth); localStorage.removeItem("kartochki_rule_drafts"); localStorage.removeItem("kartochki_home_"+uid);   // черновики правил (notes.js), числа главной
       try{ await F.terminate(db); await F.clearIndexedDbPersistence(db); }catch(e){ console.warn(e); }   // другая открытая вкладка мешает очистке - не страшно
       location.hash="#/"; location.reload(); return true;
     },
@@ -482,11 +487,23 @@ export async function firebaseStore(cfg){
         const a={...(dd.length?{days:Object.fromEntries(dd.map(d=>[d,incBy(F,days[d])]))}:{}),
           ...(rr.length?{daily:Object.fromEntries(rr.map(d=>[d,{runs:F.arrayUnion(...daily[d])}]))}:{})};
         bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),a,{merge:true})); } },
-    async getMix(){ if(!me) return localMix.get(); await loadMix(); return structuredClone(mixNow||{}); },
+    async getMix(){ if(!me) return localMix.get(); const x=liveMix(); if(x) await x.ready; return structuredClone(x&&x.data||{}); },
+    peekMix(){ return L&&L.mix&&L.mix.ok?L.mix.data:null; },   // уже загруженные пары; новый снимок - новый объект
+    async dropMix(key){ if(!me) return; const x=liveMix(); if(x&&x.ok){ x.data={...x.data}; delete x.data[key]; }
+      bg(F.setDoc(metaDoc("mix"),{pairs:{[key]:F.deleteField()}},{merge:true})); },
+    async getLessons(){ if(!me) return {}; const x=liveLessons(); if(x) await x.ready; if(x&&x.err&&!x.ok) throw x.err; return structuredClone(x&&x.data||{}); },
+    // уроки и прогресс наборов ids - свежие с сервера (в копию данных в памяти); false - нет связи
+    async syncLessons(ids){ if(!me||!navigator.onLine) return false; const uid=me.uid, x=liveLessons();
+      try{ const [les,...pr]=await Promise.all([metaDoc("lesson"),...ids.map(progDoc)].map(r=>F.getDocFromServer(r))); if(!me||me.uid!==uid||!x) return false;
+        x.data=les.exists()?les.data().items||{}:{}; pr.forEach((d,k)=>{ if(d.exists()) setProgLive(ids[k],d.data()); }); return true; }catch(e){ console.warn("свежие данные урока",e); return false; } },
+    // patch: {id: изменившиеся поля или null - удалить}; своё изменение видно сразу
+    async saveLessons(patch){ if(!me||!has(patch)) return; const x=liveLessons();
+      if(x&&x.ok){ const d={...x.data}; for(const [id,v] of Object.entries(patch)) if(v) d[id]={...d[id],...v}; else delete d[id]; x.data=d; }
+      bg(F.setDoc(metaDoc("lesson"),{items:Object.fromEntries(Object.entries(patch).map(([id,v])=>[id,v||F.deleteField()]))},{merge:true})); },
     saveStats(pend){ if(!me){ localStats.add(pend); if(has(pend.mix)) localMix.add(pend.mix); return; }
       const a={}; for(const f of ["days","cal"]){ const x=Object.entries(pend[f]||{}); if(x.length) a[f]=Object.fromEntries(x.map(([k,v])=>[k,incBy(F,v)])); }   // прибавляем, а не перезаписываем
       const w=F.writeBatch(db); if(has(a)) w.set(F.doc(db,"users",me.uid,"meta","stats"),a,{merge:true});
-      if(has(pend.mix)) w.set(F.doc(db,"users",me.uid,"meta","mix"),{pairs:mixPatch(pend.mix)},{merge:true});
+      const mix=has(pend.mix)?mixPatch(pend.mix):null; if(has(mix)) w.set(metaDoc("mix"),{pairs:mix},{merge:true});   // пустой объект при merge стёр бы все пары
       bg(w.commit()); }
   };
 }

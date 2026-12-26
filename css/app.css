@@ -61,9 +61,9 @@ h2{font-size:19px;margin:26px 0 10px}
 .badge.warn{background:var(--warn-soft);color:var(--warn-text)}
 .x{position:absolute;top:2px;right:2px;min-width:36px;min-height:36px;display:grid;place-items:center;border:0;border-radius:10px;background:transparent;color:var(--muted);font-size:20px;cursor:pointer;line-height:1}
 /* маленькие ссылки-действия: область нажатия больше текста (палец на iPhone) */
-#selall,[data-selfolder],[data-mg]{display:inline-block;padding:8px 6px;margin:-8px -6px}
+[data-selfolder],[data-mg]{display:inline-block;padding:8px 6px;margin:-8px -6px}
 label{display:block;font-weight:600;margin:14px 0 6px}
-input[type=text],input[type=email],input[type=password],input[type=search],textarea,select{width:100%;font:inherit;color:var(--text);background:var(--panel);
+input[type=text],input[type=date],input[type=email],input[type=password],input[type=search],textarea,select{width:100%;font:inherit;color:var(--text);background:var(--panel);
   border:1px solid var(--line);border-radius:10px;padding:11px 12px}
 textarea{min-height:220px;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
 #fbt{font-family:inherit;font-size:16px}
@@ -548,3 +548,41 @@ mark.hl{background:var(--warn-soft);color:inherit;border-radius:3px;box-shadow:0
 #fb>*,.mx,#tippop,#upd,#errbar,#sheet .sheet-bg,#onb,details[open]>:not(summary){animation:appear var(--norm) var(--ease)}
 /* «Меньше движения» в настройках телефона: вид меняется сразу (в скриптах - calm() и anim() из util.js) */
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+/* ---------- «Что я путаю» (views/pairs.js): два слова рядом, строки колонок на одной высоте ---------- */
+.hlinks{display:flex;flex-wrap:wrap;gap:0 20px;margin:-6px 0 8px;padding:0 4px}
+.hlinks:not(:has(>:not([hidden]))){display:none}
+.hlinks a{font-size:15px;padding:9px 0}
+.btn.plain{color:var(--accent);font-weight:500}
+.pr-top{justify-content:space-between;flex-wrap:nowrap;gap:12px;margin:0 0 14px}
+.pair{margin-bottom:12px;padding:14px 12px 8px}
+.pr{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(4,auto);row-gap:2px;text-align:center}
+.pr-c{display:grid;grid-row:span 4;grid-template-rows:subgrid;min-width:0;padding:0 8px;overflow-wrap:break-word}
+.pr-c+.pr-c{border-left:1px solid var(--line)}
+.pr-t{font-size:32px;line-height:1.3;align-self:center}.pr-t.long{font-size:20px}
+.pr-p{font-size:17px;min-height:36px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap}.pr-p:empty{min-height:0}
+.pr-d{font-size:15px;hyphens:auto}
+.pr-x{font-size:15px;color:var(--muted);margin-top:8px}.pr-x .own{color:var(--accent);font-weight:600}.pr-x small{font-weight:400;font-size:12px}
+.pr-n{text-align:center;font-size:14px;margin:8px 0 0;color:var(--muted)}
+.pr-f{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;border-top:1px solid var(--line);padding:6px 0 0 4px}
+.pr-f .btn{flex:none;font-weight:500;color:var(--muted)}
+#fb .mx .pr-c+.pr-c{border-color:var(--mx-l)}
+/* ---------- «Подготовка к уроку» (views/lesson.js) и плитка на главной (views/home.js) ---------- */
+.lestile{margin:0 0 14px;padding-bottom:12px}
+.lestile>.row{justify-content:space-between;flex-wrap:nowrap;gap:12px}.lestile .btn{flex:none}
+.les-a{flex:1;min-width:0;color:var(--text);overflow-wrap:anywhere}
+.lestile .progress{margin:10px 0 0}.les-rest{margin:8px 0 0;overflow-wrap:anywhere}
+.les-nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.les-ok{color:var(--ok-text)}.les-more{text-decoration:underline}
+.les{margin-bottom:14px}.les h2{margin:0;font-size:20px}.les-s{margin:2px 0 0;overflow-wrap:anywhere}.les-n{margin:12px 0 0}
+.les-b{margin-top:14px;gap:8px}
+.les-r{margin:12px 0 0}
+.les-w{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}.les-w summary{cursor:pointer;padding:6px 0;color:var(--muted)}
+.les-w ul{list-style:none;margin:4px 0 0;padding:0}.les-w li{padding:7px 0;overflow-wrap:anywhere}.les-w li+li{border-top:1px solid var(--line)}.lw-t{font-size:19px}.les-w .pron{font-size:15px}
+.lp{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;padding:12px 0}.lp+.lp{border-top:1px solid var(--line)}.lp:first-child{padding-top:0}.lp:last-child{padding-bottom:0}.lp .row{gap:4px}
+.lform fieldset{border:0;margin:14px 0 0;padding:0;min-width:0}.lform legend{font-weight:600;padding:0;margin-bottom:6px}
+.lform label:first-child{margin-top:0}#ld{width:auto;min-width:200px;min-height:46px}@media (prefers-color-scheme:dark){#ld{color-scheme:dark}}
+.lsets{max-height:min(320px,45vh);overflow:auto;border:1px solid var(--line);border-radius:12px;padding:0 12px}
+.lsets .check{margin:0;padding:11px 0;align-items:center}.lsets .check input{margin:0;flex:none}.lsets .check span{min-width:0;overflow-wrap:anywhere}.lsets .check+.check{border-top:1px solid var(--line)}
+#ll .note{margin:10px 0 0}#ll .warnn{background:var(--warn-soft);color:var(--warn-text)}
+.les-res{max-width:320px;margin:0 auto}
+@media (max-width:520px){ .selbar select{flex:1 1 96px;min-width:0;max-width:none!important;padding:8px 2px 8px 8px!important} }

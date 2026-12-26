@@ -1,7 +1,7 @@
 import { beta } from "../beta.js";
 import { isDue, recentMiss } from "../deck.js";
 import { labels } from "../kinds.js";
-import { savePair } from "../mix.js";
+import { savePair } from "../pairs.js";
 import { hwBtn, hz } from "../hanzi.js";
 import { sayLang } from "../quiz.js";
 import { settings } from "../settings.js";

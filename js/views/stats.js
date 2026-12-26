@@ -60,10 +60,12 @@ export async function viewStats(root){
     <h2>Активность за 2 недели</h2>
     <div class="panel"><div class="bars">${vals.map((v,k)=>`<div class="${v?"":"z"}" style="height:${v?Math.max(4,v/mx*100):2}%" title="${fmtDay(days[k])}: ${v}"></div>`).join("")}</div>
       <div class="bars-l">${days.map(d=>`<span>${wk[new Date(d*864e5).getUTCDay()]}</span>`).join("")}</div></div>
-    <h2>Самые трудные карточки</h2>
+    <div class="row" style="justify-content:space-between"><h2>Самые трудные карточки</h2><a class="btn small" href="#/mix" id="mixs" hidden></a></div>
     ${hard.length?`<div class="panel" style="padding:4px 8px"><table>${hard.slice(0,15).map(h=>`<tr><td>${esc(h.c.t)}${pronHtml(h.c)}</td><td>${esc(h.c.d)}<br><span class="muted small">${esc(h.s.title)} · ошибок: ${h.n}</span></td></tr>`).join("")}</table></div>`
       :`<div class="panel muted">Пока нет ошибок - или вы ещё не занимались.</div>`}
     <p class="muted small">Учтены ${plural(inSrs,"карточка","карточки","карточек")} в интервальном повторении.</p>${footLinks()}`;
+  if(!store.demo) { const el=$("#mixs",box); import("../pairs.js").then(m=>m.showPairs(el,1,[...mine,...others])).catch(e=>console.warn("что с чем перепутано",e)); }
+  if(root) $("#mixs",box).addEventListener("click",()=>closeSheet());
   bindFootLinks(); const fl=$(".footlinks",box); if(fl&&root) fl.querySelectorAll("a").forEach(a=>a.addEventListener("click",()=>closeSheet()));
 }
 

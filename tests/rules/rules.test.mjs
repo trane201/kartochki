@@ -84,6 +84,15 @@ await t("перепутанные пары (meta/mix) пишутся приба�
   await setDoc(d, { pairs: { "狗|猫": row(1), "a|b": { a: "a", b: "b", k: "en", n: 1, s: 0, at: 1 } } }, { merge: true });
   await setDoc(d, { pairs: { "狗|猫": row(2), "a|b": deleteField() } }, { merge: true });
   const p = (await getDoc(d)).data().pairs; if (p["狗|猫"].n !== 3 || "a|b" in p) throw new Error(JSON.stringify(p)); })()));
+await t("верно различили: счёт дней дописывается, пара удаляется целиком", assertSucceeds((async () => {
+  const d = doc(b, "users/bob/meta/mix"); await setDoc(d, { pairs: { "狗|猫": { r: 1, rd: 20001 } } }, { merge: true });
+  const p = (await getDoc(d)).data().pairs["狗|猫"]; if (p.n !== 3 || p.r !== 1 || p.at !== 20000) throw new Error(JSON.stringify(p));
+  await setDoc(d, { pairs: { "狗|猫": deleteField() } }, { merge: true }); if ("狗|猫" in (await getDoc(d)).data().pairs) throw new Error("осталась"); })()));
+await t("уроки (meta/lesson): создание, правка изменениями, итог, удаление", assertSucceeds((async () => {
+  const d = doc(b, "users/bob/meta/lesson"), l = { name: "", day: "2026-12-29", sets: ["x", "y"], note: "", from: "2026-12-22" };
+  await setDoc(d, { items: { a: l, b: l } }, { merge: true }); await setDoc(d, { items: { a: { sets: ["y"], res: { ok: 3, n: 4 } }, b: deleteField() } }, { merge: true });
+  const i = (await getDoc(d)).data().items; if (JSON.stringify(i.a.sets) !== '["y"]' || i.a.day !== l.day || i.a.res.ok !== 3 || "b" in i) throw new Error(JSON.stringify(i)); })()));
+await t("чужие уроки не читаются и не пишутся", Promise.all([assertFails(getDoc(doc(b, "users/alice/meta/lesson"))), assertFails(setDoc(doc(b, "users/alice/meta/lesson"), { items: {} }))]));
 await t("чужие перепутанные пары не читаются и не пишутся", Promise.all([assertFails(getDoc(doc(b, "users/alice/meta/mix"))), assertFails(setDoc(doc(b, "users/alice/meta/mix"), { pairs: {} }))]));
 await t("статистика и настройки пишутся", assertSucceeds(Promise.all([setDoc(doc(b, "users/bob/meta/stats"), { days: {} }, { merge: true }), setDoc(doc(b, "users/bob/meta/prefs"), { beta: true }, { merge: true })])));
 await t("свой прогресс читается списком", assertSucceeds(getDocs(collection(b, "users/bob/progress"))));

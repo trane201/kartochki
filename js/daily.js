@@ -20,18 +20,21 @@ export const dailyDoneToday=()=>dailyRuns(dayStr(today())).length>0;
 export function dailyStreak(){ let n=0, d=today(); if(!dailyRuns(dayStr(d)).length) d--; while(dailyRuns(dayStr(d)).length){ n++; d--; } return n; }   // день засчитывается один раз
 export const dailyTile=()=>user?`<a class="panel row dailytile" href="#/daily"><span style="flex:1"><b>Ежедневный тест</b>${tipBtn("daily","Что такое ежедневный тест")}${settings.beta?` <span class="badge">бета</span>`:""}<br>
   <span class="muted small">${dailyDoneToday()?`<span style="color:var(--ok-text)">✓ пройден сегодня</span>`:"сегодня ещё не пройден"} · серия: ${plural(dailyStreak(),"день","дня","дней")}</span></span><span class="btn primary">Начать</span></a>`:"";
+/* Одинаковые карточки (тип + термин) из разных наборов - одна карточка в занятии (pick - какая из копий); ответ по ней обновляет расписания у всех
+   копий, иначе они остались бы в счётчике «к повторению» и в «Повторении» */
+export function uniteCopies(deck,pick=all=>all[0]){
+  const dupKey=c=>c.kind+"\u0001"+String(c.t).trim(), dups=new Map();
+  deck.cards.forEach(c=>{ const k=dupKey(c); (dups.get(k)||dups.set(k,[]).get(k)).push(c); });
+  deck.cards=[...dups.values()].map(all=>all.length>1?pick(all):all[0]);
+  deck.copies=c=>(dups.get(dupKey(c))||[]).filter(x=>x!==c);
+  return Object.assign(deck,deckKinds(deck.cards));
+}
 // колода: все свои наборы и все общие наборы администратора; одинаковый иероглиф (термин) из наборов одного типа - одна карточка
 export async function loadDailyDeck(){
   const [mine,sh]=await Promise.all([mySetsC(),store.demo?[]:sharedSetsC()]);
   const ids=[...new Set([...mine,...sh].map(s=>s.id))]; if(!ids.length) return null;
   const [deck]=await Promise.all([loadDeck(ids.join(",")),loadFSRS()]); if(!deck) return null;
-  // одинаковые карточки (тип + термин) - одна карточка в тесте; ответ по ней обновляет расписания у всех копий в других наборах,
-  // иначе копии остались бы в счётчике «к повторению» и в «Повторении»
-  const dupKey=c=>c.kind+"\u0001"+String(c.t).trim(), dups=new Map();
-  deck.cards.forEach(c=>{ const k=dupKey(c); (dups.get(k)||dups.set(k,[]).get(k)).push(c); });
-  const seen=new Set(); deck.cards=deck.cards.filter(c=>{ const k=dupKey(c); if(seen.has(k)) return false; seen.add(k); return true; });
-  deck.copies=c=>(dups.get(dupKey(c))||[]).filter(x=>x!==c);
-  Object.assign(deck,deckKinds(deck.cards));
+  uniteCopies(deck);
   Object.assign(deck,{title:"Ежедневный тест",back:"#/",backLabel:"На главную",noStar:true});
   return deck;
 }
@@ -48,6 +51,8 @@ function neediest(deck,c,beta){
   const t=today(), key=x=>{ if(deck.isNew(x)) return [3,0]; const d=beta?fsDay(deck.fsrsState(x).due):deck.srs(x).due; return [d<=t?0:recentMiss(deck,x)?1:2,d]; };
   return all.map(x=>[key(x),x]).sort(([a],[b])=>a[0]-b[0]||a[1]-b[1])[0][1];
 }
+// научный режим: знакомые (повторение, стабильность от 3 дней) - не меньше половины их вопросов «вспомни сам»; новые и изучаемые - выбор варианта
+export function markRecall(deck,items){ let alt=0; items.forEach(x=>{ const y=fsOf(deck,x.c); if(y&&(y.state===2||y.state===3)&&y.stab>=FSRS_FAMILIAR_S) x.recall=alt++%2===0; }); return items; }
 function dailyPlan(deck,beta){
   deck.cards=deck.cards.map(c=>neediest(deck,c,beta));
   const cards=deck.cards, t=today(), done=c=>passedToday(deck.fsrsState(c),t)?1:0;
@@ -59,8 +64,7 @@ function dailyPlan(deck,beta){
   add(seen.sort((a,b)=>done(a)-done(b)||(beta?0:deck.srs(a).due-deck.srs(b).due)));   // отвеченные сегодня - последними
   if(items.length<DAILY_VARIETY) nNew+=add(fresh,DAILY_VARIETY-items.length);
   const uniq=items.map(x=>x.c); for(let k=0;items.length<N&&uniq.length;k++) items.push({c:uniq[k%uniq.length],dup:true});   // карточек мало - та же карточка другим видом вопроса
-  // знакомые (повторение, стабильность от 3 дней): не меньше половины их вопросов - «вспомни сам»; новые и изучаемые - выбор варианта
-  if(beta){ let alt=0; items.forEach(x=>{ const y=fsOf(deck,x.c); if(y&&(y.state===2||y.state===3)&&y.stab>=FSRS_FAMILIAR_S) x.recall=alt++%2===0; }); }
+  if(beta) markRecall(deck,items);
   const why=[`${DAILY_BASE} базовых`], rest=due.length-nDue;
   if(recent.length) why.push(`+${recent.length} за карточки с ошибками за неделю`);
   if(due.length>DAILY_BASE) why.push(`+${due.length-DAILY_BASE} за просроченные сверх базы`);
@@ -70,8 +74,9 @@ function dailyPlan(deck,beta){
 }
 export const dailyPlanNormal=deck=>dailyPlan(deck,false), dailyPlanBeta=deck=>dailyPlan(deck,true);
 // порядок: одна карточка не дважды подряд и, где можно, не ближе 5 вопросов; наборы чередуются
-export function dailyOrder(items){
-  const rest=shuffle(items), out=[];
+// keep - порядок items важен (самые забытые раньше): без перемешивания
+export function dailyOrder(items,keep=false){
+  const rest=keep?items.slice():shuffle(items), out=[];
   while(rest.length){
     const near=out.slice(-DAILY_DUP_GAP).map(x=>x.c), prev=out[out.length-1];
     let k=rest.findIndex(x=>!near.includes(x.c)&&(!prev||x.c.sid!==prev.c.sid));

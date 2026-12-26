@@ -2,7 +2,7 @@ export const firebaseConfig = window.FIREBASE_CONFIG || {};
 
 /* Версия сайта - поднимать при каждом выпуске (и добавлять запись в changelog.json). Из неё же - имя кэша service worker
    (sw.js регистрируется как sw.js?v=APP_VERSION: новая версия - новый service worker и новый кэш), «Что нового» и данные обратной связи. */
-export const APP_VERSION = "3.0";
+export const APP_VERSION = "3.1";
 // сравнение версий "1.10" > "1.9": >0 - a новее
 export const verCmp = (a, b) => { const x=String(a||"0").split(".").map(Number), y=String(b||"0").split(".").map(Number);
   for(let i=0;i<Math.max(x.length,y.length);i++){ const d=(x[i]||0)-(y[i]||0); if(d) return d; } return 0; };
@@ -62,9 +62,13 @@ export const LS = {
   // false - не записалось (хранилище браузера заполнено или запрещено); для данных пользователя это проверяют и сообщают
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ console.warn("localStorage",k,e); return false; } }
 };
+// числа для главной, сохранённые на устройстве для пользователя: показываются сразу, пока свежие считаются в фоне. Удаляются при выходе (store.js)
+export const homeNums = (uid, patch) => { const k="kartochki_home_"+uid, v={...LS.get(k,{}),...patch}; if(patch) LS.set(k,v); return v; };
 export const tzMs = () => new Date().getTimezoneOffset()*6e4;
 export const today = () => Math.floor((Date.now()-tzMs())/864e5);              // номер текущего дня (локально)
 export const dayStr = n => new Date(n*864e5).toISOString().slice(0,10);         // номер дня -> "2026-11-24"
 export const fmtDay = n => new Date(n*864e5).toLocaleDateString("ru-RU",{day:"numeric",month:"short",timeZone:"UTC"});
+// идёт занятие: статистика открывается поверх него, тихого обновления нет, об ошибке сообщает плашка (errors.js). Новый адрес занятия - сюда
+export const inSession = () => /^#\/(study\/|numbers\/[a-z]|phrases\/go|daily|mix\/go|lesson\/[^/]+\/go)/.test(location.hash);
 // открыта ли панель снизу (openSheet в ui.js): пока открыта, горячие клавиши и автоозвучка занятия молчат
 export function sheetOpen(){ return !!document.getElementById("sheet"); }

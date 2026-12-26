@@ -1,13 +1,15 @@
 import { beta, fsOrder, leechBtn, runBetaQuiz, wireLeech } from "./beta.js";
 import { kindCards } from "./deck.js";
-import { HANZI, compsOf, decompHtml, fitNx, fitOpts, hwBtn, hz, hzPy, isZhCard, pronHtml, termCls, undoNx, zhHan } from "./hanzi.js";
+import { decompHtml, fitNx, fitOpts, hwBtn, hz, hzPy, isZhCard, pronHtml, termCls, undoNx, zhHan } from "./hanzi.js";
 import { inLang, labels } from "./kinds.js";
 import { findMix, mixHtml, mixLine } from "./mix.js";
+import { pairGood, rivalsOf } from "./pairs.js";
 import { NUM_KEYS_D, NUM_PY, buildHtml, joinPy, makeNumQ } from "./numbers.js";
-import { answerMatches, enMatch, isPinyin, normAns, pHtml, pinyinKey, toneHtml, toneOptions, toneable } from "./pinyin.js";
+import { answerMatches, enMatch, isPinyin, pHtml, pinyinKey, toneHtml, toneOptions, toneable } from "./pinyin.js";
 import { flushSaves } from "./saver.js";
 import { settings, nOpts } from "./settings.js";
 import { sfx } from "./sfx.js";
+import { pinKey, simScore } from "./similar.js";
 import { cleanup, setCleanup, alive } from "./state.js";
 import { reportErr, setErrCtx } from "./errors.js";
 import { recordAnswer } from "./stats.js";
@@ -51,31 +53,11 @@ export function qName(t,kind){
 }
 export const RECALL_TYPES=["rct","rcd","rcl"];
 export const RECALL_GRADES=["Не вспомнил","Трудно","Вспомнил","Легко"];
-// похожие неправильные варианты (бета): общий ключ или компонент (hanzi.json), тот же слог пиньиня в другом тоне, похожий перевод
-/* Признаки карточки для сравнения считаются один раз и запоминаются (WeakMap по объекту карточки):
-   подбор вариантов вызывается на каждом вопросе, а в колоде ежедневного теста бывает больше тысячи карточек. */
-const FEAT=new WeakMap();
-function feat(x){ let f=FEAT.get(x); if(f&&f.hz===!!HANZI) return f;
-  const zh=isZhCard(x), ds=HANZI&&zh?[...x.t].map(compsOf).filter(Boolean):[];
-  f={hz:!!HANZI, k0:zh&&x.p?pinyinKey(x.p,false):"", k1:zh?pinyinKey(x.p||"",true):String(x.p||"").trim().toLowerCase(),
-    parts:new Set(ds.flatMap(d=>d.parts)), rads:new Set(ds.map(d=>d.rad).filter(Boolean)),
-    words:new Set(normAns(x.d).split(" ").filter(z=>z.length>=3))};
-  f.syl=f.k0.split("|").filter(Boolean); FEAT.set(x,f); return f; }
-// большой набор: признаки считаем заранее, частями, пока открыт экран «Начать» - первый вопрос появляется без задержки
-export function warmFeats(cards){ if(cards.length<=WARM_PART) return; const live=alive(); let i=0;
-  const step=()=>{ if(!live()) return; cards.slice(i,i+WARM_PART).forEach(feat); i+=WARM_PART; if(i<cards.length) setTimeout(step,WARM_PAUSE_MS); };
-  setTimeout(step,WARM_PAUSE_MS); }
-const WARM_PART=200, WARM_PAUSE_MS=30;
-const meets=(a,b)=>{ for(const v of a) if(b.has(v)) return true; return false; };
-export const pinKey=x=>feat(x).k1;   // пиньинь с тонами (для омофонов)
-export function simScore(c,x){
-  let sc=0; const a=feat(c), b=feat(x);
-  if(HANZI){ if(meets(b.parts,a.parts)) sc+=3; if(meets(b.rads,a.rads)) sc+=2; }
-  if(a.k0&&b.k0){ if(a.k0===b.k0) sc+=3; else if(a.syl.some(y=>b.syl.includes(y))) sc+=2; }
-  if(meets(b.words,a.words)) sc+=2;
-  return sc;
-}
-export function pickWrong(pool,c,field,deck,k){
+/* k неправильных вариантов из pool. first - карточки, с которыми c уже путали (pairs.js): они в вариантах всегда, остальные - случайные
+   или (deck.similar) похожие */
+export function pickWrong(pool,c,field,deck,k,first=[]){
+  const must=[...new Set(first.map(x=>x[field]))].filter(v=>pool.includes(v)).slice(0,k);
+  if(must.length) return [...must,...pickWrong(pool.filter(v=>!must.includes(v)),c,field,deck,k-must.length)];
   if(!deck.similar) return shuffle(pool).slice(0,k);
   const want=new Set(pool), byVal=new Map(); kindCards(deck,c).forEach(x=>{ const v=x[field]; if(want.has(v)&&!byVal.has(v)) byVal.set(v,x); });
   return [...byVal.entries()].map(([v,x])=>[v,simScore(c,x)+Math.random()*0.9]).sort((a,b)=>b[1]-a[1]).slice(0,k).map(a=>a[0]);
@@ -104,8 +86,9 @@ function toneQ(type,c,{ex}){
 }
 // пиньинь → иероглиф: под вариантами пиньинь не показываем и до ответа не озвучиваем
 function pinyinToTermQ(type,c,deck,{ex,L,zh}){
-  return {type,kind:"choice",card:c,head:L.P,prompt:"Выберите "+L.t,askHtml:`<div class="pybig">${pHtml(c)}</div>`,
-    ans:c.t,options:shuffle([c.t,...pickWrong(ptPool(c,deck),c,"t",deck,nOpts()-1)]),optHtml:v=>zh?hzPy(fieldHtml("t",v,c),"",false):fieldHtml("t",v,c),say:ex?"none":"after",ansHtml:fieldHtml("t",c.t,c)};
+  const rivals=rivalsOf(deck,c,type);
+  return {type,kind:"choice",card:c,rivals,head:L.P,prompt:"Выберите "+L.t,askHtml:`<div class="pybig">${pHtml(c)}</div>`,
+    ans:c.t,options:shuffle([c.t,...pickWrong(ptPool(c,deck),c,"t",deck,nOpts()-1,rivals)]),optHtml:v=>zh?hzPy(fieldHtml("t",v,c),"",false):fieldHtml("t",v,c),say:ex?"none":"after",ansHtml:fieldHtml("t",c.t,c)};
 }
 // «вспомни сам»: показан иероглиф, перевод или звук; ответ - после «Показать»
 function recallQ(type,c,{L,zh}){
@@ -117,14 +100,14 @@ function recallQ(type,c,{L,zh}){
 function choiceQ(type,c,deck,{ex,showPron,sayAsk,L,zh}){
   const field=CHOICE_FIELD[type], listen=type==="lt"||type==="ld";
   const same=kindCards(deck,c);   // варианты - только из наборов того же типа и языка
-  const ans=c[field], pool=[...new Set(same.map(x=>x[field]).filter(Boolean))].filter(x=>x!==ans);
+  const ans=c[field], pool=[...new Set(same.map(x=>x[field]).filter(Boolean))].filter(x=>x!==ans), rivals=rivalsOf(deck,c,type);
   // иероглиф в варианте - в одну строку (hzPy), пиньинь под ним - только в «перевод → иероглиф» с «показывать пиньинь»
   const optHtml=v=>{ if(field!=="t"||!zh) return fieldHtml(field,v,c);
     if(type==="dt"&&showPron){ const pc=same.find(x=>x.t===v&&x.p); return hzPy(fieldHtml("t",v,c),pc?pHtml(pc):""); }
     return hzPy(fieldHtml("t",v,c),"",false); };
-  return {type,kind:"choice",card:c,head:listen?"Прослушайте":type==="dt"?L.D:L.T,
+  return {type,kind:"choice",card:c,rivals,head:listen?"Прослушайте":type==="dt"?L.D:L.T,
     prompt:listen?(type==="lt"?"Что прозвучало?":"Что означает услышанное слово?"):"Выберите "+{td:L.d,dt:L.t,tp:L.pa}[type],
-    askHtml:listen?"":type==="dt"?esc(c.d):termHtml(c,type==="td"&&showPron),ans,options:shuffle([ans,...pickWrong(pool,c,field,deck,nOpts()-1)]),optHtml,
+    askHtml:listen?"":type==="dt"?esc(c.d):termHtml(c,type==="td"&&showPron),ans,options:shuffle([ans,...pickWrong(pool,c,field,deck,nOpts()-1,rivals)]),optHtml,
     say:choiceSay(type,ex,sayAsk),ansHtml:fieldHtml(field,ans,c)};
 }
 // когда озвучить: вопрос на слух - "listen", сразу с вопросом - "ask", после ответа - "after", никогда - "none" (экзамен: звук подсказал бы ответ)
@@ -310,6 +293,7 @@ export function runQuiz(deck,cfg){
     const findOther=show=>{ if(miss) safe("что означает ответ",()=>{ miss.mix=findMix(q,given,dk,callOr(cfg.tonesReq)!==false,show); }); };
     // учёт ответа: статистика, тренажёр, оба расписания и отметки карточки (answers.js) - каждое отдельно
     safe("статистика",()=>recordAnswer(ok));
+    if(ok&&q.rivals&&q.rivals.length) safe("что с чем перепутано",()=>pairGood(q.card,q.rivals.filter(x=>q.options.includes(x[CHOICE_FIELD[q.type]||"t"]))));   // различили верно
     if(cfg.onAnswer) safe("учёт ответа в тренажёре",()=>cfg.onAnswer(q,ok,entry));
     // сайт проверил сам: верно - «помню» (3), неверно - «не помню» (1); «вспомни сам» - оценка пользователя. Время ответа не учитывается
     if(dk.answer) safe("расписание",()=>dk.answer(q.card,q.kind==="recall"?given+1:ok?3:1,{guess:q.kind==="choice"?q.options.length:0,known:cfg.known?cfg.known(q,ok):undefined}));
@@ -329,7 +313,7 @@ export function runQuiz(deck,cfg){
         <div class="reveal-card"><span class="rv-t">${hz(c.t,c.kind)}</span>${c.p?` <span class="rv-p">${pHtml(c)}</span>`:""} - ${esc(c.d)}${spkBtn(c,"inline")}</div>${cfg.rich&&!ok?safeStr(()=>decompHtml(c,deck,true),""):""}</div>`;
       if(q.afterFb) q.afterFb(ok);
     },()=>{ const fb=$("#fb"); if(fb) fb.innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":"Правильный ответ"}</b><div class="reveal-card">${esc(c.t)} - ${esc(c.d)}</div></div>`; });
-    const at=i; findOther(cs=>{ const box=$("#fb>.fb"); if(box&&answered&&i===at) box.insertAdjacentHTML("beforeend",mixHtml(q,given,cs)); });
+    const at=i, quiet=q.noMix; findOther(cs=>{ if(quiet) return; const box=$("#fb>.fb"); if(box&&answered&&i===at) box.insertAdjacentHTML("beforeend",mixHtml(q,given,cs)); });
     const nxw=$("#nxw");
     if(nxw){ nxw.innerHTML=`${!ok&&given&&q.kind==="write"&&!q.numeric?`<button class="btn" id="ovr">Я ответил верно - засчитать</button>`:""}${NEXT_BTN}`;
       $("#nx").onclick=guard(next); afterPaint(()=>{ if(live()&&!done&&i===at) safe("закреплённая кнопка",()=>{ pinNext(); if(q.kind==="choice") arrowOn(q.options.indexOf(given),next); }); });

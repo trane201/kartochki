@@ -25,7 +25,7 @@ CPU = 4
 FB_SIZES = {"app": 9_000, "auth": 45_000, "firestore": 115_000}   # байт, сжатые модули Firebase 10.x (оценка)
 CONFIG = 'window.FIREBASE_CONFIG={apiKey:"AIzaFAKE-perf",authDomain:"x",projectId:"kartochki-perf",appId:"1"};'
 UID = "u_perf"
-FIRST_BASE, FIRST_SLOWER = 5430, 500    # первый запуск прошлой версии (2.9), мс, и на сколько новая может быть медленнее
+FIRST_BASE, FIRST_SLOWER = 5435, 500    # первый запуск прошлой версии (3.0), мс, и на сколько новая может быть медленнее
 RESTART_MAX, PAGE_MAX = 1500, 700       # повторный запуск; переход между страницами (цель 300 мс, процессор ×4, погрешность 15 %)
 check = Checks()
 

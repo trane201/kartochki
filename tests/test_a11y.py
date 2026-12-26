@@ -28,6 +28,8 @@ def data():
     return {"sets/zh": s("Китайский", ZH, "zh", folder="HSK"), "sets/en": s("Английский", EN, "en"), f"users/{U}/progress/zh": pr, f"users/{U}/progress/gone": {"known": [], "title": "Удалённый", "opened": 4},
             f"users/{U}/meta/stats": {"days": {day(k): {"n": 20 + k, "ok": 15} for k in range(9)}, "daily": {day(k): {"runs": [{"mode": "beta" if k % 2 else "normal", "n": 30, "acc": .8, "retN": 10, "retOk": 8, "t": MS - k * DAY}]} for k in range(1, 6)}},
             f"users/{U}/meta/prefs": {"beta": True, "welcomeSeen": True, "seenVersion": "999", "starLists": {"L1": {"name": "Глаголы", "pos": 1}}},
+            f"users/{U}/meta/mix": {"pairs": {f"{a}|{b}": {"a": a, "b": b, "k": k, "n": 3, "s": 1, "at": T - 1} for a, b, k in (*[(*sorted([ZH[i][0], ZH[i + 1][0]]), "zh") for i in (0, 2, 4)], (*sorted([EN[0][0], EN[1][0]]), "en"))}},
+            f"users/{U}/meta/lesson": {"items": {"L": {"name": "Рынок", "day": day(0), "sets": ["zh", "en"], "note": "n1", "from": day(3)}, "M": {"name": "", "day": day(-5), "sets": ["en"], "note": "", "from": day(3)}, "P": {"name": "Прошлый", "day": day(4), "sets": ["zh"], "note": "", "from": day(9), "res": {"ok": 3, "n": 9}}}},
             "notes/n1": {"title": "Порядок слов", "ownerId": U, "createdAt": 1, "updatedAt": MS, "items": [{"id": "r1", "title": "Время 时间", "text": "Сначала **время**\n- потом место", "ex": [{"t": "我去", "p": "wǒ qù", "d": "Я иду"}, {"t": "slowly", "d": "медленно"}], "at": 1}]}, f"users/{U}": {"email": ADMIN, "created": MS, "lastLogin": MS},
             "feedback/f1": {"uid": U, "email": ADMIN, "type": "bug", "text": "Не работает кнопка", "status": "new", "version": "2.7", "ua": "x", "device": "iPhone", "page": "#/", "createdAt": MS}}
 
@@ -66,6 +68,7 @@ async def theme(b, url, scheme):
     await go("#/stats"); await look("статистика"); await go("#/help"); await look("помощь"); await pg.fill("#hq", "тон"); await look("помощь: поиск", 300)
     for h in ("#/admin", f"#/admin/users/{U}", "#/admin/sets", "#/admin/feedback"): await go(h); await look(h, 200)
     await go("#/numbers"); await look("числа")
+    await go("#/mix", ".pair"); await look("что я путаю"); await go("#/lesson", ".les"); await look("уроки"); await go("#/lesson/L/edit", "#ll .note"); await look("форма урока"); await pg.fill("#ld", ""); await pg.evaluate("document.querySelector('.lform').noValidate=true"); await pg.click("#lok"); await look("форма урока: ошибка")
     await go("#/phrases"); await look("предложения", 200)
     await go("#/rules", ".rule"); await look("правила"); await pg.click(".rshort"); await look("правила: только названия"); await pg.click(".rshort"); await pg.select_option("#rsec", "n1"); await look("правила: раздел"); await pg.click("#rren"); await look("правила: название раздела"); await close()
     await go("#/rules/edit/n1/r1", "#fok"); await look("форма правила", 400); await pg.fill("#fx", ""); await pg.fill("#ft", ""); await pg.fill("#fe", ""); await pg.click("#fok"); await look("форма правила: ошибка"); await pg.click("#fok"); await go("#/rules", ".rule"); await look("правила: черновик")
@@ -101,7 +104,7 @@ async def theme(b, url, scheme):
     await go("#/study/en/test", "#go"); await quiz("английский тест", 60); await look("английский тест: итог")
     for m in ("build", "digits", "endless"): await go(f"#/numbers/{m}"); await quiz("числа " + m, 3)
     await go("#/phrases/go"); await quiz("предложения", 8)
-    await go("#/daily"); await quiz("ежедневный", 4)
+    await go("#/daily"); await quiz("ежедневный", 4); await go("#/mix/go"); await quiz("что я путаю", 6); await go("#/lesson/L/go/quick"); await quiz("урок", 4)
     await go("#/"); await pg.evaluate("import('./js/onboard.js').then(m=>m.showWelcome())"); await look("приветствие", 200); await pg.evaluate("document.querySelector('#onb')?.remove()")
     await pg.evaluate("import('./js/onboard.js').then(m=>m.showWhatsNew('2.0'))"); await look("что нового", 300); await pg.evaluate("document.querySelector('#onb')?.remove()")
     await pg.evaluate("import('./js/conflict.js').then(m=>{ m.askConflict({theirs:{title:'x',cards:[],updatedAt:Date.now()},mine:'правка'}); })"); await look("набор изменён"); await close()
@@ -148,7 +151,7 @@ async def keys(b, url):
     await pg.keyboard.press("Space"); await settle(pg); check(await pg.get_attribute(".setcard[data-id='zh']", "aria-checked") == "false", "выбор наборов: пробел снимает отметку")
     # у каждой кнопки, ссылки и поля есть имя
     bad = []
-    for h in ("#/", "#/set/zh", "#/new", "#/edit/zh", "#/import", "#/stats", "#/help", "#/numbers", "#/phrases", "#/rules", "#/rules/new", "#/study/zh/cards", "#/study/zh/review", "#/study/zh/match", "#/admin", "#/daily"):
+    for h in ("#/", "#/set/zh", "#/new", "#/edit/zh", "#/import", "#/stats", "#/help", "#/numbers", "#/phrases", "#/rules", "#/rules/new", "#/mix", "#/lesson", "#/lesson/L/edit", "#/study/zh/cards", "#/study/zh/review", "#/study/zh/match", "#/admin", "#/daily"):
         await pg.evaluate("h=>{location.hash=h}", h); await settle(pg, 150)
         bad += [f"{h}: {x}" for x in await pg.evaluate("""[...document.querySelectorAll('header button,header a,main button,main a[href],main input:not([type=hidden]):not([type=file]),main select,main textarea,main [role=button]')].filter(e=>e.offsetParent&&!(
             e.getAttribute('aria-label')||e.getAttribute('aria-labelledby')||e.title||(e.labels&&e.labels.length)||(!/INPUT|SELECT|TEXTAREA/.test(e.tagName)&&/[\\p{L}\\p{N}]/u.test(e.innerText)))).map(e=>e.outerHTML.slice(0,90))""")]

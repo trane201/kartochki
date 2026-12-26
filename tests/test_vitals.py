@@ -14,7 +14,7 @@ from test_perf_fb import UID, new_iphone, site_copy
 
 check = Checks()
 RUNS = next((int(a) for a in sys.argv[1:] if a.isdigit()), 3)
-FIRST_BASE = 6330   # LCP первого запуска прошлой версии (2.9), мс; новая может быть медленнее на 0,5 с
+FIRST_BASE = 6490   # LCP первого запуска прошлой версии (3.0), мс; новая может быть медленнее на 0,5 с
 LIMITS = {"Первый запуск": FIRST_BASE + 500, "Повторный запуск": 1500, "INP": 200, "CLS": 0.1}
 
 OBSERVE = """
