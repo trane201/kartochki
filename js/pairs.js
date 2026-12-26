@@ -78,7 +78,8 @@ export async function activePairs(sets){
   const ps=await loadPairs(), t=today(), live=Object.entries(ps).filter(([,p])=>isActive(p,()=>PAIR_SIM,t)); if(!live.length) return [];
   const [all]=await Promise.all([sets||mySets(),needHanzi(Object.fromEntries(live))&&loadHanzi(true)]);
   const want=new Set(live.flatMap(([,p])=>[p.k+"\u0001"+p.a,p.k+"\u0001"+p.b])), found=new Map();
-  for(const s of all){ const f=cardKind(s); for(const c of s.cards){ const w=f.kind+"\u0001"+term(c); if(want.has(w)&&!found.has(w)) found.set(w,{...c,sid:s.id,...f}); } }
+  // слово в нескольких наборах - одна карточка, лучше с пиньинем
+  for(const s of all){ const f=cardKind(s); for(const c of s.cards){ const w=f.kind+"\u0001"+term(c); if(want.has(w)&&(!found.has(w)||!found.get(w).p&&c.p)) found.set(w,{...c,sid:s.id,...f}); } }
   return live.map(([key,p])=>({key,p,a:found.get(p.k+"\u0001"+p.a),b:found.get(p.k+"\u0001"+p.b)}))
     .filter(x=>x.a&&x.b&&isActive(x.p,()=>simScore(x.a,x.b),t)).sort((x,y)=>y.p.at-x.p.at||y.p.n-x.p.n); }
 

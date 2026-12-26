@@ -56,6 +56,11 @@ test("счёт дней продолжается от нового снимка 
   await withPairs(rec(), box => { let live = box.mix; G.setStore({ demo: false, getMix: async () => structuredClone(live), peekMix: () => live, saveStats: p => { live = S.mixAdd(structuredClone(live), p.mix); } });
     return P.loadPairs().then(() => { live = rec({ r: 2, rd: t - 1 }); P.pairGood(na, [na3]); ST.flushStats(); assert.deepEqual(live, rec({ r: 3, rd: t })); assert.deepEqual(P.rivalsOf({ cards: [na, na3] }, na, "dt"), [], "пара снята"); }); });
 });
+test("слово в нескольких наборах - одна карточка, с пиньинем; нет слова или другой тип - пары нет", async () => {
+  const set = (id, lang, cards) => ({ id, lang, cards: cards.map(([t, p, d], k) => ({ id: id + k, t, p, d })) }), full = set("b", "zh", [["那", "nà", "тот"], ["哪", "nǎ", "какой"]]);
+  await withPairs(rec(), async () => { const l = await P.activePairs([set("a", "zh", [["那", "", "тот"]]), full]); assert.equal(l.length, 1); assert.deepEqual([l[0].a.id, l[0].b.id].sort(), ["b0", "b1"]);
+    assert.deepEqual(await P.activePairs([set("a", "zh", [["那", "nà", "тот"]])]), []); assert.deepEqual(await P.activePairs([{ ...full, lang: "ja" }]), []); });
+});
 test("«Больше не путаю»: пара удаляется вместе с незаписанным, новая ошибка создаёт её заново", async () => {
   await withPairs(rec({ n: 7 }), async box => { P.savePair(na, na3, false); await P.dropPair(KEY); ST.flushStats(); assert.deepEqual(box.mix, {}); P.savePair(na, na3, false); ST.flushStats(); assert.deepEqual(box.mix, rec({ n: 1, s: 0, at: t })); });
 });
