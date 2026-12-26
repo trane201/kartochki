@@ -34,7 +34,7 @@ async def ask(pg, url, sets, type_, card, cfg="{}", ids=None):
     """Один вопрос вида type_ о карточке card (термин) - без экрана настроек."""
     await pg.goto(url + "#/")
     for sid, lang, rows in sets: await pg.evaluate(put_set(sid, cards(rows, sid), sid, lang=lang))
-    await pg.evaluate("localStorage.setItem('kartochki_settings',JSON.stringify({sayAsk:false}))")
+    await pg.evaluate("localStorage.setItem('kartochki_settings',JSON.stringify({sayAsk:false,nOpts:'8'}))")   # 8 вариантов: нужный ответ всегда среди них
     await pg.evaluate(f"history.replaceState(null,'','#/set/{sets[0][0]}')"); await pg.reload(); await settle(pg)
     await pg.evaluate("""([ids,type,t,cfg])=>Promise.all([import('./js/quiz.js'),import('./js/deck.js')]).then(async([q,d])=>{ const deck=await d.loadDeck(ids); const c=deck.cards.find(x=>x.t===t);
       window.__deck=deck; const w={wt:'wdt',wd:'wtd',wp:'wtp'}[type]; q.runQuiz(deck,{next:i=>i?null:q.makeQ(w||type,c,deck),total:1,onFinish(){},...eval('('+cfg+')')}); })""",
