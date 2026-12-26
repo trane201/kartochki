@@ -1,11 +1,12 @@
 import { cardKind, kindCards } from "./deck.js";
-import { HANZI, compsOf, isZhCard, loadHanzi } from "./hanzi.js";
-import { normAns, parsePinyin } from "./pinyin.js";
+import { HANZI, RAD_RU, compsOf, hz, isZhCard, loadHanzi } from "./hanzi.js";
+import { normAns, pHtml, parsePinyin } from "./pinyin.js";
 import { pinKey, simScore } from "./similar.js";
 import { store, user } from "./state.js";
 import { pendMix, statsPend } from "./stats.js";
 import { getSetC, mixAdd, mySetsC, sharedSetsC } from "./store.js";
-import { plural, today } from "./util.js";
+import { spkBtn } from "./tts.js";
+import { esc, plural, today } from "./util.js";
 
 /* ---------- Что я путаю: правила пар ----------
    Пара - запись meta/mix (stats.js): {a, b - термины по алфавиту, k - тип набора, n - всего ошибок, s - из них при вводе и в «Подборе»,
@@ -100,3 +101,14 @@ export function pairDiff(a,b){
   const tones=eq?sa.map((s,i)=>[i,s.tone,sb[i].tone]).filter(([,p,q])=>p!==q):[];
   return {signs,tones:tones.length?tones:null,same:eq&&!tones.length,syl:sa.length};
 }
+
+/* ---------- Вывод ---------- */
+const TONE=["лёгкий","1-й","2-й","3-й","4-й"], ORD=["1-го","2-го","3-го","4-го","5-го","6-го"];
+const tonesText=({tones,syl})=>tones.length>1?"Тоны разные":`${syl>1?`Тон ${ORD[tones[0][0]]||"одного"} слога`:"Тон"}: ${TONE[tones[0][1]]} и ${TONE[tones[0][2]]}`;
+const signHtml=({ch,parts},many)=>`<span class="pr-s">${many?`${esc(ch)} = `:""}${parts.map(({p,own})=>`<span class="${own?"own":""}">${esc(p)}${own&&RAD_RU[p]?` <small>${esc(RAD_RU[p])}</small>`:""}</span>`).join(" + ")}</span>`;
+const col=(c,signs)=>`<div class="pr-c"><div class="pr-t${[...c.t].length>4?" long":""}">${hz(c.t,c.kind)}</div><div class="pr-p">${c.p&&c.kind!=="none"?`<span>${pHtml(c)}</span>`:""}${spkBtn(c,"inline")}</div><div class="pr-d">${esc(c.d)}</div>
+  ${signs?`<div class="pr-x">${signs.map(s=>signHtml(s,[...c.t].length>1)).join("<br>")}</div>`:""}</div>`;
+/* Два слова рядом и чем они отличаются; своё у каждого слова выделено цветом. Общий вид для страницы и разбора ошибки в занятии */
+export function pairHtml(a,b,note=""){
+  const d=pairDiff(a,b)||{}, line=[d.tones?tonesText(d):d.same?"Звучат одинаково":"",note].filter(Boolean).join(". ");
+  return `<div class="pr">${col(a,d.signs&&d.signs.a)}${col(b,d.signs&&d.signs.b)}</div>${line?`<p class="pr-n">${line}</p>`:""}`; }

@@ -132,7 +132,7 @@ export function demoStore(){
     async removeStudying(id){ localProg.remove(id); },
     async getStats(){ return localStats.get(); },
     saveStats(pend){ localStats.add(pend); if(pend.mix&&Object.keys(pend.mix).length) localMix.add(pend.mix); },
-    async getMix(){ return localMix.get(); },
+    async getMix(){ return localMix.get(); }, async getLessons(){ return {}; },   // «Подготовки к уроку» в демо-режиме нет
     saveDaily(d,run){ localStats.addDaily(d,run); },
     // «Правила» - как в базе: {own, granted, err}
     async getNotes(){ return {own:Object.values(LS.get(NOTES_KEY,{})).map(normalizeNote).filter(Boolean).sort(byTitle),granted:[],err:null}; },
@@ -233,6 +233,7 @@ export async function firebaseStore(cfg){
   const metaDoc=id=>F.doc(db,"users",me.uid,"meta",id);
   function lazyLive(kind,conv){ const x=L&&L[kind]; if(!L||x&&!(x.err&&!x.ok)) return x; if(x) x.stop(); return L[kind]=live(metaDoc(kind),kind,d=>conv(d.exists()?d.data():{}),{}); }
   const liveMix=()=>lazyLive("mix",d=>d.pairs||{});
+  const liveLessons=()=>lazyLive("lesson",d=>d.items||{});   // «Подготовка к уроку»: тоже после показа главной
   function mixPatch(pend){
     const out={}, x=liveMix(), cur=x&&x.ok?{...x.data}:null;
     for(const [k,{a,b,k:kind,n,s,...v}] of Object.entries(pend)){
@@ -250,7 +251,7 @@ export async function firebaseStore(cfg){
       stats:live(F.doc(db,"users",uid,"meta","stats"),"stats",d=>d.exists()?d.data():{},{}),
       prefs:live(F.doc(db,"users",uid,"meta","prefs"),"prefs",d=>d.exists()?d.data():{},{})};
   }
-  function stopLive(){ if(!L) return; for(const k of ["notes","mix","mine","shared","prog","stats","prefs"]) try{ if(L[k]) L[k].stop(); }catch(e){ console.warn(e); } L=null; }
+  function stopLive(){ if(!L) return; for(const k of ["notes","mix","lesson","mine","shared","prog","stats","prefs"]) try{ if(L[k]) L[k].stop(); }catch(e){ console.warn(e); } L=null; }
   // ошибка подписки (нет прав, нет сети без кэша) - как раньше: исключение у списков наборов, пустые данные у остального
   const val=async(k,strict)=>{ const x=L&&L[k]; if(!x) return undefined; await x.ready; if(strict&&x.err&&!x.ok) throw x.err; return x.data; };
   // свой ответ виден сразу, не дожидаясь снимка подписки: счётчики на главной верны и в первую секунду после занятия, и без сети
@@ -489,6 +490,11 @@ export async function firebaseStore(cfg){
     async getMix(){ if(!me) return localMix.get(); const x=liveMix(); if(x) await x.ready; return structuredClone(x&&x.data||{}); },
     async dropMix(key){ if(!me) return; const x=liveMix(); if(x&&x.ok){ x.data={...x.data}; delete x.data[key]; }
       bg(F.setDoc(metaDoc("mix"),{pairs:{[key]:F.deleteField()}},{merge:true})); },
+    async getLessons(){ if(!me) return {}; const x=liveLessons(); if(x) await x.ready; return structuredClone(x&&x.data||{}); },
+    // patch: {id: изменившиеся поля или null - удалить}; своё изменение видно сразу
+    async saveLessons(patch){ if(!me||!has(patch)) return; const x=liveLessons();
+      if(x&&x.ok){ const d={...x.data}; for(const [id,v] of Object.entries(patch)) if(v) d[id]={...d[id],...v}; else delete d[id]; x.data=d; }
+      bg(F.setDoc(metaDoc("lesson"),{items:Object.fromEntries(Object.entries(patch).map(([id,v])=>[id,v||F.deleteField()]))},{merge:true})); },
     saveStats(pend){ if(!me){ localStats.add(pend); if(has(pend.mix)) localMix.add(pend.mix); return; }
       const a={}; for(const f of ["days","cal"]){ const x=Object.entries(pend[f]||{}); if(x.length) a[f]=Object.fromEntries(x.map(([k,v])=>[k,incBy(F,v)])); }   // прибавляем, а не перезаписываем
       const w=F.writeBatch(db); if(has(a)) w.set(F.doc(db,"users",me.uid,"meta","stats"),a,{merge:true});

@@ -65,6 +65,7 @@ function actionsHtml({id,deck,own,known,di}){ return `<div class="row">
       ${!own&&user?`<button class="btn" id="cp">Скопировать к себе</button>`:""}
       ${known||di.due||di.long||Object.keys(deck.progs[id].srs).length?`<button class="btn ghost" id="rp">Сбросить прогресс</button>`:""}
       ${own?`<button class="btn ghost danger" id="dl">Удалить</button>`:""}
+      ${user&&!store.demo?`<a class="btn" href="#/lesson/new/${id}" id="tols">К уроку</a>`:""}
       <a class="btn ghost plain" href="#/mix" id="mixl" hidden></a>
     </div>
     <div class="row" style="margin-top:10px"><span class="muted small">Скачать набор:</span><button class="btn small" id="xx">Excel</button><button class="btn small" id="xc">CSV</button></div>`; }

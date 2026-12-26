@@ -1,24 +1,11 @@
-import { RAD_RU, hz } from "../hanzi.js";
-import { PAIR_DAYS, activePairs, dropPair, goodDays, pairDiff, pairsOn } from "../pairs.js";
-import { pHtml } from "../pinyin.js";
+import { PAIR_DAYS, activePairs, dropPair, goodDays, pairHtml, pairsOn } from "../pairs.js";
 import { alive } from "../state.js";
 import { pairTypes } from "../trainers/pairs.js";
-import { spkBtn } from "../tts.js";
 import { loading, tipBtn } from "../ui.js";
 import { $, $$, app, errText, esc, plural, toast } from "../util.js";
 
 /* ---------- Страница «Что я путаю» #/mix ----------
    Слова, которые пользователь путает, - рядом, в две колонки. Правила пар - pairs.js, занятие - trainers/pairs.js. */
-const TONE=["лёгкий","1-й","2-й","3-й","4-й"], ORD=["1-го","2-го","3-го","4-го","5-го","6-го"];
-const tonesText=({tones,syl})=>tones.length>1?"Тоны разные":`${syl>1?`Тон ${ORD[tones[0][0]]||"одного"} слога`:"Тон"}: ${TONE[tones[0][1]]} и ${TONE[tones[0][2]]}`;
-const signHtml=({ch,parts},many)=>`<span class="pr-s">${many?`${esc(ch)} = `:""}${parts.map(({p,own})=>`<span class="${own?"own":""}">${esc(p)}${own&&RAD_RU[p]?` <small>${esc(RAD_RU[p])}</small>`:""}</span>`).join(" + ")}</span>`;
-const col=(c,signs)=>`<div class="pr-c"><div class="pr-t${[...c.t].length>4?" long":""}">${hz(c.t,c.kind)}</div><div class="pr-p">${c.p&&c.kind!=="none"?`<span>${pHtml(c)}</span>`:""}${spkBtn(c,"inline")}</div><div class="pr-d">${esc(c.d)}</div>
-  ${signs?`<div class="pr-x">${signs.map(s=>signHtml(s,[...c.t].length>1)).join("<br>")}</div>`:""}</div>`;
-/* Два слова рядом и чем они отличаются; своё у каждого слова выделено цветом. Общий вид для страницы и разбора ошибки в занятии */
-export function pairHtml(a,b,note=""){
-  const d=pairDiff(a,b)||{}, line=[d.tones?tonesText(d):d.same?"Звучат одинаково":"",note].filter(Boolean).join(". ");
-  return `<div class="pr">${col(a,d.signs&&d.signs.a)}${col(b,d.signs&&d.signs.b)}</div>${line?`<p class="pr-n">${line}</p>`:""}`; }
-
 const back=`<p class="small"><a href="#/">← Все наборы</a></p>`;
 export async function viewPairs(){
   if(!pairsOn()){ location.replace("#/"); return; }   // демо-режим

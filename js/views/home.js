@@ -30,12 +30,31 @@ export async function viewHome(fromRoute){
   // приветствие (один раз) или «Что нового» - только на главной, когда она показана
   if(fromRoute&&!homeSel) import("../onboard.js").then(m=>{ if(lv()) m.maybeOnboard({hasSets:x.mine.length>0,hasShared:x.shared.length>0}); }).catch(e=>console.warn("приветствие",e));
 }
-/* Что загружается уже после показа главной: пары «Что я путаю». До загрузки - числа, сохранённые на устройстве */
+/* Что загружается уже после показа главной: ближайший урок (lesson.js) и пары «Что я путаю». До загрузки - числа, сохранённые на устройстве */
 const PAIRS_MIN=3;   // строка на главной - только если пар накопилось
 const linksHtml=()=>{ if(store.demo) return ""; const n=homeNums(user.uid).mix||0;
-  return `<div class="hlinks"><a href="#/mix" id="mixl"${n<PAIRS_MIN?" hidden":""}>Что я путаю: ${plural(n,"пара","пары","пар")}</a></div>`; };
+  return `<div class="hlinks"><a href="#/mix" id="mixl"${n<PAIRS_MIN?" hidden":""}>Что я путаю: ${plural(n,"пара","пары","пар")}</a><a href="#/lesson/new" id="lesl" hidden>Подготовиться к уроку</a></div>`; };
+/* Плитка ближайшего урока. v - числа homeLesson() из lesson.js: {id, day, name, at - на какой день посчитано, n, ready, todo, rest, note} */
+const IN_DAY=["в воскресенье","в понедельник","во вторник","в среду","в четверг","в пятницу","в субботу"], WEEK=7;
+export const lessonDate=day=>new Date(day*864e5).toLocaleDateString("ru-RU",{day:"numeric",month:"long",timeZone:"UTC"});
+export const lessonSoon=(day,t)=>day>=t&&day<t+WEEK;   // день назван словом: «завтра», «во вторник»
+export const lessonTitle=(day,t)=>`Урок ${day===t?"сегодня":day===t+1?"завтра":lessonSoon(day,t)?IN_DAY[new Date(day*864e5).getUTCDay()]:lessonDate(day)}`;
+export const lessonBar=(ok,n)=>`<div class="progress" role="img" aria-label="Готово ${ok} из ${n}"><i style="width:${n?ok/n*100:0}%"></i></div>`;
+const words=n=>plural(n,"слово","слова","слов");
+function lessonTile(v){ const t=today(); if(!v||v.none||!(v.day>=t)) return "";
+  const now=v.day===t, rest=v.rest||[], more=v.n-v.ready-rest.length;
+  return `<section class="panel lestile"><div class="row"><a href="#/lesson" class="les-a"><b>${lessonTitle(v.day,t)}</b>${v.name?`<span class="muted small les-nm">${esc(v.name)}</span>`:"<br>"}<span class="muted small">готово ${v.ready} из ${v.n}${now||v.at!==t?"":v.todo?`, сегодня ${words(v.todo)}`:`, <span class="les-ok">на сегодня всё</span>`}</span></a>
+      ${now?v.n?`<a class="btn primary" href="#/lesson/${esc(v.id)}/go/quick">Быстро повторить</a>`:"":v.todo?`<a class="btn primary" href="#/lesson/${esc(v.id)}/go">Начать</a>`:""}</div>
+    ${lessonBar(v.ready,v.n)}
+    ${now&&rest.length?`<p class="small les-rest"><span class="muted">Не готовы:</span> ${rest.map(esc).join(", ")}${more>0?` <a href="#/lesson">и ещё ${more}</a>`:""}</p>`:""}
+    ${now&&v.note?`<p class="small les-rest"><a href="#/rules/sec/${esc(v.note.id)}">Правила: ${esc(v.note.title)}</a></p>`:""}</section>`; }
+const lessonBox=()=>store.demo?"":`<div id="lesbox">${lessonTile(homeNums(user.uid).lesson)}</div>`;
+function paintLesson(v){ const box=$("#lesbox"), h=lessonTile(v), a=$("#lesl"); if(!box) return; if(box.dataset.h!==h){ box.dataset.h=h; box.innerHTML=h; }
+  a.hidden=!(v&&v.none); a.href=v&&v.past?"#/lesson":"#/lesson/new"; }
 function fillLinks({mine,shared,avail}){ const uid=user.uid;
-  import("../pairs.js").then(m=>m.showPairs($("#mixl"),PAIRS_MIN,[...mine,...shared,...avail])).then(n=>{ if(n!=null) homeNums(uid,{mix:n}); }).catch(e=>console.warn("что с чем перепутано",e)); }
+  import("../pairs.js").then(m=>m.showPairs($("#mixl"),PAIRS_MIN,[...mine,...shared,...avail])).then(n=>{ if(n!=null) homeNums(uid,{mix:n}); }).catch(e=>console.warn("что с чем перепутано",e));
+  paintLesson(homeNums(uid).lesson);
+  import("../lesson.js").then(m=>m.homeLesson()).then(v=>{ if(!v||!user||user.uid!==uid) return; homeNums(uid,{lesson:v}); paintLesson(v); }).catch(e=>console.warn("урок",e)); }
 const guestHtml=localSt=>`<div class="panel center" style="padding:32px 20px">
       <h1>Учите с карточками и тестами</h1>
       <p class="muted">Слова любого языка, термины, определения: вставьте список «слово - перевод», учите на телефоне и компьютере, делитесь ссылкой.</p>
@@ -74,7 +93,7 @@ function homeHtml(x){
   return `${demoNote()}
     ${homeHeadHtml(x)}
     ${dueHtml(x)}
-    ${dailyTile()}${linksHtml()}${hasZh?numbersTile()+phrasesTile(phDue):""}${rulesTile()}
+    ${lessonBox()}${dailyTile()}${linksHtml()}${hasZh?numbersTile()+phrasesTile(phDue):""}${rulesTile()}
     ${starPanel(x.stars,STAR_MODES)}
     ${any?`<input type="search" id="q" aria-label="Поиск по всем карточкам" placeholder="Поиск по всем карточкам" style="margin-bottom:6px"><div id="sr"></div>`:""}
     ${setsHtml(x)}
@@ -92,7 +111,7 @@ const setsHtml=x=>{ const {mine,shared,other}=x; return `<div id="sets">${shared
       :`<div class="panel muted">${shared.length?"Здесь появятся ваши собственные наборы. Общие наборы выше можно учить и без них.":"Пока нет наборов. Нажмите «Новый набор» и вставьте список слов."}</div>`}
     ${other.length?`<h2>Открытые по ссылке</h2><div class="grid">${other.map(studyCard).join("")}</div>`:""}</div>`; };
 const backupHtml=({mine})=>mine.length?`<div class="row" style="margin-top:14px"><span class="muted small">Резервная копия всех наборов и прогресса:</span><button class="btn small" id="bk">Скачать</button><button class="btn small" id="rsb">Восстановить из файла</button><input type="file" id="rsf" accept=".json,application/json" hidden></div>`:"";
-const selbarHtml=({allIds,anyZh})=>homeSel?`<div class="selbar"><span class="small muted">Выбрано: ${homeSel.size}</span><button class="btn small" id="selall">${allIds.every(id=>homeSel.has(id))?"Снять все":"Выбрать все"}</button><select id="gm" aria-label="Режим занятия" style="width:auto;padding:8px 10px">${ALL_MODES.filter(([m])=>m!=="tones"||anyZh).map(([m,l])=>`<option value="${m}" ${m===homeGm?"selected":""}>${l}</option>`).join("")}</select>
+const selbarHtml=({allIds,anyZh})=>homeSel?`<div class="selbar"><span class="small muted">Выбрано: ${homeSel.size}</span><button class="btn small" id="selall">${allIds.every(id=>homeSel.has(id))?"Снять все":"Выбрать все"}</button>${store.demo?"":`<button class="btn small" id="tols"${homeSel.size?"":" disabled"}>К уроку</button>`}<select id="gm" aria-label="Режим занятия" style="width:auto;padding:8px 10px">${ALL_MODES.filter(([m])=>m!=="tones"||anyZh).map(([m,l])=>`<option value="${m}" ${m===homeGm?"selected":""}>${l}</option>`).join("")}</select>
       <select id="gs" aria-label="Какие карточки" style="width:auto;max-width:180px;padding:8px 10px">${[["","Все карточки"],[ALL,"★ Все отмеченные"],...starLists().map(l=>[l.id,"★ "+l.name])].map(([v,l])=>`<option value="${v}"${v===homeGs?" selected":""}>${esc(l)}</option>`).join("")}</select>
       <button class="btn small primary" id="gogo" ${homeSel.size?"":"disabled"}>Начать</button></div>`:"";
 // наборы по папкам; единственная группа «без папки» - просто плитками
@@ -129,6 +148,7 @@ function wireSelection({allIds,folders}){
   const gm=$("#gm"), gs=$("#gs"); if(!homeGm) homeGm=gm.value;
   gm.onchange=()=>{ homeGm=gm.value; saveHomeState(); };
   gs.onchange=()=>{ homeGs=gs.value; saveHomeState(); };
+  const tl=$("#tols"); if(tl) tl.onclick=()=>{ setHs({scroll:Math.round(scrollY)}); location.hash=`#/lesson/new/${[...sel].join(",")}`; };
   $("#gogo").onclick=()=>{ homeGm=gm.value; homeGs=gs.value; saveHomeState(); setHs({scroll:Math.round(scrollY)});
     location.hash=`#/study/${[...sel].join(",")}/${homeGm}${homeGs?homeGs===ALL?"/star":"/star/"+homeGs:""}`; };
 }

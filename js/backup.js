@@ -1,12 +1,13 @@
 import { emptyPatch, mergeProg } from "./progfix.js";
 import { restorePlan } from "./notes.js";
+import { fromLesson, getLessons, lessonsDiff } from "./lesson.js";
 import { route, softRefresh } from "./router.js";
 import { PAIR_DAYS } from "./pairs.js";
 import { applySettings, settings } from "./settings.js";
 import { alive, store } from "./state.js";
 import { MAIN, MAX_LISTS, addList, extraLists, loadLists, okListId, parseLists, starLists } from "./stars.js";
 import { bumpDay, flushStats, stats, statsReady } from "./stats.js";
-import { PH_PROG, emptyProgress, getSetC, mySetsC, normalizeSet, setCache } from "./store.js";
+import { PH_PROG, emptyProgress, getSetC, mySetsC, normalizeSet, setCache, sharedSetsC } from "./store.js";
 import { LS, MAX_CARDS, MIX_MAX, dayStr, errText, plural, toast, today } from "./util.js";
 
 /* ---------- Резервная копия ----------
@@ -43,7 +44,7 @@ export async function makeBackup(){
   const phrases=progOf(await store.getProgress(PH_PROG));
   OPT_KEYS.forEach(k=>{ const v=LS.get(k,null); if(isObj(v)) opts[k]=v; });
   const notes=(await store.getNotes()).own.map(({id,title,items})=>({id,title,items}));
-  return {app:"kartochki",version:2,exported:new Date().toISOString(),sets,others,phrases,stats:{days:stats.days,daily:stats.daily||{},cal:stats.cal||{}},mix:await store.getMix(),starLists:Object.fromEntries(extraLists().map(({id,name,pos})=>[id,{name,pos}])),notes,settings:{...settings},opts};
+  return {app:"kartochki",version:2,exported:new Date().toISOString(),sets,others,phrases,stats:{days:stats.days,daily:stats.daily||{},cal:stats.cal||{}},mix:await store.getMix(),lessons:Object.fromEntries((await getLessons()).map(l=>[l.id,fromLesson(l)])),starLists:Object.fromEntries(extraLists().map(({id,name,pos})=>[id,{name,pos}])),notes,settings:{...settings},opts};
 }
 export async function backupAll(){
   const { download }=await import("./files.js"), out=await makeBackup();
@@ -135,6 +136,12 @@ function showStats(days,daily,cal){
   for(const [d,v] of Object.entries(days)) bumpDay(stats.days,d,v.n,v.ok,v.nw);
   const c=stats.cal||(stats.cal={}); for(const [k,v] of Object.entries(cal)) bumpDay(c,k,v.n,v.ok);
   const all=stats.daily||(stats.daily={}); for(const [d,runs] of Object.entries(daily)) all[d]={...all[d],runs:[...arr(all[d]?.runs),...runs]}; }
+/* Уроки: набор - прежний, если он ещё есть, иначе его копия; раздел правил - по id или по названию, под которым он восстановлен */
+async function restoreLessons(data,ids){
+  if(!isObj(data.lessons)||!Object.keys(data.lessons).length||store.demo) return;
+  const [cur,sets,shared,{own,granted}]=await Promise.all([getLessons(),mySetsC(),sharedSetsC(),store.getNotes()]), all=[...own,...granted], names=new Map(arr(data.notes).filter(isObj).map(n=>[n.id,String(n.title).trim().toLowerCase()]));
+  const noteOf=id=>(all.find(n=>n.id===id)||all.find(n=>n.title.trim().toLowerCase()===names.get(id))||{}).id;
+  await store.saveLessons(lessonsDiff(cur,data.lessons,{ids,have:new Set([...sets,...shared].map(s=>s.id)),noteOf})); }
 function restoreSettings(data,ids){
   applySettings(obj(data.settings));
   for(const k of OPT_KEYS){ const v=obj(data.opts)[k]; if(isObj(v)) LS.set(k,{...LS.get(k,{}),...cleanOpts(k,v)}); }
@@ -158,6 +165,7 @@ export async function restoreBackup(file){
     const mix=mixDiff(await store.getMix(),data.mix); if(Object.keys(mix).length) store.saveStats({days:{},cal:{},mix});
     if(arr(data.notes).length) try{ const own=await store.getNotes(); if(own.err) throw own.err;
       const p=restorePlan(own.own,data.notes,store.newNoteId); failed.push(...p.failed); for(const op of p.ops) await store.writeNotes([op]); }catch(e){ console.error(e); failed.push(`правила - ${errText(e)}`); }
+    await restoreLessons(data,ids);
     await restoreSettings(data,ids);
   }
   setCache.clear();

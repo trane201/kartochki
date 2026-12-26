@@ -1,5 +1,5 @@
 import { loadDeck } from "../deck.js";
-import { activePairs, fairPair, pairsOn } from "../pairs.js";
+import { activePairs, fairPair, pairHtml, pairsOn } from "../pairs.js";
 import { QT, makeQ, renderResult, runQuiz } from "../quiz.js";
 import { alive } from "../state.js";
 import { spkBtn } from "../tts.js";
@@ -7,7 +7,6 @@ import { hz } from "../hanzi.js";
 import { pHtml } from "../pinyin.js";
 import { loading, soundSeg, SB, bindSeg } from "../ui.js";
 import { esc, plural, shuffle } from "../util.js";
-import { pairHtml } from "../views/pairs.js";
 
 /* ---------- Тренажёр «Что я путаю» #/mix/go ----------
    Вопросы из двух вариантов - только слова пары. Расписание не меняется: из двух вариантов легко угадать, поэтому у колоды нет answer().
