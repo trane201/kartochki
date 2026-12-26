@@ -21,7 +21,7 @@ check = Checks()
 SHOTS = os.environ.get("SHOTS")
 P390 = {"width": 390, "height": 844}
 ZH = [("狗", "gǒu", "собака"), ("猫", "māo", "кошка"), ("茶", "chá", "чай"), ("书", "shū", "книга"), ("山", "shān", "гора"), ("喵", "miāo", "кошка")]
-EN = [("cat", "kæt", "кот"), ("apple", "ˈæpl", "яблоко"), ("dog", "dɒɡ", "собака"), ("house", "haʊs", "дом")]
+EN = [("cat", "kæt", "кот"), ("apple", "ˈæpl", "яблоко"), ("dog", "dɒɡ", "собака"), ("house", "haʊs", "дом"), ("banana", "bəˈnɑːnə", "банан")]
 NOP = [(t, "", d) for t, _, d in ZH[:4]]
 PART = ZH[:2] + [(t, "", d) for t, _, d in ZH[2:4]]
 WR = "kartochki_write_opts2"
@@ -103,7 +103,7 @@ async def part_screen(b, url):
                 ctx, pg = await page(b, url, ZH, view=view, mobile=mobile, **{WR: {"dir": type_, "tonesReq": True, "n": "all"}}); await pg.emulate_media(color_scheme=scheme); await begin(pg)
                 r = await pg.evaluate("""()=>{ const q=document.querySelector('#qp'), a=document.querySelector('#ans'), z=document.querySelector('#ans2'), c=q.__q.card, B=x=>getComputedStyle(x).borderTopColor, L=[...document.querySelectorAll('#af .inlab')];
                   return {h:z.getBoundingClientRect().bottom-q.getBoundingClientRect().top, labs:L.map(x=>x.innerText), named:[a.labels[0]===L[0],z.labels[0]===L[1]], color:L.map(x=>getComputedStyle(x).color), border:[B(a),B(z)], enter:[a,z].map(x=>x.getAttribute('enterkeyhint')),
-                    focus:document.activeElement===a, write:document.querySelector('main').innerText.includes('Напишите'), pin:q.innerText.includes(c.p), spk:!!q.querySelector('.spk'), said:window.__said.length, fits:z.getBoundingClientRect().bottom, ph:[a.placeholder,z.placeholder] }; }""")
+                    focus:document.activeElement===a, write:document.querySelector('main').innerText.includes('Напишите'), pin:q.innerText.includes(c.p), spk:!!q.querySelector('.spk'), said:window.__said.length, ph:[a.placeholder,z.placeholder] }; }""")
                 tag = f"{type_} {name} {scheme}"
                 check(r["labs"] == labs and all(r["named"]) and r["color"] == r["border"] and r["color"][0] != r["color"][1] and r["enter"] == ["next", "done"] and r["focus"], f"{tag}: метки, свои цвета рамок, подпись у каждого поля, фокус в первом {r}")
                 check(not r["write"] and not r["pin"] and not r["spk"] and r["said"] == 0, f"{tag}: без «Напишите…», пиньиня и звука до ответа")
@@ -112,6 +112,18 @@ async def part_screen(b, url):
                 c = await pg.evaluate("(()=>{const c=document.querySelector('#qp').__q.card;return [c.t,c.p,c.d]})()"); good = [c[1], c[2]] if type_ == "w2td" else [c[0], c[1]]
                 await answer(pg, good[0], "телефон" if type_ == "w2td" else "ba4"); await shot(pg, f"разбор-{type_}-{name}-{scheme}"); check(not await pg.evaluate(OVERFLOW) and not pg.errs, f"{tag}: разбор без ошибок {pg.errs[:1]}")
                 await ctx.close()
+    # длинные слова: кнопка прописи не закрывает текст, короткое слово - в пределах 350 px
+    ctx, pg = await page(b, url, [("图书馆", "túshūguǎn", "библиотека"), ("对不起我不会说中文", "duìbuqǐ wǒ bú huì shuō zhōngwén", "я хочу чашку горячего кофе и кусок торта, спасибо большое"), ZH[0]])
+    for t in ("图书馆", "对不起我不会说中文"):
+        for type_ in ("w2td", "w2dt"):
+            for hw in ("both", "print", "hand", "swap"):
+                await pg.evaluate("h=>{const s=JSON.parse(localStorage.kartochki_settings);s.hwMode=h;localStorage.kartochki_settings=JSON.stringify(s)}", hw); await ask(pg, type_, t)
+                r = await pg.evaluate("""()=>{ const q=document.querySelector('#qp'), h=q.querySelector('.hwb'), z=document.querySelector('#ans2'), k=h&&h.getBoundingClientRect(); let hit='';
+                  const w=document.createTreeWalker(q,4); for(let n;n=w.nextNode();){ if(h&&h.contains(n)||!n.data.trim()) continue; const g=document.createRange(); g.selectNodeContents(n); for(const c of g.getClientRects()) if(k&&c.width&&c.left<k.right&&c.right>k.left&&c.top+3<k.bottom&&c.bottom-3>k.top) hit=n.data; }
+                  return {hwb:!!h,hit,h:z.getBoundingClientRect().bottom-q.getBoundingClientRect().top}; }""")
+                check(r["hwb"] and not r["hit"] and (len(t) > 3 or r["h"] <= 350) and not await pg.evaluate(OVERFLOW), f"{type_} {t} ({hw}): кнопка прописи не закрывает текст {r}")
+                if hw == "both": await shot(pg, f"длинное-{type_}-{len(t)}")
+    await ctx.close()
 
 
 async def part_verdict(b, url):
@@ -121,7 +133,7 @@ async def part_verdict(b, url):
             ("w2td", T, "gǒu", "собака", "Верно!", [1, 1], ""), ("w2td", T, "gou3", " Собака ", "Верно!", [1, 1], ""), ("w2td", T, "gǒu", "кошка", "Ошибка в переводе", [1, 0], ""),
             ("w2td", T, "māo", "собака", "Ошибка в пиньине", [0, 1], ""), ("w2td", T, "māo", "кошка", "Неверно", [0, 0], ""), ("w2td", T, "gǒu", "", "Ошибка в переводе", [1, 0], ""),
             ("w2td", T, "", "собака", "Ошибка в пиньине", [0, 1], ""), ("w2td", T, "", "кошка", "Неверно", [0, 0], ""), ("w2td", T, "gou1", "собака", "Ошибка в пиньине", [0, 1], "Пиньинь: слоги верные, но тоны другие."),
-            ("w2td", F, "gou1", "собака", "Верно!", [1, 1], ""), ("w2td", T, "gou1", "сабака", "Ошибка в пиньине", [0, 1], "Пиньинь: слоги верные, но тоны другие. Перевод: засчитано с опечаткой."),
+            ("w2td", F, "gou1", "собака", "Верно!", [1, 1], ""), ("w2td", T, "gou1", "сабака", "Ошибка в пиньине", [0, 1], "Пиньинь: слоги верные, но тоны другие.\nПеревод: засчитано с опечаткой."),
             ("w2dt", T, "狗", "gǒu", "Верно!", [1, 1], ""), ("w2dt", T, "猫", "gǒu", "Ошибка в иероглифе", [0, 1], ""), ("w2dt", T, "狗", "gou", "Ошибка в пиньине", [1, 0], "Пиньинь: слоги верные, но тоны другие."),
             ("w2dt", F, "狗", "gou", "Верно!", [1, 1], ""), ("w2dt", T, "猫", "", "Неверно", [0, 0], ""), ("w2dt", T, "狗", " ", "Ошибка в пиньине", [1, 0], "")):
         await ask(pg, type_, cfg=cfg); r = await answer(pg, a, z)
@@ -131,6 +143,7 @@ async def part_verdict(b, url):
     ctx, pg = await page(b, url, EN, "en")
     for type_, a, z, title, note in (("w2td", "kæt", "кот", "Верно!", ""), ("w2td", "[kæt]", "дом", "Ошибка в переводе", ""), ("w2td", "dɒɡ", "кот", "Ошибка в транскрипции", ""), ("w2dt", "dog", "kæt", "Ошибка в слове", ""), ("w2dt", "a cat", "kæt", "Верно!", "")):
         await ask(pg, type_, "cat"); r = await answer(pg, a, z); check(r["t"] == title and r["note"] == note, f"английский {type_} «{a}» «{z}»: {r}")
+    await ask(pg, "w2dt", "banana"); r = await answer(pg, "bananna", "bəˈnɑːnnə"); check(r["ok"] and r["note"] == "Слово: почти верно - правильно пишется: banana\nТранскрипция: засчитано с опечаткой.", f"два замечания - каждое с новой строки {r}")
     await ask(pg, "w2dt", "apple"); r = await answer(pg, "aple", "ˈæpl"); check(r["t"] == "Верно!" and r["note"].startswith("Слово: почти верно"), f"опечатка в слове - с названием поля {r}")
     check(not pg.errs, f"без ошибок {pg.errs[:2]}"); await ctx.close()
 
@@ -152,11 +165,15 @@ async def part_keys(b, url):
     check(r and r["t"] == "Верно!", f"потом обычный Enter: переход и ответ {r}")
     check(await pg.evaluate("[...document.querySelectorAll('#af input')].every(x=>x.readOnly)&&!['ans','ans2'].includes(document.activeElement.id)&&document.querySelector('#chk').style.display==='none'&&document.querySelector('#idk').style.display==='none'"), "после ответа оба поля закрыты, кнопок нет")
     await pg.evaluate("document.querySelector('#af').requestSubmit()"); await settle(pg); check(await pg.evaluate("!!window.__res&&window.__res.total===1&&window.__res.right===1"), "дальше - итог, ответ один")
+    await ask(pg, "w2td"); await pg.keyboard.type("gou3")
+    for _ in range(4): await pg.keyboard.down("Enter")
+    held = [await pg.evaluate(act), await pg.evaluate(done)]; await pg.keyboard.up("Enter"); check(held == ["ans2", False], f"Enter держат: переход во второе поле, ответа нет {held}")
     # Enter после ответа - «Далее»; двойное нажатие «Далее» не нажимает «Не знаю» следующего вопроса
     await ctx.close(); ctx, pg = await page(b, url, ZH, **{WR: {"dir": "w2td", "tonesReq": True, "n": "all"}}); await begin(pg); qt = "document.querySelector('#qp').__q.card.t"
     first = await pg.evaluate(qt); await answer(pg, "x", "y"); await pg.keyboard.press("Enter"); await settle(pg); check(await pg.evaluate(qt) != first and await pg.evaluate(act) == "ans", "Enter после ответа - следующий вопрос, фокус в первом поле")
-    r = await pg.evaluate("""()=>{ const T=(el,d)=>el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:d})); document.querySelector('#idk').click(); return new Promise(ok=>setTimeout(()=>{ T(document.querySelector('#nx'),1); T(document.querySelector('#idk'),2); const none=!document.querySelector('#fb .fb'); ok(none); },420)); }""")
-    check(r, "второе нажатие подряд по «Не знаю» не засчитано"); await settle(pg)
+    r = await pg.evaluate("""()=>{ const T=(el,d)=>el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:d})); document.querySelector('#idk').click(); return new Promise(ok=>setTimeout(()=>{ T(document.querySelector('#nx'),1); T(document.querySelector('#idk'),2); const none=!document.querySelector('#fb .fb');
+      document.querySelector('#ans2').value='соб'; T(document.querySelector('#idk'),2); const typed=!!document.querySelector('#fb .fb'); ok([none,typed]); },420)); }""")
+    check(r == [True, True], f"второе нажатие подряд по «Не знаю» не засчитано; заполнено только второе поле - засчитано {r}"); await settle(pg); await next_q(pg); await settle(pg)
     # шестерёнка: фокус - туда, где писали; новый режим - со следующего вопроса
     await pg.focus("#ans2"); await pg.keyboard.type("соб"); await pg.click("#gear"); await settle(pg); await pg.click("#sheet [data-o=dir][data-v=wtd]"); await settle(pg); await pg.keyboard.press("Escape"); await settle(pg)
     check(await pg.evaluate(act) == "ans2" and await pg.evaluate("document.querySelector('#ans2').value") == "соб" and await pg.evaluate("document.querySelector('#qp').__q.type") == "w2td", "после шестерёнки: фокус во втором поле, введённое на месте, вопрос прежний")
@@ -198,6 +215,19 @@ async def part_count(b, url):
     check(seen[0][1] == "w2td" and [bad, "w2td"] in seen[1:] and all(x[1] == "wtd" for x in seen[1:] if x[0] != bad), f"научный: возврат в том же виде, остальные - в новом {seen}")
     await pg.click("text=/Повторить ошибки|Только ошибки/"); await settle(pg); check(await pg.evaluate("[document.querySelector('#qp').__q.type,document.querySelector('#qp').__q.card.t].join()") == f"w2td,{bad}", "научный: «Повторить ошибки» - в том же виде")
     check(not pg.errs, f"без ошибок {pg.errs[:2]}"); await ctx.close()
+    # шестерёнка посреди занятия: два ответа, а у карточки нет пиньиня; ввод иероглифов выключили - ближайший обычный, и в «Только ошибки»
+    async def gear(*sel):
+        await pg.click("#gear"); await settle(pg)
+        for s in sel: await pg.click("#sheet " + s); await settle(pg)
+        await pg.keyboard.press("Escape"); await settle(pg)
+    now = "(()=>{const e=document.querySelector('#qp');return e?[e.__q.card.t,e.__q.type]:null})()"
+    for d, want in (("w2td", "wtd"), ("w2dt", "wdt")):
+        ctx, pg = await page(b, url, PART, **{WR: {"dir": "wtd", "tonesReq": True, "n": "all"}}); await begin(pg); await gear(f"[data-o=dir][data-v={d}]"); await pg.click("#idk"); await next_q(pg); await settle(pg); seen = []
+        while q := await pg.evaluate(now): seen.append(q); await pg.click("#idk"); await next_q(pg); await settle(pg)
+        check(len(seen) == 3 and all(t == (d if w in "狗猫" else want) for w, t in seen) and not pg.errs, f"вид {d} выбран посреди занятия: без пиньиня - {want} {seen}"); await ctx.close()
+    ctx, pg = await page(b, url, ZH[:3], **{WR: {"dir": "w2dt", "tonesReq": True, "n": "all"}}); await begin(pg); await gear("#hzin [data-v=false]"); seen = []
+    while q := await pg.evaluate(now): seen.append(q[1]); await pg.click("#idk"); await next_q(pg); await settle(pg)
+    await pg.click("text=/Только ошибки/"); await settle(pg); check(seen == ["w2dt", "wtp", "wtp"] and (await pg.evaluate(now))[1] == "wtp" and not pg.errs, f"ввод иероглифов выключен посреди занятия: дальше пиньинь, и в «Только ошибки» {seen}"); await ctx.close()
 
 
 async def part_mix(b, url):
@@ -209,7 +239,9 @@ async def part_mix(b, url):
         await pg.evaluate("localStorage.removeItem('kartochki_mix_v1')"); await ask(pg, type_); await answer(pg, a, z); got = await pg.evaluate(MX); p = await pg.evaluate(pairs)
         check(all(w in got for w in want) and len(await pg.query_selector_all("#fb .mx-c")) == len(want) and len(p) == saved and all(x[1:] == [1, 1] for x in p), f"{type_} «{a}» «{z}»: {got!r}, пары {p}")
         if type_ == "w2td" and z == "чай": await shot(pg, f"разбор-пара-{a}")
-    await pg.evaluate("localStorage.removeItem('kartochki_mix_v1')"); await ask(pg, "w2td"); await answer(pg, "cha2", "чай"); await next_q(pg, "#ovr"); p = await pg.evaluate(pairs); check(not [x for x in p if x[1] > 0], f"«Засчитать»: пара отменена {p}")
+    await pg.evaluate(put_set("s", cards([ZH[0], ("是", "shì", "быть"), ("事", "shì", "дело"), ("市", "shì", "город"), ("城", "chéng", "город")]), "Набор", lang="zh")); await ask(pg, "w2td"); await answer(pg, "shi4", "город"); got = await pg.evaluate(MX)
+    check(got.startswith("Вы написали 市 shì - город") and got.count(" - ") == 2, f"первой - карточка, подходящая по обоим полям {got!r}")
+    await pg.evaluate(put_set("s", cards(ZH), "Набор", lang="zh")); await pg.evaluate("localStorage.removeItem('kartochki_mix_v1')"); await ask(pg, "w2td"); await answer(pg, "cha2", "чай"); await next_q(pg, "#ovr"); p = await pg.evaluate(pairs); check(not [x for x in p if x[1] > 0], f"«Засчитать»: пара отменена {p}")
     check(not pg.errs, f"без ошибок {pg.errs[:2]}"); await ctx.close()
 
 
@@ -224,6 +256,24 @@ async def part_other(b, url):
     await pg.click("#hzin [data-v=true]"); await settle(pg); await pg.click("#go"); await settle(pg); seen = set()
     for _ in range(6): seen.add(await pg.evaluate("(()=>{const q=document.querySelector('#qp').__q;return q.card.t+q.type})()")); await pg.click("#idk"); await next_q(pg); await settle(pg)
     check(seen == {"狗w2dt", "猫w2dt"}, f"карточки без пиньиня не спрашиваются {seen}"); check(not pg.errs, f"без ошибок {pg.errs[:2]}"); await ctx.close()
+    # «Бесконечный»: ошибка возвращается в том же виде
+    ctx, pg = await page(b, url, ZH, **{E: {"ts": ["wtp", "wtd", "w2td"], "tonesReq": True}}); await begin(pg, "#/study/s/endless"); last, back = {}, []
+    for _ in range(45):
+        c, t, p, d = await pg.evaluate("(()=>{const q=document.querySelector('#qp').__q;return [q.card.id,q.type,q.card.p,q.card.d]})()")
+        if last.pop(c, None): back.append(t)
+        if t == "w2td" and len(back) < 6: last[c] = 1; await pg.click("#idk")
+        else: await pg.fill("#ans", d if t == "wtd" else p); await pg.fill("#ans2", d) if t == "w2td" else None; await pg.click("#chk")
+        await next_q(pg); await settle(pg)
+    check(len(back) >= 4 and set(back) == {"w2td"} and not pg.errs, f"«Бесконечный»: ошибка вернулась в том же виде {back}"); await ctx.close()
+    # смешанная колода и набор фраз: подписи - по карточке, без пиньиня не спрашиваются
+    ctx, pg = await page(b, url, ZH[:2], **{WR: {"dir": "w2dt", "tonesReq": True, "n": "all"}})
+    await pg.evaluate(put_set("e", cards(EN[:2]), "Англ", lang="en") + ";" + put_set("n", cards([("Рим", "лишнее", "столица")]), "Не язык", lang="none") + ";" + put_set("f", cards([("我喜欢喝茶。", "wǒ xǐhuan hē chá", "Я люблю пить чай")]), "Фразы", lang="zh", phrases=True))
+    await begin(pg, "#/study/s,e,n,f/write"); seen = {}
+    for _ in range(9):
+        q = await pg.evaluate("(()=>{const e=document.querySelector('#qp');return e?[e.__q.card.t,[...document.querySelectorAll('#af .inlab')].map(x=>x.innerText).join()]:null})()")
+        if not q: break
+        seen[q[0]] = q[1]; await answer(pg, "x", "y"); await next_q(pg); await settle(pg)
+    check(seen == {"狗": "ИЕРОГЛИФ,ПИНЬИНЬ", "猫": "ИЕРОГЛИФ,ПИНЬИНЬ", "我喜欢喝茶。": "ИЕРОГЛИФ,ПИНЬИНЬ", "cat": "СЛОВО,ТРАНСКРИПЦИЯ", "apple": "СЛОВО,ТРАНСКРИПЦИЯ"} and not pg.errs, f"смешанная колода {seen} {pg.errs[:1]}"); await ctx.close()
     # экзамен, ежедневный тест: новых видов нет
     ctx, pg = await page(b, url, ZH, kartochki_exam_opts={"n": "all", "match": False}); await open_(pg, "#/study/s/exam"); t = await pg.inner_text("main"); check("Ввод: пиньинь" in t and " и пиньинь" not in t and "и перевод" not in t, "экзамен: в списке видов новых нет")
     await pg.click("#go"); await settle(pg); types = []

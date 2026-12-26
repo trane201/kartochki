@@ -34,7 +34,9 @@ export function findMix(q,given,deck,tones,show,asked=[[q,given]]){
   const empty=!asked.length||given==null||!String(given).trim(); if(empty||q.type==="tone"||!(q.other||["choice","write"].includes(q.kind))) return null;
   let found=null, i=0, undo=null, off=false; const hits=asked.map(()=>({best:[],loose:[]}));   // по полям: подходит точно и приблизительно
   const add=(to,x)=>{ if(x!==q.card&&!same(x,q.card)&&!to.some(y=>same(x,y))) to.push(x); };
-  const end=()=>{ const all=[]; hits.forEach(h=>(h.best.length?h.best:h.loose).forEach(x=>add(all,x))); found=all.slice(0,SHOW_MAX);
+  const end=()=>{ const all=[], by=hits.map(h=>h.best.length?h.best:h.loose);
+    // первыми - подходящие по всем полям, затем по одной от каждого поля
+    [by[0].filter(x=>by.every(l=>l.some(y=>same(x,y)))),by.map(l=>l[0]).filter(Boolean),...by].forEach(l=>l.forEach(x=>add(all,x))); found=all.slice(0,SHOW_MAX);
     if(all.length===1&&hits.some(h=>h.best.length)&&!off&&!q.other) undo=savePair(q.card,found[0],q.kind==="write"); };
   let step;
   if(q.other) step=()=>{ hits[0].best=q.other(given)||[]; end(); };   // «Числа» и «Предложения» знают сами, что означает вариант

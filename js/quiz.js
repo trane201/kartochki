@@ -138,7 +138,7 @@ const lower=s=>s.charAt(0).toLowerCase()+s.slice(1);
    поля, title - заголовок разбора: в чём ошибка («Неверно» - в обоих, «Правильный ответ» - ничего не введено) */
 export function checkTwo(q,vals,tonesReq){
   const L=labels(q.card.kind), res=q.parts.map((p,k)=>checkWrite(p,vals[k],tonesReq)), bad=q.parts.filter((p,k)=>!res[k].ok);
-  return {res,ok:!bad.length,note:q.parts.map((p,k)=>res[k].note?`${L[p.field.toUpperCase()]}: ${lower(res[k].note)}`:"").filter(Boolean).join(" "),
+  return {res,ok:!bad.length,note:q.parts.map((p,k)=>res[k].note?`${L[p.field.toUpperCase()]}: ${lower(res[k].note)}`:"").filter(Boolean).join("<br>"),
     title:!bad.length?"Верно!":!vals.some(v=>v.trim())?"Правильный ответ":bad.length>1?"Неверно":`Ошибка в ${L[bad[0].field+"l"]}`};
 }
 export function checkWrite(q,given,tonesReq){
@@ -272,11 +272,12 @@ export function runQuiz(deck,cfg){
       all.forEach(x=>{ x.onfocus=()=>{ lastIn=x; }; });
       wireForm(()=>all.some(x=>x.value.trim()),()=>all.map(x=>x.value),"Напишите хотя бы один ответ");
       /* Enter в первом поле - ко второму, сразу в обработчике клавиши: из setTimeout iPhone закрывает клавиатуру. Enter, которым подтверждают выбор
-         иероглифа (Safari сообщает о нём уже после compositionend, кодом 229), не переводит и не отправляет */
+         иероглифа (Safari сообщает о нём уже после compositionend, кодом 229), не переводит и не отправляет. Клавишу держат (repeat) - тоже:
+         иначе неоконченный ответ засчитался бы ошибкой */
       let ime=false; const send=$("#af").onsubmit; $("#af").onsubmit=e=>{ if(ime) e.preventDefault(); else send(e); };
       all.forEach((x,k)=>{ x.onkeydown=e=>{ if(answered) return;
         if(e.isComposing||e.keyCode===229){ ime=true; setTimeout(()=>{ ime=false; },0); return; }
-        if(e.key==="Enter"&&k<all.length-1){ e.preventDefault(); all[k+1].focus(); } }; }); }
+        if(e.key==="Enter"&&(e.repeat||k<all.length-1)){ e.preventDefault(); if(!e.repeat) all[k+1].focus(); } }; }); }
   };
   // «вспомни сам»: «Показать» открывает ответ и 4 оценки
   let recallShown=false;
@@ -342,7 +343,7 @@ export function runQuiz(deck,cfg){
       else { inputs().forEach((inp,k)=>{ inp.readOnly=true; inp.blur(); inp.classList.add((two?two.res[k].ok:ok)?"right":"wrong"); }); $("#chk").style.display="none"; const idk=$("#idk"); if(idk) idk.style.display="none"; }
     });
     safe("разбор ответа",()=>{
-      if(q.fbHtml) $("#fb").innerHTML=q.fbHtml(ok,given); else $("#fb").innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${two?two.title:ok?"Верно!":given?"Неверно":"Правильный ответ"}</b>${note?` <span class="small">${note}</span>`:""}
+      if(q.fbHtml) $("#fb").innerHTML=q.fbHtml(ok,given); else $("#fb").innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${two?two.title:ok?"Верно!":given?"Неверно":"Правильный ответ"}</b>${!note?"":two?`<div class="small">${note}</div>`:` <span class="small">${note}</span>`}
         <div class="reveal-card"><span class="rv-t">${hz(c.t,c.kind)}</span>${c.p?` <span class="rv-p">${pHtml(c)}</span>`:""} - ${esc(c.d)}${spkBtn(c,"inline")}</div>${cfg.rich&&!ok?safeStr(()=>decompHtml(c,deck,true),""):""}</div>`;
       if(q.afterFb) q.afterFb(ok);
     },()=>{ const fb=$("#fb"); if(fb) fb.innerHTML=`<div class="fb ${ok?"right":"wrong"}"><b>${ok?"Верно!":"Правильный ответ"}</b><div class="reveal-card">${esc(c.t)} - ${esc(c.d)}</div></div>`; });
@@ -386,9 +387,11 @@ export function runQuiz(deck,cfg){
   show();
 }
 /* Фиксированный список вопросов (тренажёры и экзамен) */
+/* Два ответа уже не подходят карточке (вид сменили шестерёнкой, а у карточки нет пиньиня; выключили ввод иероглифов) - ближайший обычный ввод */
+const nearType=(t,c)=>!QT[t].two||QT[t].need(c)?t:t==="w2dt"&&QT.wdt.need(c)?"wdt":hasP(c)?"wtp":"wtd";
 export function runList(deck,makers,act,o={}){
   runQuiz(deck,{total:makers.length,exam:o.exam,tonesReq:o.tonesReq,showType:o.showType,settings:o.settings,rich:o.rich,next:i=>i<makers.length?makers[i]():null,
-    onFinish:o.onFinish||(res=>renderResult(deck,res,{...act,redo:res.wrong.length?()=>runList(deck,res.wrong.map(w=>()=>makeQ(w.type,w.card,deck)),act,o):null}))});
+    onFinish:o.onFinish||(res=>renderResult(deck,res,{...act,redo:res.wrong.length?()=>runList(deck,res.wrong.map(w=>()=>makeQ(nearType(w.type,w.card),w.card,deck)),act,o):null}))});
 }
 // таблица ошибок в итоге тренажёра (тест, экзамен, ежедневный тест); w.ask/w.ans/w.given - готовый HTML, w.mix - что означает ответ (mix.js); у двух ответов - оба введённых значения
 const givenLine=w=>{ const cs=w.mix&&!w.q.parts?w.mix.list():[]; return cs.length?mixLine(cs):w.given; };
@@ -423,9 +426,7 @@ export function trainer(deck,{title,key,defaults,form,types,intro,tonesReq}){
     $("#go").onclick=start;
   };
   const pool=()=>deck.cards.filter(c=>types(opt).some(t=>QT[t].need(c)));
-  // два ответа выбрали шестерёнкой посреди занятия, а у карточки нет пиньиня - ближайший обычный ввод
-  const near=(t,c)=>!QT[t].two||QT[t].need(c)?t:t==="w2dt"&&QT.wdt.need(c)?"wdt":"wtd";
-  const pickType=c=>{ const ts=types(opt), ok=ts.filter(t=>QT[t].need(c)); return near((ok.length?ok:ts)[Math.floor(Math.random()*(ok.length||ts.length))],c); };
+  const pickType=c=>{ const ts=types(opt), ok=ts.filter(t=>QT[t].need(c)); return nearType((ok.length?ok:ts)[Math.floor(Math.random()*(ok.length||ts.length))],c); };
   const settingsPanel=(root,redraw)=>{ root.innerHTML=form(opt)+SB.hand(deck)+SB.enVoice(deck)+soundSeg(); bindSeg(opt,()=>{ LS.set(key,opt); redraw(); },root); };
   const start=()=>{
     const src=pool(), n=opt.n==="all"?src.length:+opt.n;
