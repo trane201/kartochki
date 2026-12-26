@@ -2,14 +2,15 @@
 import time
 
 # готово: нет «Загрузка…», анимации закончились, голоса-заглушки «установлены» (STUB отдаёт их через 300 мс),
-# и quiet мс подряд в разметке ничего не менялось
+# и quiet мс подряд в разметке ничего не менялось; за это время прошли хотя бы 3 кадра - на медленной машине анимация начинается не сразу
 JS = """([quiet,max])=>new Promise(done=>{
-  const t0=performance.now(); let last=t0;
+  const t0=performance.now(); let last=t0, seen=t0, frames=0;
+  let raf=true; const step=()=>{ frames++; if(raf) requestAnimationFrame(step); }; requestAnimationFrame(step);
   const mo=new MutationObserver(()=>{ last=performance.now(); }); mo.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
   const busy=()=>!!document.querySelector('#app.busy,.skel')||(window.__voiceLangs||[]).length>0&&!speechSynthesis.getVoices().length
     ||document.getAnimations().some(a=>a.playState==='running'&&a.effect&&a.effect.getComputedTiming().endTime!==Infinity);
-  const look=()=>{ const n=performance.now(); if(busy()) last=n;
-    if(n-last>=quiet||n-t0>max){ mo.disconnect(); done(n-t0<=max); } else setTimeout(look,10); };
+  const look=()=>{ const n=performance.now(); if(busy()) last=n; if(last!==seen){ seen=last; frames=0; }
+    if(n-last>=quiet&&frames>=3||n-t0>max){ raf=false; mo.disconnect(); done(n-t0<=max); } else setTimeout(look,10); };
   look(); })"""
 
 

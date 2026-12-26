@@ -129,7 +129,7 @@ async def answer_q(pg, decide, nxt=True):
         assert k is not None, f"в вопросе один вариант: {info}"
         await pg.click(f".opt[data-k='{k}']")
     else:
-        await pg.fill("#ans", info["ans"] if ok else "zzz"); await pg.click("#chk")
+        await pg.fill("#ans", info["ans"] if ok else "zzz"); await next_q(pg, "#chk")   # не пальцем: в экзамене следующий вариант нажимается сразу, и сайт счёл бы это двойным нажатием
     await pg.wait_for_timeout(40)
     for _ in range(2 if nxt else 0):   # в экзамене «Далее» подтверждает выбор, в остальных - переход к следующему вопросу
         if not await pg.evaluate("!!document.querySelector('#nx')"): break   # не query_selector: ссылка на элемент держала бы его в памяти
