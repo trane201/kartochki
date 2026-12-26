@@ -47,7 +47,7 @@ paths:
 | `ui.js` | Общие элементы интерфейса: `seg/bindSeg`, `SB`, `optsSeg`, `openSheet/closeSheet`, `gearBtn`, `groupSettings`, звёздочки. |
 | `router.js` | Шапка, маршрутизация, `hs/setHs`, `leaveGuard`/`setLeaveGuard`, `needAuth`, таблица страниц `PAGES`, `viewStudy`. |
 | `quiz.js` | Типы вопросов `QT`, `makeQ` (по функции на вид вопроса: `toneQ`, `pinyinToTermQ`, `recallQ`, `choiceQ`, `writeQ`), разметка вопроса (`quizTopHtml`, `askHtml`, `ANSWER_HTML`), `warmFeats`, `runQuiz`, `runList`, `renderResult`, оболочка `trainer()`. |
-| `daily.js` | Ежедневный тест: константы, плитка и серия, состав (`dailyPlan*`, `dailyOrder`). |
+| `daily.js` | Ежедневный тест: константы, плитка и серия, состав (`dailyPlan*`, `dailyOrder`), одно слово из нескольких наборов (`uniteCopies`, `uniteReview`). |
 | `beta.js` | Научный режим в тренажёрах: приоритет FSRS (`fsPrio`, `fsOrder`), занятие с возвратом ошибок `runBetaQuiz`, «трудные» (`isLeech`, `LEECH_BADGE`, `leechBtn`/`wireLeech`, `viewLeeches`), `betaDeck` (похожие варианты), `familiar`. |
 | `phrases.js` | «Предложения»: банк (`loadBank`), известные слова (`knownCtx`, `phAvail`, подсказка `hintHtml`), свои наборы фраз (`termDict`, `segText`, `phSetUnits`), прогресс `phDeck` (`progress/_phrases`), задания `makePhQ`, разбор предложения `sentHtml`, ежедневный тест `phDaily`. |
 | `numbers.js` | Числа: запись (`numHanzi/numPinyin`), задания `makeNumQ`, `buildHtml`. |

@@ -10,9 +10,11 @@ import { saveSettings, settings } from "../settings.js";
 import { fsDay } from "../srs.js";
 import { store, alive } from "../state.js";
 import { stats, statsReady } from "../stats.js";
-import { SB, bindSeg, groupSettings, loading, resultIn } from "../ui.js";
-import { $, app, dayStr, esc, plural, today } from "../util.js";
+import { SB, bindSeg, groupSettings, loading, resultIn, tipBtn } from "../ui.js";
+import { $, app, dayStr, plural, today } from "../util.js";
 
+// строки состава теста: часть плана → подпись
+const PARTS=[["due","Пора повторить"],["errors","Недавние ошибки"],["fresh","Новые слова"],["seen","Закрепление изученных"],["ph","Предложения"]];
 export function viewDaily(){
   loading(); const lv=alive();
   // «Предложения»: до 5 заданий сверх обычных (нет доступных или не загрузился банк - тест как раньше)
@@ -24,12 +26,12 @@ export function viewDaily(){
     if(!lv()) return;
     deck.similar=beta; // eslint-disable-line require-atomic-updates -- колода создана в этом же вызове
     const plan=beta?dailyPlanBeta(deck):dailyPlanNormal(deck);
-    if(ph){ plan.ph=ph; plan.parts=[...plan.parts,["Предложения",ph.cards.length]]; }
-    const total=plan.N+(ph?ph.cards.length:0);
+    if(ph){ plan.ph=ph; plan.parts.ph=ph.cards.length; }
+    const rows=PARTS.filter(([k])=>plan.parts[k]), total=rows.reduce((a,[k])=>a+plan.parts[k],0);
     app.innerHTML=`<p class="small"><a href="#/">← Все наборы</a></p><h1>Ежедневный тест${settings.beta?` <span class="badge">бета</span>`:""}</h1>
-      <div class="panel"><p style="margin-top:0;font-size:20px"><b>Сегодня ${plural(total,"вопрос","вопроса","вопросов")}</b></p>
-      <p class="muted small">${esc(plan.why)}. ${beta?"Научный режим (FSRS): сначала карточки, которые вы вот-вот забудете, затем недавние ошибки и новые (до 10 в день). Знакомые карточки - в режиме «вспомни сам», варианты ответов похожи друг на друга.":"Карточки - из ваших и общих наборов: сначала те, которые пора повторить, затем ошибки за неделю, новые (до 10 в день) и уже изученные."} Ошибка вернётся через несколько вопросов другим типом вопроса.</p>
-      <p class="small">${plan.parts.map(([l,n])=>`${l}: <b>${n}</b>`).join(" · ")} · всего карточек: ${deck.cards.length}</p>
+      <div class="panel"><h2 class="dtotal">Сегодня ${plural(total,"вопрос","вопроса","вопросов")}${tipBtn("dailyplan","Как составляется тест")}</h2>
+      <dl class="dparts">${rows.map(([k,l])=>`<div><dt>${l}</dt><dd>${plan.parts[k]}</dd></div>`).join("")}</dl>
+      ${plan.rest?`<p class="muted small">Ещё ${plural(plan.rest,"перейдёт","перейдут","перейдут")} на завтра</p>`:""}
       <p class="muted small">${dailyDoneToday()?"Сегодня тест уже пройден - можно пройти ещё раз, в серию день засчитывается один раз.":`Серия: ${plural(dailyStreak(),"день","дня","дней")} подряд.`}</p>
       <button class="btn primary" id="go">Начать</button>
       <div id="betabox" data-sgroup>${SB.beta()}</div></div>`;

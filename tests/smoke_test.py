@@ -596,7 +596,8 @@ async def run(browser, name, viewport, mobile):
     intro = await pg.inner_text("main")
     import re as _re
     mN = _re.search(r"Сегодня (\d+) вопрос", intro); N = int(mN.group(1)) if mN else 0
-    check(30 <= N <= 50 and "базовых" in intro, f"[{name}] ежедневный тест: число вопросов 30-50 и объяснение ({N})")
+    parts = await pg.evaluate("[...document.querySelectorAll('.dparts dd')].map(x=>+x.innerText)")
+    check(30 <= N <= 55 and sum(parts) == N and all(parts) and "базовых" not in intro and "всего карточек" not in intro, f"[{name}] ежедневный тест: сумма строк равна числу вопросов ({N}, {parts})")
     await pg.click("#go"); await settle(pg)
     cnt = await pg.inner_text("#qcnt")
     check(cnt.startswith("1/") and cnt.endswith(f"/{N}"), f"[{name}] ежедневный тест: счётчик ({cnt})")
@@ -698,8 +699,9 @@ async def run(browser, name, viewport, mobile):
     check("бета" in await pg.inner_text("a.dailytile"), f"[{name}] бета: метка на главной")
     await pg.click("a.dailytile"); await pg.wait_for_timeout(800)
     intro = await pg.inner_text("main")
-    mnew = _re.search(r"новые: (\d+)", intro); mdue = _re.search(r"к повторению: (\d+)", intro)
-    check("бета" in intro and mnew and int(mnew.group(1)) <= 10 and mdue and int(mdue.group(1)) >= 6, f"[{name}] бета: разбивка теста, новых не больше 10 ({mnew and mnew.group(1)}, к повторению {mdue and mdue.group(1)})")
+    mnew = _re.search(r"Новые слова\s+(\d+)", intro); mdue = _re.search(r"Пора повторить\s+(\d+)", intro)
+    nnew = int(mnew.group(1)) if mnew else 0; left = max(0, 10 - await pg.evaluate("import('./js/stats.js').then(m=>m.newToday())"))   # строки с нулём нет
+    check("бета" in intro and nnew == left and mdue and int(mdue.group(1)) >= 6, f"[{name}] бета: разбивка теста, новых - остаток от 10 в день ({nnew} из {left}, к повторению {mdue and mdue.group(1)})")
     await pg.click("#go"); await settle(pg)
     found = False
     for k in range(60):

@@ -436,7 +436,7 @@ async def main():
             await set_opts(pg, types=["build", "tr", "reply"])
             await goto(pg, url, "#/daily", 1500)
             info = await pg.inner_text(".panel")
-            check("Предложения: 5" in info, "ежедневный тест: до 5 заданий «Предложений» в составе")
+            check("Предложения\n5" in info, "ежедневный тест: до 5 заданий «Предложений» в составе")
             await pg.click("#go"); await settle(pg)
             total = int((await pg.inner_text("#qcnt")).split("/")[1].split()[0])
             n_ph, n = 0, 0

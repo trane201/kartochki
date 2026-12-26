@@ -118,7 +118,7 @@ async def p4(b, url):
         check(got[0] == got[1] == got[2] and all(x[1] == 2 and x[2] >= 1 for g in got for x in g.values()), f"4. {name} карточка: ответ через 1 с, 30 с и после 10 минут в фоне - одно и то же, не «на сегодня» {got}")
 
 
-PLAN = "fn=>Promise.all([import('./js/daily.js'),import('./js/srs.js').then(m=>m.loadFSRS())]).then(async([m])=>{ const d=await m.loadDailyDeck(), p=m[fn](d); return {N:p.N,ids:p.items.map(x=>x.c.id),parts:p.parts,why:p.why}; })"
+PLAN = "fn=>Promise.all([import('./js/daily.js'),import('./js/srs.js').then(m=>m.loadFSRS())]).then(async([m])=>{ const d=await m.loadDailyDeck(), p=m[fn](d); return {N:p.N,ids:p.items.map(x=>x.c.id),parts:p.parts,rest:p.rest}; })"
 
 async def p5(b, url):
     """90 изученных: 40 просрочены (c0 - сильнее всех относительно интервала), у 40 других - старые ошибки (год назад), 10 новых."""
@@ -128,7 +128,7 @@ async def p5(b, url):
     ctx, pg = await page(b, url, en(100), prog={"srs": srs, "fsrs": fsr, "miss": miss, "missAt": at})
     r = await pg.evaluate(PLAN, "dailyPlanNormal"); ids = r["ids"]; due = [i for i in ids if int(i[1:]) < 40]
     check(len(set(due)) == 40 and ids[0] == "c0", f"5. ежедневный тест, обычный режим: все 40 просроченных в тесте, первая - самая просроченная ({len(set(due))}, {ids[:3]})")
-    check(r["N"] == 41 and ids[40] == "c85", f"5. вопросов 30 + 10 сверх 30 + 1 недавняя ошибка; она - сразу после просроченных ({r['N']}, {ids[40:]})")
+    check(r["N"] == 50 and ids[40] == "c85" and r["parts"] == {"due": 40, "errors": 1, "fresh": 9, "seen": 0} and r["rest"] == 0, f"5. 40 просроченных + 1 недавняя ошибка (сразу после них) + 10 новых, но не больше 50 ({r['N']}, {r['parts']}, {ids[40:]})")
     check(not [i for i in ids if 40 <= int(i[1:]) < 80], "5. карточки со старыми ошибками в тест не попадают вечно")
     await ctx.close()
     few = {k: v for k, v in srs.items() if int(k[1:]) in range(5, 10) or int(k[1:]) >= 40}

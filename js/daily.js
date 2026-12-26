@@ -1,4 +1,4 @@
-import { byUrgency, deckKinds, fsOf, isDue, loadDeck, recentMiss } from "./deck.js";
+import { betaOn, byUrgency, deckKinds, dueDay, fsOf, isDue, loadDeck, recentMiss, wordKey } from "./deck.js";
 import { settings } from "./settings.js";
 import { FSRS_FAMILIAR_S, fsDay, loadFSRS, passedToday } from "./srs.js";
 import { store, user } from "./state.js";
@@ -9,12 +9,12 @@ import { NEW_PER_DAY, dayStr, plural, shuffle, today } from "./util.js";
 
 /* ---------- Ежедневный тест ---------- */
 // Все константы - здесь. Число вопросов считает dailyCount().
-export const DAILY_BASE=30, DAILY_MAX=50;            // база и потолок числа вопросов
+export const DAILY_MIN=30, DAILY_MAX=50;             // не меньше и не больше вопросов («Предложения» - сверх этого)
 export const DAILY_DUP_GAP=5;                         // между двумя вопросами по одной карточке - минимум 5 других
 export const DAILY_RETURN_MIN=3, DAILY_RETURN_MAX=5, DAILY_RETURNS_MAX=3;   // ошибка возвращается через 3-5 вопросов, не больше 3 раз
 export const DAILY_TYPES=["td","dt","tp","pt","tone","lt"];   // без ввода с клавиатуры
-// число вопросов: база + 1 за каждую карточку с ошибкой за 7 дней и за каждую просроченную сверх базы, не больше потолка
-export function dailyCount({recentMiss=0,overdue=0}={}){ return Math.max(DAILY_BASE,Math.min(DAILY_MAX,DAILY_BASE+recentMiss+Math.max(0,overdue-DAILY_BASE))); }
+// число вопросов: пора повторить + недавние ошибки, не вошедшие в первую часть, + новые на сегодня, но не меньше DAILY_MIN и не больше DAILY_MAX
+export const dailyCount=({due=0,errors=0,fresh=0}={})=>Math.max(DAILY_MIN,Math.min(DAILY_MAX,due+errors+fresh));
 export const dailyRuns=d=>(stats.daily&&stats.daily[d]&&stats.daily[d].runs)||[];
 export const dailyDoneToday=()=>dailyRuns(dayStr(today())).length>0;
 export function dailyStreak(){ let n=0, d=today(); if(!dailyRuns(dayStr(d)).length) d--; while(dailyRuns(dayStr(d)).length){ n++; d--; } return n; }   // день засчитывается один раз
@@ -23,11 +23,20 @@ export const dailyTile=()=>user?`<a class="panel row dailytile" href="#/daily"><
 /* Одинаковые карточки (тип + термин) из разных наборов - одна карточка в занятии (pick - какая из копий); ответ по ней обновляет расписания у всех
    копий, иначе они остались бы в счётчике «к повторению» и в «Повторении» */
 export function uniteCopies(deck,pick=all=>all[0]){
-  const dupKey=c=>c.kind+"\u0001"+String(c.t).trim(), dups=new Map();
-  deck.cards.forEach(c=>{ const k=dupKey(c); (dups.get(k)||dups.set(k,[]).get(k)).push(c); });
+  const dups=new Map();
+  deck.cards.forEach(c=>{ const k=wordKey(c.kind,c.t); (dups.get(k)||dups.set(k,[]).get(k)).push(c); });
   deck.cards=[...dups.values()].map(all=>all.length>1?pick(all):all[0]);
-  deck.copies=c=>(dups.get(dupKey(c))||[]).filter(x=>x!==c);
+  deck.copies=c=>(dups.get(wordKey(c.kind,c.t))||[]).filter(x=>x!==c);
   return Object.assign(deck,deckKinds(deck.cards));
+}
+/* «Повторение» по всем наборам: слово из нескольких наборов - один раз, копия с самым ранним сроком (новая - последней). Звёздочка видна, если отмечена
+   любая копия; снимается со всех */
+export function uniteReview(deck){
+  const B=betaOn(deck), day=c=>dueDay(deck,c,B)??Infinity; uniteCopies(deck,all=>all.reduce((a,b)=>day(b)<day(a)?b:a));
+  const {isStar,toggleStar}=deck, all=c=>[c,...deck.copies(c)];
+  deck.isStar=(c,l)=>all(c).some(x=>isStar(x,l));
+  deck.toggleStar=(c,l)=>{ const on=all(c).filter(x=>isStar(x,l)); if(!on.length) return toggleStar(c,l); on.forEach(x=>toggleStar(x,l)); return false; };
+  return deck;
 }
 // колода: все свои наборы и все общие наборы администратора; одинаковый иероглиф (термин) из наборов одного типа - одна карточка
 export async function loadDailyDeck(){
@@ -40,8 +49,9 @@ export async function loadDailyDeck(){
 }
 // последний день, когда карточку повторяли (для «удержания»)
 export const dLastSeen=(deck,c)=>{ const x=deck.progs[c.sid].fsrs[c.id]; if(x&&x.last) return fsDay(x.last); const r=deck.srs(c); return r&&r.reps?r.due-r.int:null; };
-/* Состав теста: 1) подошёл срок - самые срочные раньше; 2) ошибки за 7 дней; 3) новые - сколько осталось из NEW_PER_DAY на сегодня;
-   4) изученные. Не поместившиеся просроченные переходят на завтра. Режимы отличаются расписанием и срочностью:
+/* Состав теста: 1) подошёл срок - самые срочные раньше; 2) ошибки за 7 дней, которых нет в первой части; 3) новые - сколько осталось из NEW_PER_DAY
+   на сегодня; 4) изученные - только если первых трёх частей меньше DAILY_MIN, и только до него. parts - число вопросов по частям (в сумме N; карточка,
+   повторённая другим видом вопроса, - в своей части), rest - сколько просроченных не поместилось. Не поместившиеся просроченные переходят на завтра. Режимы отличаются расписанием и срочностью:
    обычный - просрочка относительно своего интервала, изученные - с ближайшим сроком; научный - вероятность вспомнить (меньше - раньше),
    изученные - случайные, знакомые карточки спрашиваются и в виде «вспомни сам». */
 const DAILY_VARIETY=10;   // меньше разных карточек - добираем новыми даже сверх дневной нормы: тест из одних и тех же вопросов бесполезен
@@ -56,21 +66,17 @@ export function markRecall(deck,items){ let alt=0; items.forEach(x=>{ const y=fs
 function dailyPlan(deck,beta){
   deck.cards=deck.cards.map(c=>neediest(deck,c,beta));
   const cards=deck.cards, t=today(), done=c=>passedToday(deck.fsrsState(c),t)?1:0;
-  const due=byUrgency(deck,cards.filter(c=>isDue(deck,c,t)),beta,t), recent=shuffle(cards.filter(c=>recentMiss(deck,c)));
-  const N=dailyCount({recentMiss:recent.length,overdue:due.length}), used=new Set(), items=[];
-  const add=(list,max=N)=>{ let n=0; for(const c of list){ if(items.length>=N||n>=max) break; if(used.has(c)) continue; used.add(c); items.push({c}); n++; } return n; };
-  const fresh=shuffle(cards.filter(deck.isNew)), seen=shuffle(cards.filter(c=>!deck.isNew(c)));
-  const nDue=add(due), nErr=add(recent); let nNew=add(fresh,Math.max(0,NEW_PER_DAY-newToday()));
-  add(seen.sort((a,b)=>done(a)-done(b)||(beta?0:deck.srs(a).due-deck.srs(b).due)));   // отвеченные сегодня - последними
-  if(items.length<DAILY_VARIETY) nNew+=add(fresh,DAILY_VARIETY-items.length);
-  const uniq=items.map(x=>x.c); for(let k=0;items.length<N&&uniq.length;k++) items.push({c:uniq[k%uniq.length],dup:true});   // карточек мало - та же карточка другим видом вопроса
+  const due=byUrgency(deck,cards.filter(c=>isDue(deck,c,t)),beta,t), recent=shuffle(cards.filter(c=>recentMiss(deck,c)&&!isDue(deck,c,t)));
+  const fresh=shuffle(cards.filter(deck.isNew)), seen=shuffle(cards.filter(c=>!deck.isNew(c))), nNew=Math.min(fresh.length,Math.max(0,NEW_PER_DAY-newToday()));
+  const N=dailyCount({due:due.length,errors:recent.length,fresh:nNew}), used=new Set(), items=[];
+  const add=(part,list,max=N)=>{ let n=0; for(const c of list){ if(items.length>=N||n>=max) break; if(used.has(c)) continue; used.add(c); items.push({c,part}); n++; } return n; };
+  const nDue=add("due",due); add("errors",recent); add("fresh",fresh,nNew);
+  add("seen",seen.sort((a,b)=>done(a)-done(b)||(beta?0:deck.srs(a).due-deck.srs(b).due)));   // отвеченные сегодня - последними
+  if(items.length<DAILY_VARIETY) add("fresh",fresh,DAILY_VARIETY-items.length);
+  const uniq=items.slice(); for(let k=0;items.length<N&&uniq.length;k++) items.push({...uniq[k%uniq.length],dup:true});   // карточек мало - та же карточка другим видом вопроса
   if(beta) markRecall(deck,items);
-  const why=[`${DAILY_BASE} базовых`], rest=due.length-nDue;
-  if(recent.length) why.push(`+${recent.length} за карточки с ошибками за неделю`);
-  if(due.length>DAILY_BASE) why.push(`+${due.length-DAILY_BASE} за просроченные сверх базы`);
-  if(DAILY_BASE+recent.length+Math.max(0,due.length-DAILY_BASE)>DAILY_MAX) why.push(`(не больше ${DAILY_MAX})`);
-  return {N,items,beta,why:why.join(" ")+(rest>0?`. Ещё ${plural(rest,"карточка","карточки","карточек")} к повторению перейдёт на завтра`:""),
-    parts:[["к повторению",nDue],["ошибки",nErr],["новые",nNew]]};
+  const parts={due:0,errors:0,fresh:0,seen:0}; items.forEach(x=>{ parts[x.part]++; });
+  return {N,items,beta,parts,rest:due.length-nDue};
 }
 export const dailyPlanNormal=deck=>dailyPlan(deck,false), dailyPlanBeta=deck=>dailyPlan(deck,true);
 // порядок: одна карточка не дважды подряд и, где можно, не ближе 5 вопросов; наборы чередуются

@@ -1,5 +1,5 @@
 import { dailyTile } from "../daily.js";
-import { progDue } from "../deck.js";
+import { addDue, progDue } from "../deck.js";
 import { hz } from "../hanzi.js";
 import { setKind, setLabel } from "../kinds.js";
 import { pHtml, pinyinKey } from "../pinyin.js";
@@ -82,11 +82,11 @@ async function loadHome(){
     folders:{}};   // «раздел:папка» → наборы, для «выбрать всю папку» (заполняет groupHtml)
 }
 const dueIn=(s,pr,t)=>s.cards.filter(c=>progDue(pr,c.id,t)).length;
-// к повторению сегодня и отмеченных звёздочкой (по спискам) - по прогрессу всех наборов
+// к повторению сегодня (слово из нескольких наборов - один раз, как в самом «Повторении») и отмеченных звёздочкой (по спискам) - по прогрессу всех наборов
 function countCards(sets,stMap,t){
-  let due=0; const stars=starCounter();
-  sets.forEach(s=>{ const pr=stMap[s.id]||{}; due+=dueIn(s,pr,t); stars.add(pr,s.cards); });
-  return {due,stars:stars.n};
+  const due=new Set(), stars=starCounter();
+  sets.forEach(s=>{ const pr=stMap[s.id]||{}; addDue(due,s,pr,t); stars.add(pr,s.cards); });
+  return {due:due.size,stars:stars.n};
 }
 
 /* ---------- Разметка главной ---------- */
