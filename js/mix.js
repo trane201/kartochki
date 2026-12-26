@@ -27,18 +27,20 @@ function matcher(q,given,tones){
   return x=>{ if(!x[f]) return 0; const k=keys(x); k[f]??=parts(x[f],norm); return !g?0:k[f].includes(g)?2:match(given,x[f])?1:0; };
 }
 /* Поиск карточки по неверному ответу. Возвращает {list() - найденное (досчитывает, если поиск ещё идёт), cancel() - «засчитать»: пара не
-   запоминается}; show(cards) вызывается, когда поиск закончен. null - искать нечего («Не знаю», тоны, «вспомни сам»). */
-export function findMix(q,given,deck,tones,show){
-  const empty=given==null||!String(given).trim(); if(empty||q.type==="tone"||!(q.other||["choice","write"].includes(q.kind))) return null;
-  let found=null, best=[], loose=[], sure=false, i=0, undo=null, off=false;
+   запоминается}; show(cards) вызывается, когда поиск закончен. null - искать нечего («Не знаю», тоны, «вспомни сам»).
+   asked - неверные непустые поля [[вопрос поля, введённое]…]: у двух ответов ищем по каждому, карточка - один раз; пара запоминается, только если
+   нашлась ровно одна карточка. */
+export function findMix(q,given,deck,tones,show,asked=[[q,given]]){
+  const empty=!asked.length||given==null||!String(given).trim(); if(empty||q.type==="tone"||!(q.other||["choice","write"].includes(q.kind))) return null;
+  let found=null, i=0, undo=null, off=false; const hits=asked.map(()=>({best:[],loose:[]}));   // по полям: подходит точно и приблизительно
   const add=(to,x)=>{ if(x!==q.card&&!same(x,q.card)&&!to.some(y=>same(x,y))) to.push(x); };
-  const end=()=>{ sure=best.length===1; found=(best.length?best:loose).slice(0,SHOW_MAX); best=loose=null;
-    if(sure&&!off&&!q.other) undo=savePair(q.card,found[0],q.kind==="write"); };
+  const end=()=>{ const all=[]; hits.forEach(h=>(h.best.length?h.best:h.loose).forEach(x=>add(all,x))); found=all.slice(0,SHOW_MAX);
+    if(all.length===1&&hits.some(h=>h.best.length)&&!off&&!q.other) undo=savePair(q.card,found[0],q.kind==="write"); };
   let step;
-  if(q.other) step=()=>{ best=q.other(given)||[]; end(); };   // «Числа» и «Предложения» знают сами, что означает вариант
-  else if(q.kind==="choice"){ const f=FIELD[q.type]; step=()=>{ kindCards(deck,q.card).forEach(x=>{ if(x[f]===given) add(best,x); }); end(); }; }
-  else { const cards=kindCards(deck,q.card), fit=matcher(q,given,tones);
-    step=()=>{ for(const to=Math.min(i+PART,cards.length);i<to;i++){ const r=fit(cards[i]); if(r) add(r===2?best:loose,cards[i]); } if(i>=cards.length) end(); }; }
+  if(q.other) step=()=>{ hits[0].best=q.other(given)||[]; end(); };   // «Числа» и «Предложения» знают сами, что означает вариант
+  else if(q.kind==="choice"){ const f=FIELD[q.type]; step=()=>{ kindCards(deck,q.card).forEach(x=>{ if(x[f]===given) add(hits[0].best,x); }); end(); }; }
+  else { const cards=kindCards(deck,q.card), fits=asked.map(([p,v])=>matcher(p,v,tones));
+    step=()=>{ for(const to=Math.min(i+PART,cards.length);i<to;i++)fits.forEach((fit,k)=>{ const r=fit(cards[i]); if(r) add(r===2?hits[k].best:hits[k].loose,cards[i]); }); if(i>=cards.length) end(); }; }
   const run=()=>{ try{ if(!found) step(); if(!found) return void setTimeout(run,0); show&&show(found); }catch(e){ found||=[]; reportErr(e,"что означает ответ"); } };
   if(q.other) run(); else requestAnimationFrame(()=>setTimeout(run,0));   // колода бывает большой - после показа ответа
   return {list(){ while(!found) step(); return found; }, cancel(){ off=true; if(undo) undo(); undo=null; }};

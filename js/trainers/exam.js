@@ -9,9 +9,10 @@ import { $, LS, app, shuffle } from "../util.js";
 export function viewExam(deck){
   if(deck.cards.length<2) return needTwo(deck);
   const opt={n:"20",match:true,...LS.get("kartochki_exam_opts",{})};
+  // двух ответов на один вопрос в экзамене нет (решение владельца)
   // виды вопросов пересчитываются при каждом показе: «ввод иероглифа» зависит от настройки ввода иероглифов
   let types=[], maxN=0;
-  const calc=()=>{ types=Object.keys(QT).filter(t=>QT[t].kind!=="recall"&&!QT[t].num&&deck.cards.some(QT[t].need)&&enoughOpts(deck,t));
+  const calc=()=>{ types=Object.keys(QT).filter(t=>QT[t].kind!=="recall"&&!QT[t].num&&!QT[t].two&&deck.cards.some(QT[t].need)&&enoughOpts(deck,t));
     maxN=types.reduce((a,t)=>a+deck.cards.filter(QT[t].need).length,0); };
   const uniq=uniqPairs(deck.cards);
   const setup=()=>{
