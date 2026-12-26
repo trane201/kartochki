@@ -700,7 +700,8 @@ async def run(browser, name, viewport, mobile):
     await pg.click("a.dailytile"); await pg.wait_for_timeout(800)
     intro = await pg.inner_text("main")
     mnew = _re.search(r"Новые слова\s+(\d+)", intro); mdue = _re.search(r"Пора повторить\s+(\d+)", intro)
-    check("бета" in intro and mnew and int(mnew.group(1)) <= 10 and mdue and int(mdue.group(1)) >= 6, f"[{name}] бета: разбивка теста, новых не больше 10 ({mnew and mnew.group(1)}, к повторению {mdue and mdue.group(1)})")
+    nnew = int(mnew.group(1)) if mnew else 0; left = max(0, 10 - await pg.evaluate("import('./js/stats.js').then(m=>m.newToday())"))   # строки с нулём нет
+    check("бета" in intro and nnew == left and mdue and int(mdue.group(1)) >= 6, f"[{name}] бета: разбивка теста, новых - остаток от 10 в день ({nnew} из {left}, к повторению {mdue and mdue.group(1)})")
     await pg.click("#go"); await settle(pg)
     found = False
     for k in range(60):
