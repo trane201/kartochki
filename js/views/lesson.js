@@ -36,7 +36,7 @@ function lessonHtml({l,w,note,p},t){
   const why=!w.words.length?w.lost?"Наборы не загрузились - нет связи.":"Наборов этого урока больше нет. Выберите другие.":!p?"Расчёт не загрузился. Откройте страницу, когда появится связь.":"";
   return `<section class="panel les" data-l="${l.id}"><h2>${esc(lessonTitle(l.day,t))}</h2><p class="muted small les-s">${[l.day!==t&&lessonSoon(l.day,t)?lessonDate(l.day):"",l.name,titles].filter(Boolean).map(esc).join(" · ")}</p>
     ${why?`<p>${why}</p>`:`<p class="les-n">Готово ${p.ready} из ${p.n}${day?"":p.todo.length?`, сегодня ${nWords(p.todo.length)}`:`, <span class="les-ok">на сегодня всё</span>`}</p>${lessonBar(p.ready,p.n)}`}
-    <div class="row les-b">${why||!p.n?"":day||!p.todo.length&&p.n===p.fresh?"":day||!p.todo.length?`<a class="btn${day?" primary":""}" href="#/lesson/${l.id}/go/quick">${day?"Быстро повторить":"Повторить ещё"}</a>`:`<a class="btn primary" href="#/lesson/${l.id}/go">Начать</a>`}${acts}</div>
+    <div class="row les-b">${why||!p.n?"":!day&&!p.todo.length&&p.n===p.fresh?"":day||!p.todo.length?`<a class="btn${day?" primary":""}" href="#/lesson/${l.id}/go/quick">${day?"Быстро повторить":"Повторить ещё"}</a>`:`<a class="btn primary" href="#/lesson/${l.id}/go">Начать</a>`}${acts}</div>
     ${note?`<p class="les-r"><a href="#/rules/sec/${esc(note.id)}">Правила: ${esc(note.title)}</a></p>`:""}
     ${!why&&p.rest.length?`<details class="les-w"${day?" open":""}><summary>Ещё не готовы: ${p.rest.length}</summary><ul>${p.rest.map(x=>wordHtml(x.c)).join("")}</ul></details>`:""}</section>`;
 }
