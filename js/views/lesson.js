@@ -1,8 +1,9 @@
 import { hz } from "../hanzi.js";
-import { LESSON_MAX, LOAD_WARN, NAME_MAX, canAdd, dayNum, fromLesson, getLessons, lessonLoad, lessonNote, lessonPlan, lessonWords, lessonsOn, nWords, past, settleLessons, upcoming } from "../lesson.js";
+import { LESSON_MAX, LOAD_WARN, NAME_MAX, PAST_MAX, canAdd, dayNum, fromLesson, getLessons, lessonLoad, lessonNote, lessonPlan, lessonWords, lessonsOn, nWords, past, settleLessons, upcoming } from "../lesson.js";
 import { mySets } from "../pairs.js";
 import { pHtml } from "../pinyin.js";
 import { alive, store, user } from "../state.js";
+import { getSetC, setCache } from "../store.js";
 import { loading, tipBtn } from "../ui.js";
 import { $, $$, app, dayStr, errText, esc, homeNums, plural, rid, toast, today } from "../util.js";
 import { lessonBar, lessonDate, lessonSoon, lessonTitle } from "./home.js";
@@ -19,11 +20,12 @@ export function viewLesson(a,b){
   return viewList();
 }
 async function viewList(){
-  loading(); const lv=alive(), t=today(), all=await settleLessons(await getLessons(),t), next=upcoming(all,t), old=past(all,t);
+  loading(); const lv=alive(), t=today(), all=await getLessons(), next=upcoming(all,t), old=past(all,t).slice(0,PAST_MAX);
   const rows=await Promise.all(next.map(async l=>{ const [w,note]=await Promise.all([lessonWords(l),lessonNote(l.note)]); return {l,w,note,p:w.lib?lessonPlan(w.words,l.day,t):null}; })); if(!lv()) return;
   app.innerHTML=`${back}<div class="row rhead"><h1>Подготовка к уроку${tipBtn("lesson","Что это за раздел")}</h1>${next.length&&canAdd(all,t)?`<a class="btn primary" href="#/lesson/new" id="ladd">+ Урок</a>`:""}</div>
     ${rows.map(x=>lessonHtml(x,t)).join("")||`<div class="panel center rempty"><p><b>Когда следующий урок?</b></p><p class="muted">Выберите дату и наборы - сайт разложит слова по дням и покажет, что готово.</p><p><a class="btn primary" href="#/lesson/new" id="ladd">Подготовиться к уроку</a></p></div>`}
     ${old.length?`<h2>Прошедшие</h2><div class="panel lpast">${old.map(pastHtml).join("")}</div>`:""}`;
+  settleLessons().then(done=>{ if(!done||!lv()) return; const y=scrollY; loading.quiet=true; viewList().finally(()=>{ loading.quiet=false; window.scrollTo(0,y); }); }).catch(e=>console.warn("итог урока",e));   // итог прошедшего - в фоне
   $$("[data-ldel]").forEach(b=>b.onclick=async()=>{ if(await dropLesson(all.find(x=>x.id===b.dataset.ldel))&&lv()) viewList(); });
 }
 async function dropLesson(l){ if(!confirm(`Удалить урок ${lessonDate(l.day)}? Наборы и прогресс останутся.`)) return false;
@@ -34,7 +36,7 @@ function lessonHtml({l,w,note,p},t){
   const why=!w.words.length?w.lost?"Наборы не загрузились - нет связи.":"Наборов этого урока больше нет. Выберите другие.":!p?"Расчёт не загрузился. Откройте страницу, когда появится связь.":"";
   return `<section class="panel les" data-l="${l.id}"><h2>${esc(lessonTitle(l.day,t))}</h2><p class="muted small les-s">${[l.day!==t&&lessonSoon(l.day,t)?lessonDate(l.day):"",l.name,titles].filter(Boolean).map(esc).join(" · ")}</p>
     ${why?`<p>${why}</p>`:`<p class="les-n">Готово ${p.ready} из ${p.n}${day?"":p.todo.length?`, сегодня ${nWords(p.todo.length)}`:`, <span class="les-ok">на сегодня всё</span>`}</p>${lessonBar(p.ready,p.n)}`}
-    <div class="row les-b">${why||!p.n?"":day||!p.todo.length?`<a class="btn${day?" primary":""}" href="#/lesson/${l.id}/go/quick">${day?"Быстро повторить":"Повторить ещё"}</a>`:`<a class="btn primary" href="#/lesson/${l.id}/go">Начать</a>`}${acts}</div>
+    <div class="row les-b">${why||!p.n?"":day||!p.todo.length&&p.n===p.fresh?"":day||!p.todo.length?`<a class="btn${day?" primary":""}" href="#/lesson/${l.id}/go/quick">${day?"Быстро повторить":"Повторить ещё"}</a>`:`<a class="btn primary" href="#/lesson/${l.id}/go">Начать</a>`}${acts}</div>
     ${note?`<p class="les-r"><a href="#/rules/sec/${esc(note.id)}">Правила: ${esc(note.title)}</a></p>`:""}
     ${!why&&p.rest.length?`<details class="les-w"${day?" open":""}><summary>Ещё не готовы: ${p.rest.length}</summary><ul>${p.rest.map(x=>wordHtml(x.c)).join("")}</ul></details>`:""}</section>`;
 }
@@ -48,7 +50,8 @@ async function viewForm({id,again,sets=[]}){
   const src=id?all.find(l=>l.id===id):null; if(id&&!src){ location.replace("#/lesson"); return; }
   const edit=src&&!again?src:null, was=edit||{name:"",day:t+DAYS_DFLT,sets:[],note:"",...(src?{name:src.name,sets:src.sets,note:src.note}:{sets})};
   if(!edit&&!canAdd(all,t)){ app.innerHTML=`<p class="small"><a href="#/lesson">← Подготовка к уроку</a></p><h1>Новый урок</h1><div class="panel"><p>Одновременно можно готовиться к ${LESSON_MAX} урокам. Удалите один из них или измените его дату и наборы.</p><a class="btn primary" href="#/lesson">К урокам</a></div>`; return; }
-  const on=new Set(was.sets), list=[...avail].sort((x,y)=>on.has(y.id)-on.has(x.id)), secs=notes?[...notes.own,...notes.granted]:[], kept=was.sets.filter(x=>!avail.some(s=>s.id===x));   // недоступные сейчас наборы не теряем
+  const on=new Set(was.sets), list=[...avail].sort((x,y)=>on.has(y.id)-on.has(x.id)), secs=notes?[...notes.own,...notes.granted]:[], kept=[];
+  for(const x of was.sets) if(!avail.some(s=>s.id===x)){ setCache.delete(x); if(await getSetC(x,true)===undefined) kept.push(x); } if(!lv()) return;   // набор не загрузился - не теряем, удалён - убираем
   if(!avail.length){ app.innerHTML=`<p class="small"><a href="#/lesson">← Подготовка к уроку</a></p><h1>Новый урок</h1><div class="panel">Сначала добавьте набор слов к уроку. <a href="#/new">Новый набор</a></div>`; return; }
   app.innerHTML=`<p class="small"><a href="#/lesson">← Подготовка к уроку</a></p><h1>${edit?"Изменить урок":"Новый урок"}</h1>
     <form class="panel rform lform" autocomplete="off"><label for="ld">Дата урока</label><input type="date" id="ld" required min="${dayStr(t)}" max="${dayStr(t+DAYS_MAX)}" value="${dayStr(was.day)}">

@@ -52,6 +52,10 @@ test("ошибка обнуляет счёт, «засчитать» возвр�
   await withPairs(was, box => { P.pairGood(na, [na3]); P.savePair(na3, na, true)(); ST.flushStats(); assert.deepEqual(box.mix, rec({ r: 3, rd: t })); });
   await withPairs({}, box => { P.savePair(na, na3, true)(); ST.flushStats(); assert.deepEqual(box.mix, {}); });
 });
+test("счёт дней продолжается от нового снимка базы, а не от того, что был в начале занятия", async () => {
+  await withPairs(rec(), box => { let live = box.mix; G.setStore({ demo: false, getMix: async () => structuredClone(live), peekMix: () => live, saveStats: p => { live = S.mixAdd(structuredClone(live), p.mix); } });
+    return P.loadPairs().then(() => { live = rec({ r: 2, rd: t - 1 }); P.pairGood(na, [na3]); ST.flushStats(); assert.deepEqual(live, rec({ r: 3, rd: t })); assert.deepEqual(P.rivalsOf({ cards: [na, na3] }, na, "dt"), [], "пара снята"); }); });
+});
 test("«Больше не путаю»: пара удаляется вместе с незаписанным, новая ошибка создаёт её заново", async () => {
   await withPairs(rec({ n: 7 }), async box => { P.savePair(na, na3, false); await P.dropPair(KEY); ST.flushStats(); assert.deepEqual(box.mix, {}); P.savePair(na, na3, false); ST.flushStats(); assert.deepEqual(box.mix, rec({ n: 1, s: 0, at: t })); });
 });
@@ -68,7 +72,8 @@ test("резервная копия: счёт дней переносится, �
 test("вид вопроса с двумя верными ответами не задаётся", () => {
   const f = (a, b) => ["td", "dt", "lt", "ld", "tp", "pt"].filter(k => P.fairPair(k, a, b)).join();
   assert.equal(f(na, na3), "td,dt,lt,ld,tp,pt"); assert.equal(f(zh("他", "tā", "он"), zh("她", "tā", "она")), "td,dt"); assert.equal(f(zh("看", "kàn", "смотреть; читать"), zh("读", "dú", "Читать")), "lt,tp,pt");
-  assert.equal(f(zh("他", "tā", "он"), zh("它", "tā", "он, оно")), ""); assert.equal(f(zh("他", "", "он"), zh("它", "", "оно")), "td,dt", "без пиньиня - не на слух"); assert.equal(f(en("sea", "", "море"), en("see", "", "видеть")), "td,dt,lt,ld,tp,pt");
+  assert.equal(f(zh("他", "tā", "он"), zh("它", "tā", "он, оно")), ""); assert.equal(f(zh("他", "", "он"), zh("它", "", "оно")), "td,dt", "без пиньиня - не на слух"); assert.equal(f(en("their", "", "их"), en("there", "", "там")), "td,dt", "без транскрипции звучание неизвестно"); assert.equal(f(zh("他", "tā", "он"), zh("她", "", "она")), "td,dt");
+  assert.equal(f(en("sea", "[siː]", "море"), en("see", "/ˈsi:/", "видеть")), "td,dt", "скобки и ударение"); assert.equal(f(en("sea", "siː", "море"), en("say", "seɪ", "говорить")), "td,dt,lt,ld,tp,pt");
   assert.equal(f({ ...en("a", "", "кокк, цепочки"), kind: "none" }, { ...en("b", "", "кокк, гроздья"), kind: "none" }).slice(0, 5), "td,dt", "определения сравниваются целиком");
   assert.equal(f(en("sea", "siː", "море"), en("see", "siː", "видеть")), "td,dt");
 });

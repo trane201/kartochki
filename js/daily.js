@@ -74,8 +74,9 @@ function dailyPlan(deck,beta){
 }
 export const dailyPlanNormal=deck=>dailyPlan(deck,false), dailyPlanBeta=deck=>dailyPlan(deck,true);
 // порядок: одна карточка не дважды подряд и, где можно, не ближе 5 вопросов; наборы чередуются
-export function dailyOrder(items){
-  const rest=shuffle(items), out=[];
+// keep - порядок items важен (самые забытые раньше): без перемешивания
+export function dailyOrder(items,keep=false){
+  const rest=keep?items.slice():shuffle(items), out=[];
   while(rest.length){
     const near=out.slice(-DAILY_DUP_GAP).map(x=>x.c), prev=out[out.length-1];
     let k=rest.findIndex(x=>!near.includes(x.c)&&(!prev||x.c.sid!==prev.c.sid));

@@ -11,17 +11,17 @@ import { lessonBar, lessonTitle } from "../views/home.js";
 import { redoWrong, testFlow } from "./daily.js";
 
 /* ---------- Занятие «Подготовки к уроку» #/lesson/{id}/go ----------
-   Сегодняшняя порция (lessonPlan) или go/quick - самые слабые слова. Вопросы и возвраты ошибок - как в ежедневном тесте (testFlow), ответы - через
+   Сегодняшняя порция (lessonPlan) или go/quick - самые слабые слова (до дня урока - только начатые: новые идут порциями). Вопросы и возвраты ошибок - как в ежедневном тесте (testFlow), ответы - через
    deck.answer(). В ежедневный тест и его серию не засчитывается; начатые слова входят в newToday(). */
 export async function viewLessonGo(id,quick){
   if(!lessonsOn()){ location.replace("#/"); return; }
   loading(); const lv=alive(), t=today(), l=(await getLessons()).find(x=>x.id===id); if(!lv()) return;
   if(!l||l.day<t){ location.replace("#/lesson"); return; }
   const {deck,words,lib}=await lessonWords(l); if(!lv()) return;
-  const cards=(!lib?[]:quick?weakest(words,t):lessonPlan(words,l.day,t).todo).map(w=>w.c); if(!cards.length){ location.replace("#/lesson"); return; }
+  const cards=(!lib?[]:quick?weakest(l.day===t?words:words.filter(w=>w.x),t):lessonPlan(words,l.day,t).todo).map(w=>w.c); if(!cards.length){ location.replace("#/lesson"); return; }
   const beta=!!settings.beta; if(beta&&!HANZI&&deck.hasZh){ await loadHanzi(); if(!lv()) return; }
   Object.assign(deck,{title:"Подготовка к уроку",back:"#/lesson",backLabel:"К урокам",noStar:true,similar:beta}); warmDeck(deck);
-  const items=cards.map(c=>({c})), {N,cfg}=testFlow(deck,dailyOrder(beta?markRecall(deck,items):items),{beta,more:()=>deck.cards.filter(c=>!deck.isNew(c))});   // между повторами одной карточки новое слово сверх порции не начинаем
+  const items=cards.map(c=>({c})), {N,cfg}=testFlow(deck,dailyOrder(beta?markRecall(deck,items):items,true),{beta,more:()=>deck.cards.filter(c=>!deck.isNew(c))});   // между повторами одной карточки новое слово сверх порции не начинаем
   runQuiz(deck,{...cfg,onFinish:res=>result(l,deck,rereadWords(deck,words),res,N,beta)});
 }
 function result(l,deck,words,res,N,beta){

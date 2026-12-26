@@ -35,6 +35,10 @@ test("неготовые: сегодня верно - не спрашиваем,
   assert.deepEqual(p.todo, [c, a, b]); assert.deepEqual([p.n, p.ready, p.fresh], [5, 1, 0]); assert.deepEqual(p.rest, [b, d, a, c]);
   const w = L.weakest([e, b, d, a, c, { x: null }], t, noon(t), 4); assert.deepEqual(w.slice(0, 2), [c, { x: null }]); assert.deepEqual(w.slice(2), [a, b]);
 });
+test("в занятии самые забытые - раньше, наборы чередуются", () => {
+  const c = (sid, k) => ({ c: { sid, id: sid + k } }), one = Array.from({ length: 12 }, (_, k) => c("a", k)); assert.deepEqual(D.dailyOrder(one, true), one);
+  const mix = [c("a", 0), c("a", 1), c("b", 0), c("a", 2), c("b", 1)]; assert.deepEqual(D.dailyOrder(mix, true).map(x => x.c.id), ["a0", "b0", "a1", "b1", "a2"]);
+});
 // 40 новых слов за 7 дней: ученик помнит с вероятностью FSRS, новое слово с первого раза - в 6 случаях из 10
 function week(r, n, days, skip = []) {
   const words = Array.from({ length: n }, () => ({ st: {}, x: null })), day = t + days, qs = [], ps = [];

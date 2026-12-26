@@ -488,9 +488,14 @@ export async function firebaseStore(cfg){
           ...(rr.length?{daily:Object.fromEntries(rr.map(d=>[d,{runs:F.arrayUnion(...daily[d])}]))}:{})};
         bg(F.setDoc(F.doc(db,"users",me.uid,"meta","stats"),a,{merge:true})); } },
     async getMix(){ if(!me) return localMix.get(); const x=liveMix(); if(x) await x.ready; return structuredClone(x&&x.data||{}); },
+    peekMix(){ return L&&L.mix&&L.mix.ok?L.mix.data:null; },   // уже загруженные пары; новый снимок - новый объект
     async dropMix(key){ if(!me) return; const x=liveMix(); if(x&&x.ok){ x.data={...x.data}; delete x.data[key]; }
       bg(F.setDoc(metaDoc("mix"),{pairs:{[key]:F.deleteField()}},{merge:true})); },
-    async getLessons(){ if(!me) return {}; const x=liveLessons(); if(x) await x.ready; return structuredClone(x&&x.data||{}); },
+    async getLessons(){ if(!me) return {}; const x=liveLessons(); if(x) await x.ready; if(x&&x.err&&!x.ok) throw x.err; return structuredClone(x&&x.data||{}); },
+    // уроки и прогресс наборов ids - свежие с сервера (в копию данных в памяти); false - нет связи
+    async syncLessons(ids){ if(!me||!navigator.onLine) return false; const uid=me.uid, x=liveLessons();
+      try{ const [les,...pr]=await Promise.all([metaDoc("lesson"),...ids.map(progDoc)].map(r=>F.getDocFromServer(r))); if(!me||me.uid!==uid||!x) return false;
+        x.data=les.exists()?les.data().items||{}:{}; pr.forEach((d,k)=>{ if(d.exists()) setProgLive(ids[k],d.data()); }); return true; }catch(e){ console.warn("свежие данные урока",e); return false; } },
     // patch: {id: изменившиеся поля или null - удалить}; своё изменение видно сразу
     async saveLessons(patch){ if(!me||!has(patch)) return; const x=liveLessons();
       if(x&&x.ok){ const d={...x.data}; for(const [id,v] of Object.entries(patch)) if(v) d[id]={...d[id],...v}; else delete d[id]; x.data=d; }

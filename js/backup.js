@@ -44,7 +44,7 @@ export async function makeBackup(){
   const phrases=progOf(await store.getProgress(PH_PROG));
   OPT_KEYS.forEach(k=>{ const v=LS.get(k,null); if(isObj(v)) opts[k]=v; });
   const notes=(await store.getNotes()).own.map(({id,title,items})=>({id,title,items}));
-  return {app:"kartochki",version:2,exported:new Date().toISOString(),sets,others,phrases,stats:{days:stats.days,daily:stats.daily||{},cal:stats.cal||{}},mix:await store.getMix(),lessons:Object.fromEntries((await getLessons()).map(l=>[l.id,fromLesson(l)])),starLists:Object.fromEntries(extraLists().map(({id,name,pos})=>[id,{name,pos}])),notes,settings:{...settings},opts};
+  return {app:"kartochki",version:2,exported:new Date().toISOString(),sets,others,phrases,stats:{days:stats.days,daily:stats.daily||{},cal:stats.cal||{}},mix:await store.getMix(),lessons:Object.fromEntries((await getLessons().catch(e=>{ console.warn("уроки в копии",e); return []; })).map(l=>[l.id,fromLesson(l)])),starLists:Object.fromEntries(extraLists().map(({id,name,pos})=>[id,{name,pos}])),notes,settings:{...settings},opts};
 }
 export async function backupAll(){
   const { download }=await import("./files.js"), out=await makeBackup();
@@ -165,7 +165,7 @@ export async function restoreBackup(file){
     const mix=mixDiff(await store.getMix(),data.mix); if(Object.keys(mix).length) store.saveStats({days:{},cal:{},mix});
     if(arr(data.notes).length) try{ const own=await store.getNotes(); if(own.err) throw own.err;
       const p=restorePlan(own.own,data.notes,store.newNoteId); failed.push(...p.failed); for(const op of p.ops) await store.writeNotes([op]); }catch(e){ console.error(e); failed.push(`правила - ${errText(e)}`); }
-    await restoreLessons(data,ids);
+    try{ await restoreLessons(data,ids); }catch(e){ console.error(e); failed.push(`уроки - ${errText(e)}`); }
     await restoreSettings(data,ids);
   }
   setCache.clear();

@@ -64,7 +64,7 @@ export async function viewStats(root){
     ${hard.length?`<div class="panel" style="padding:4px 8px"><table>${hard.slice(0,15).map(h=>`<tr><td>${esc(h.c.t)}${pronHtml(h.c)}</td><td>${esc(h.c.d)}<br><span class="muted small">${esc(h.s.title)} · ошибок: ${h.n}</span></td></tr>`).join("")}</table></div>`
       :`<div class="panel muted">Пока нет ошибок - или вы ещё не занимались.</div>`}
     <p class="muted small">Учтены ${plural(inSrs,"карточка","карточки","карточек")} в интервальном повторении.</p>${footLinks()}`;
-  if(!store.demo) import("../pairs.js").then(m=>m.showPairs($("#mixs",box),1,[...mine,...others]));
+  if(!store.demo) { const el=$("#mixs",box); import("../pairs.js").then(m=>m.showPairs(el,1,[...mine,...others])).catch(e=>console.warn("что с чем перепутано",e)); }
   if(root) $("#mixs",box).addEventListener("click",()=>closeSheet());
   bindFootLinks(); const fl=$(".footlinks",box); if(fl&&root) fl.querySelectorAll("a").forEach(a=>a.addEventListener("click",()=>closeSheet()));
 }

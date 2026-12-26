@@ -83,21 +83,27 @@ export async function lessonWords(l){
 // после ответов: те же слова с новыми расписаниями
 export const rereadWords=(deck,words)=>words.map(({c})=>({c,x:deck.fsrsState(c)}));
 
-/* Прошедшие уроки: итог считается один раз (позже его меняли бы новые ответы), хранятся последние PAST_MAX. Набор не загрузился - итог в другой раз */
-export async function settleLessons(all,t=today()){
-  const patch={}, res=new Map(), old=past(all,t); old.slice(PAST_MAX).forEach(l=>{ patch[l.id]=null; });
-  for(const l of old.slice(0,PAST_MAX)) if(!l.res){ const w=await lessonWords(l); if(w.lost||!w.lib) continue;
-    res.set(l.id,{ok:w.words.filter(x=>isReady(x.x,l.day)).length,n:w.words.length}); patch[l.id]={res:res.get(l.id)}; }
-  if(Object.keys(patch).length) await store.saveLessons(patch);
-  return all.filter(l=>patch[l.id]!==null).map(l=>res.has(l.id)?{...l,res:res.get(l.id)}:l);
+/* Прошедшие уроки: итог считается один раз (позже его меняли бы новые ответы), хранятся последние PAST_MAX. Считается только по свежим данным с
+   сервера: на устройстве, которое давно не открывали, прогресс старый, а урок могли перенести. Нет связи или набор не загрузился - в другой раз.
+   true - что-то записано */
+let settling=null;
+export const settleLessons=()=>settling||=settle().finally(()=>{ settling=null; });
+async function settle(){
+  const t=today(), uid=user.uid, same=()=>user&&user.uid===uid, need=async()=>past(await getLessons(),t).filter((l,k)=>k>=PAST_MAX||!l.res);
+  const todo=await need(); if(!todo.length||!same()||!await store.syncLessons([...new Set(todo.flatMap(l=>l.sets))])||!same()) return false;
+  const patch={}, old=past(await getLessons(),t); old.slice(PAST_MAX).forEach(l=>{ patch[l.id]=null; });
+  for(const l of old.slice(0,PAST_MAX)) if(!l.res){ const w=await lessonWords(l); if(!same()) return false; if(w.lost||!w.lib) continue;
+    patch[l.id]={res:{ok:w.words.filter(x=>isReady(x.x,l.day)).length,n:w.words.length}}; }
+  if(!Object.keys(patch).length) return false;
+  await store.saveLessons(patch); return true;
 }
 export async function lessonNote(id){ if(!id) return null; try{ const {own,granted}=await store.getNotes(), s=[...own,...granted].find(n=>n.id===id); return s?{id,title:s.title}:null; }catch(e){ console.warn("раздел правил к уроку",e); return null; } }
 /* Числа для плитки на главной (homeNums, util.js): ближайший урок или {none, past - есть ли прошедшие}; null - сейчас не посчитать */
 const WEAK_SHOWN=6;
 export async function homeLesson(){
-  const t=today(), all=await settleLessons(await getLessons(),t), l=upcoming(all,t)[0]; if(!l) return {none:true,past:all.length>0};
-  const [w,note]=await Promise.all([lessonWords(l),l.day===t?lessonNote(l.note):null]); if(!w.lib) return null;
-  const p=lessonPlan(w.words,l.day,t), rest=l.day===t?weakest(p.rest,t,Date.now(),WEAK_SHOWN).map(x=>x.c.t):[];
+  const t=today(), all=await getLessons(), l=upcoming(all,t)[0]; if(!l) return {none:true,past:all.length>0};
+  const [w,note]=await Promise.all([lessonWords(l),l.day===t?lessonNote(l.note):null]); if(!w.lib||w.lost) return null;   // не всё загрузилось - остаются прежние числа
+  const p=lessonPlan(w.words,l.day,t), rest=l.day===t?weakest(p.rest,t,Date.now(),WEAK_SHOWN).map(x=>[x.c.t,x.c.kind]):[];
   return {id:l.id,day:l.day,name:l.name,at:t,n:p.n,ready:p.ready,todo:p.todo.length,rest,note};
 }
 /* Восстановление из копии: урок с тем же id уже есть - остаётся как есть (повтор ничего не удваивает). ids - новые id наборов из копии, have - какие

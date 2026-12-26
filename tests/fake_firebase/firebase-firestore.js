@@ -131,6 +131,9 @@ export function onSnapshot(t, a, b, c) {
 window.__fakeRemote = (path, data) => { if (data == null) delete server[path]; else server[path] = data; saveAll();
   setTimeout(() => { if (data == null) cache[path] = null; else cache[path] = clone(data); saveAll(); for (const l of listeners) if (l.covers(path)) l.emit(false); }, lat()); };
 
+// то же, но устройство об этом ещё не знает (снимок не пришёл)
+window.__fakeServer = (path, data) => { server[path] = data; saveAll(); };
+
 // ---------- запись ----------
 let queue = Promise.resolve(), pendingN = 0;
 function write(ops) {

@@ -28,12 +28,14 @@ export const goodStep=(p,t=today())=>t<=(p.at||0)||t<=(p.rd||0)?null:{r:goodDays
 /* ---------- Пары в памяти ----------
    now - пары пользователя вместе с ещё не записанными; null - не загружены (занятие их не ждёт, вопросы строятся как без них).
    В демо-режиме и без входа раздела нет: пары только копятся в браузере. */
-let now=null, uid=null;
+let now=null, uid=null, src=null;   // src - снимок базы, из которого собраны now
 export const pairsOn=()=>!!user&&!!store&&!store.demo;
-const cur=()=>now&&user&&uid===user.uid?now:null;
+const build=got=>mixAdd(Object.fromEntries(Object.entries(got).filter(([,p])=>p&&typeof p.a==="string"&&typeof p.b==="string"&&p.n>0).map(([k,p])=>[k,{...p}])),statsPend.mix);
+// пришёл новый снимок (другое устройство, сервер прислал свежее кэша) - счёт дней продолжаем от него
+const cur=()=>{ if(!now||!user||uid!==user.uid) return null; const d=store.peekMix?.(); if(d&&d!==src){ src=d; now=build(d); } return now; };
 export async function loadPairs(){
   if(!pairsOn()) return {}; const u=user.uid, got=await store.getMix(); if(!user||user.uid!==u) return {};
-  uid=u; now=mixAdd(Object.fromEntries(Object.entries(got).filter(([,p])=>p&&typeof p.a==="string"&&typeof p.b==="string"&&p.n>0)),statsPend.mix); return now; }
+  uid=u; src=store.peekMix?.()||null; now=build(got); return now; }
 export const needHanzi=ps=>!HANZI&&Object.values(ps).some(p=>p.k==="zh"&&p.n===1&&!p.s);   // активность зависит от частей иероглифа
 export async function warmPairs(){ const ps=await loadPairs(); if(needHanzi(ps)) await loadHanzi(true); }
 
@@ -49,7 +51,9 @@ export function savePair(a,b,sure){
 /* Второе верное значение: слова с одинаковым (или частично одинаковым) переводом и слова, которые звучат одинаково */
 const senses=c=>new Set([c.d,...(c.kind==="none"?[]:String(c.d).split(/[;,/]/))].map(normAns).filter(Boolean));   // определение - целиком: запятые в нём - не варианты
 export const sameSense=(a,b)=>{ const x=senses(a); for(const v of senses(b)) if(x.has(v)) return true; return false; };
-export const sameSound=(a,b)=>pinKey(a)===pinKey(b)&&(isZhCard(a)||!!pinKey(a));   // у китайского без пиньиня звучание неизвестно - на слух не спрашиваем
+// пиньиня или транскрипции нет хотя бы у одного - звучание неизвестно (their и there), на слух не спрашиваем. В транскрипции скобки и ударения не важны
+const sound=c=>isZhCard(c)?pinKey(c):String(c.p||"").toLowerCase().replace(/[^\p{L}\p{M}:]|[ˈˌʹʼ]/gu,"").replace(/:/g,"ː");
+export const sameSound=(a,b)=>{ const x=sound(a), y=sound(b); return !x||!y||x===y; };
 // можно ли спрашивать о c видом вопроса type, если среди вариантов x: верным должен быть один ответ
 export const fairPair=(type,c,x)=>!(["td","dt","ld"].includes(type)&&sameSense(c,x))&&!(["lt","ld","tp","pt"].includes(type)&&sameSound(c,x));
 /* Карточки колоды, с которыми путают c, - они встанут среди вариантов; свежие ошибки раньше */

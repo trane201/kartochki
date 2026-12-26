@@ -18,10 +18,10 @@ export async function viewPairs(){
     :`<div class="panel center rempty"><p><b>Сейчас вы ничего не путаете</b></p><p class="muted">Когда вместо одного слова вы выберете или напишете другое, эта пара появится здесь: оба слова рядом и короткое занятие на различение.</p><a class="btn" href="#/">На главную</a></div>`}`;
   $$(".pair .pr-del").forEach(b=>b.onclick=async()=>{ const box=b.closest(".pair"); b.disabled=true;
     try{ await dropPair(box.dataset.p); }catch(e){ $(".pr-del",box).disabled=false; return toast(`Не удалось убрать: ${errText(e)}`); }
-    toast("Пара убрана. Новая ошибка вернёт её"); if(lv()) redraw(); });
+    toast("Пара убрана. Если будете путать снова, она вернётся"); if(lv()) redraw(); });
 }
 // без «Загрузки» и прыжка прокрутки
-const redraw=async()=>{ const y=scrollY, lv=alive(); loading.quiet=true; try{ await viewPairs(); }finally{ if(lv()) loading.quiet=false; } window.scrollTo(0,y); $(".pair .pr-del")?.focus({preventScroll:true}); };
+const redraw=async()=>{ const y=scrollY, lv=alive(); loading.quiet=true; try{ await viewPairs(); }finally{ if(lv()) loading.quiet=false; } if(!lv()) return; window.scrollTo(0,y); $(".pair .pr-del")?.focus({preventScroll:true}); };
 function rowHtml({key,p,a,b},asked){ const g=goodDays(p);
   return `<section class="panel pair" data-p="${esc(key)}">${pairHtml(a,b,asked?"":`${a.kind==="none"?"Определения совпадают":"Перевод один и тот же"} - вопросов не будет`)}
     <div class="pr-f"><span class="muted small">Ошибок: ${p.n}${g?` · верно: ${g} из ${PAIR_DAYS} дней`:""}</span>

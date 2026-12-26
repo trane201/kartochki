@@ -6,7 +6,7 @@ import { flushSaves } from "./saver.js";
 import { ALL } from "./stars.js";
 import { setCache } from "./store.js";
 import { closeSheet, loading, openSheet } from "./ui.js";
-import { $, PREFETCH_DELAY_MS, SOFT_REFRESH_MS, app, errText, esc, toast, sheetOpen } from "./util.js";
+import { $, PREFETCH_DELAY_MS, SOFT_REFRESH_MS, app, errText, esc, inSession, toast, sheetOpen } from "./util.js";
 import { viewHome } from "./views/home.js";
 
 /* Страницы и тренажёры загружаются по требованию: на первом экране (главная) их код не нужен */
@@ -26,7 +26,6 @@ const TRAINERS={cards:["cards","viewCards"],test:["basic","viewTest"],write:["ba
 const loadTrainer=mode=>{ const [f,fn]=TRAINERS[mode]||TRAINERS.cards; return import(`./trainers/${f}.js`).then(m=>m[fn]); };
 
 /* ---------- Шапка ---------- */
-export const inSession=()=>/^#\/(study\/|numbers\/[a-z]|phrases\/go|daily|mix\/go|lesson\/[^/]+\/go)/.test(location.hash);
 export const openStats=()=>openSheet(root=>viewStats(root),null,{title:"Статистика",note:"",x:true,wide:true});
 const STATS_SVG=`<svg class="hic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>`;
 const OUT_SVG=`<svg class="hic" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3M16 17l5-5-5-5M21 12H9"/></svg>`;

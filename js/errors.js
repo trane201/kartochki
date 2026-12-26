@@ -1,5 +1,5 @@
 import { PROG_ISSUES } from "./progfix.js";
-import { APP_VERSION, esc } from "./util.js";
+import { APP_VERSION, esc, inSession } from "./util.js";
 
 /* ---------- Видимые ошибки во время занятия ----------
    Ошибка в тренажёре (перехваченная в runQuiz - reportErr, или неперехваченная - window error / unhandledrejection)
@@ -8,7 +8,6 @@ import { APP_VERSION, esc } from "./util.js";
    Неперехваченные ошибки вне занятия плашку не показывают (там их видно и так). */
 let ctx=null;   // текущий вопрос занятия: {deck, q} - ставит runQuiz
 export const setErrCtx=c=>{ ctx=c; };
-const inSession=()=>/^#\/(study\/|numbers\/[a-z]|phrases\/go|daily)/.test(location.hash);
 const msgOf=e=>e&&e.message?String(e.message):String(e??"неизвестная ошибка");
 const short=(v,n=160)=>{ let s; try{ s=typeof v==="string"?v:JSON.stringify(v); }catch{ s=String(v); } s=s===undefined?"-":s; return s.length>n?s.slice(0,n)+"…":s; };
 

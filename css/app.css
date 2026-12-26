@@ -572,7 +572,7 @@ mark.hl{background:var(--warn-soft);color:inherit;border-radius:3px;box-shadow:0
 .les-a{flex:1;min-width:0;color:var(--text);overflow-wrap:anywhere}
 .lestile .progress{margin:10px 0 0}.les-rest{margin:8px 0 0;overflow-wrap:anywhere}
 .les-nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.les-ok{color:var(--ok-text)}
+.les-ok{color:var(--ok-text)}.les-more{text-decoration:underline}
 .les{margin-bottom:14px}.les h2{margin:0;font-size:20px}.les-s{margin:2px 0 0;overflow-wrap:anywhere}.les-n{margin:12px 0 0}
 .les-b{margin-top:14px;gap:8px}
 .les-r{margin:12px 0 0}

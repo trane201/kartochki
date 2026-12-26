@@ -37,7 +37,7 @@ export async function viewSet(id){
   if(!own) store.saveProgress(id,{title:s.title,opened:Date.now()});
   app.innerHTML=topHtml(x)+modesHtml(x)+`<div id="stbox"></div>`+actionsHtml(x)+listHtml(x,first);
   wireVoice(x); wireStars(x); wireCards(x,first); wireActions(x);
-  if(user&&!store.demo) import("../pairs.js").then(m=>m.showPairs($("#mixl")));
+  if(user&&!store.demo) { const el=$("#mixl"); import("../pairs.js").then(m=>m.showPairs(el)).catch(e=>console.warn("что с чем перепутано",e)); }
 }
 
 /* ---------- Разметка ---------- */
