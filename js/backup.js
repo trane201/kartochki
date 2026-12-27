@@ -17,9 +17,9 @@ import { LS, MAX_CARDS, MIX_MAX, dayStr, errText, plural, toast, today } from ".
 /* Настройки тренажёров: ключ → {поле: допустимые значения}; [[…]] - список из этих значений. Поле n - количество, остальные - только «да/нет».
    Всё, чего здесь нет, из файла не берётся: копию мог прислать кто угодно, а настройки попадают в разметку. */
 const OPT_VALUES={
-  kartochki_test_opts:{dir:["td","dt","tp","pt","mix"]}, kartochki_write_opts2:{dir:["wtp","wdt","wtd"]}, kartochki_listen_opts2:{ans:["lt","ld"]},
+  kartochki_test_opts:{dir:["td","dt","tp","pt","mix"]}, kartochki_write_opts2:{dir:["wtp","wdt","wtd","w2td","w2dt"]}, kartochki_listen_opts2:{ans:["lt","ld"]},
   kartochki_tones_opts:{}, kartochki_exam_opts:{},
-  kartochki_endless_opts:{ts:[["td","dt","tp","pt","wtp","wdt","wtd","lt","ld","tone"]],sel:[["test","write","listen","tones"]]},
+  kartochki_endless_opts:{ts:[["td","dt","tp","pt","wtp","wdt","wtd","w2td","w2dt","lt","ld","tone"]],sel:[["test","write","listen","tones"]]},
   kartochki_numbers_opts:{lv:[["1","2","3","4","5"]],show:[["h","p","a"]],dir:["cz","zc","mix"],modes:[["build","read","choice"]]},
   kartochki_phrases_opts:{known:["sets","learned"],types:[["build","tr","listen","reply"]],src:[["bank","sets"]]}};
 const OPT_KEYS=Object.keys(OPT_VALUES);

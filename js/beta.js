@@ -42,9 +42,10 @@ export const familiar=(deck,c)=>{ const y=fsOf(deck,c); return !!y&&(y.state===2
 // подготовка колоды к занятию в научном режиме: похожие варианты (для китайского нужен разбор иероглифов hanzi.json)
 export async function betaDeck(deck){ deck.similar=beta(deck); if(deck.similar&&!HANZI&&deck.hasZh) await loadHanzi(); return deck; }
 
-/* Занятие с возвратом ошибок (тест, ввод, аудирование, тоны в научном режиме): base - карточки по порядку, ask(c, meta) - вопрос.
+/* Занятие с возвратом ошибок (тест, ввод, аудирование, тоны в научном режиме): cards - карточки по порядку, ask(c, meta) - вопрос.
+   meta.type - вид вопроса, в котором ошиблись (только у двух ответов: они возвращаются в том же виде); types - то же для «Только ошибки».
    Счёт - по первым ответам; в итоге - «Ошибки», «Разобрать трудные». */
-export async function runBetaQuiz(deck,cards,ask,o){
+export async function runBetaQuiz(deck,cards,ask,o,types=new Map()){
   const { runQuiz, renderResult } = await import("./quiz.js");
   const N=cards.length, pending=[], leeches=new Set(), first=new Map();
   let bi=0, rets=0, seen=0, lastC=null;
@@ -56,10 +57,10 @@ export async function runBetaQuiz(deck,cards,ask,o){
     onAnswer:(q,ok,e)=>{ if(!q.dm.ret) first.set(q.card,e); if(o.onAnswer) o.onAnswer(q,ok,e); },
     next:(i,log)=>{
       if(log.length>seen){ const e=log[log.length-1]; seen=log.length;
-        if(!e.ok&&(e.q.dm.retN||0)<BETA_RETURNS) pending.push({c:e.q.card,at:i+BETA_RET_MIN+Math.floor(Math.random()*(BETA_RET_MAX-BETA_RET_MIN+1)),retN:(e.q.dm.retN||0)+1}); }
-      const retQ=x=>{ pending.splice(pending.indexOf(x),1); rets++; return mk(x.c,{ret:true,retN:x.retN}); };
+        if(!e.ok&&(e.q.dm.retN||0)<BETA_RETURNS) pending.push({c:e.q.card,at:i+BETA_RET_MIN+Math.floor(Math.random()*(BETA_RET_MAX-BETA_RET_MIN+1)),retN:(e.q.dm.retN||0)+1,type:e.q.parts&&e.q.type}); }
+      const retQ=x=>{ pending.splice(pending.indexOf(x),1); rets++; return mk(x.c,{ret:true,retN:x.retN,type:x.type}); };
       const due=pending.find(x=>x.at<=i&&x.c!==lastC); if(due) return retQ(due);
-      if(bi<N) return mk(cards[bi++],{});
+      if(bi<N){ const c=cards[bi++]; return mk(c,{type:types.get(c)}); }
       const any=pending.find(x=>x.c!==lastC)||pending[0]; if(any) return retQ(any);
       return null;
     },
@@ -67,7 +68,7 @@ export async function runBetaQuiz(deck,cards,ask,o){
       const right=[...first.values()].filter(e=>e.ok).length, wrongCards=new Set(cards.filter(c=>first.has(c)&&!first.get(c).ok));   // «засчитать» меняет e.ok
       const wrong=[...new Map(res.wrong.filter(w=>wrongCards.has(w.card)).map(w=>[w.card,w])).values()];
       renderResult(deck,{right,total:first.size,wrong,log:res.log},{...o.act,leeches:[...leeches],
-        redo:wrong.length?()=>runBetaQuiz(deck,wrong.map(w=>w.card),ask,o):null});
+        redo:wrong.length?()=>runBetaQuiz(deck,wrong.map(w=>w.card),ask,o,new Map(wrong.filter(w=>w.q.parts).map(w=>[w.card,w.type]))):null});
     }});
 }
 

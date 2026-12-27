@@ -19,12 +19,15 @@ export function viewTest(deck){
 export function viewWrite(deck){
   const withP=deck.cards.some(hasP), L=labels(deck.kind);
   // «ввод иероглифа» недоступен, если ни одной карточке он не подходит (китайские при выключенном вводе иероглифов)
-  const wdtOff=()=>!deck.cards.some(QT.wdt.need), dir=o=>{ const d=o.dir==="wtp"&&!withP?"wdt":o.dir; return d==="wdt"&&wdtOff()?(withP?"wtp":"wtd"):d; };
+  const off=t=>!deck.cards.some(QT[t].need), wdtOff=()=>off("wdt");
+  // сохранённый вид не подходит набору - ближайший обычный
+  const dir=o=>{ let d=o.dir; if(d==="w2td"&&off(d)) d="wtd"; if(d==="w2dt"&&off(d)||d==="wtp"&&!withP) d="wdt"; return d==="wdt"&&wdtOff()?(withP?"wtp":"wtd"):d; };
   trainer(deck,{title:"Ввод ответа",key:"kartochki_write_opts2",defaults:{dir:withP?"wtp":"wdt",tonesReq:true},tonesReq:o=>o.tonesReq,
     types:o=>[dir(o)],
-    form:o=>`<label>Что спрашивать</label>${seg({dir:dir(o)},"dir",[...(withP?[["wtp",`${L.T} → ${L.p}`]]:[]),["wdt",`${L.D} → ${L.t}`,wdtOff()],["wtd",`${L.T} → ${L.d}`]])}
-      ${wdtOff()?HZ_OFF_NOTE:""}
-      ${dir(o)==="wtp"?SB.tonesReq(o,deck):""}
+    form:o=>`<label>Что спрашивать</label>${seg({dir:dir(o)},"dir",[...(withP?[["wtp",`${L.T} → ${L.p}`]]:[]),["wdt",`${L.D} → ${L.t}`,wdtOff()],["wtd",`${L.T} → ${L.d}`],
+        ...(withP?[["w2td",`${L.T} → ${L.p} и ${L.d}`],["w2dt",`${L.D} → ${L.t} и ${L.p}`,off("w2dt")]]:[])])}
+      ${wdtOff()||withP&&off("w2dt")?HZ_OFF_NOTE:""}
+      ${["wtp","w2td","w2dt"].includes(dir(o))?SB.tonesReq(o,deck):""}
       ${dir(o)==="wtd"?SB.showPron(deck):""}${SB.hzInput(deck)}`});
 }
 /* ---------- Режим «Аудирование» ---------- */

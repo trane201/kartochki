@@ -95,12 +95,17 @@ async def theme(b, url, scheme):
             elif q["kind"] == "choice": await pg.click(f".opt[data-k='{q['i'] if ok else (q['i'] + 1) % q['n']}']")
             elif q["kind"] == "tiles": await pg.click("#php [data-ti] >> nth=0"); await pg.click("#chk")
             elif q["kind"] == "build": await pg.click("[data-nk] >> nth=0"); await pg.click("#chk")
-            else: await pg.fill("#ans", q["ans"] if ok else "zzz"); await pg.click("#chk")
+            else:
+                if q["type"].startswith("w2"): await pg.fill("#ans2", "zzz"); await pg.fill("#ans", q["ans"].split(" · ")[0])
+                else: await pg.fill("#ans", q["ans"] if ok else "zzz")
+                await pg.click("#chk")
             if new: await look(f"{name}: {q['type']}, {'верно' if ok else 'неверно'}")
             if await pg.locator("#nx").count(): await next_q(pg)
         if await pg.locator("#gear").count(): await pg.click("#gear"); await look(name + ": панель настроек"); await close()
         if await pg.locator("#stop").count(): await pg.click("#stop"); await look(name + ": итог")
     for m, n in (("test", 4), ("write", 4), ("listen", 2), ("tones", 2), ("exam", 3), ("endless", 5)): await go(f"#/study/zh/{m}"); await quiz(m, n)
+    for d in ("w2td", "w2dt"):
+        await pg.evaluate("d=>localStorage.setItem('kartochki_write_opts2',JSON.stringify({dir:d,tonesReq:true}))", d); await go("#/"); await go("#/study/zh/write"); await quiz("два ответа", 2)
     await go("#/study/en/test", "#go"); await quiz("английский тест", 60); await look("английский тест: итог")
     for m in ("build", "digits", "endless"): await go(f"#/numbers/{m}"); await quiz("числа " + m, 3)
     await go("#/phrases/go"); await quiz("предложения", 8)

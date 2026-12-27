@@ -44,8 +44,11 @@ GEO = r"""k=>{ const r=e=>{const b=e.getBoundingClientRect();return {l:b.left,t:
   const clip=ot.getBoundingClientRect().right, right=Math.max(...[...rg.getClientRects()].map(x=>Math.min(x.right,clip)),0);
   const z=ot.querySelector('.ohz'), y=ot.querySelector('.opy'), ob=w.querySelector('.opt').getBoundingClientRect(), tb=(ot.querySelector('.ohp')||ot).getBoundingClientRect();
   const fs=e=>parseFloat(getComputedStyle(e).fontSize), text=[...ot.querySelectorAll('*')].filter(e=>!e.closest('.opy')&&e.childNodes.length&&[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim())&&e.offsetParent);
-  // слово из латиницы (пиньинь) разорвано посередине: буквы одного слова на разных строках
-  const broken=(()=>{ if(z) return false; const nd=[]; const tw=document.createTreeWalker(ot,4); while(tw.nextNode()) nd.push(tw.currentNode); let top=null; for(const n of nd){ if(ot.classList.contains('syl')) top=null; for(let i=0;i<n.data.length;i++){ if(/\s/.test(n.data[i])){ top=null; continue; }
+  // слово из латиницы (пиньинь) разорвано посередине: буквы одного слова на разных строках. Не помещается целиком даже самым мелким
+  // шрифтом (13px, NX_MIN в hanzi.js: длинное слово в две колонки) - перенос внутри слова задуман
+  const cx=document.createElement('canvas').getContext('2d'); cx.font=`${getComputedStyle(ot).fontWeight} 13px ${getComputedStyle(ot).fontFamily}`;
+  const tight=!ot.querySelector('[class^="t"]')&&ot.innerText.split(/\s+/).some(v=>cx.measureText(v).width>ot.clientWidth);
+  const broken=(()=>{ if(z||tight) return false; const nd=[]; const tw=document.createTreeWalker(ot,4); while(tw.nextNode()) nd.push(tw.currentNode); let top=null; for(const n of nd){ if(ot.classList.contains('syl')) top=null; for(let i=0;i<n.data.length;i++){ if(/\s/.test(n.data[i])){ top=null; continue; }
     const q=document.createRange(); q.setStart(n,i); q.setEnd(n,i+1); const x=q.getBoundingClientRect(); if(!x.height) continue; if(top!=null&&Math.abs(x.top-top)>8&&!/[-;,]/.test(n.data[i-1]||'')) return true; top=x.top; } } return false; })();
   return {broken,nx:r(nx),pill:pill&&r(pill),zone:pill&&r(w.querySelector('.optnx')),opt:r(w),right,H:innerHeight,W:document.documentElement.clientWidth,top:document.querySelector('header').getBoundingClientRect().bottom,
     nxTop:document.querySelector('#nxw').getBoundingClientRect().top, cutHz:!!z&&(z.scrollWidth>z.clientWidth+1||w.classList.contains('cut')||tb.top<ob.top||tb.bottom>ob.bottom), cutPy:!!y&&(()=>{ const q=document.createRange(); q.selectNodeContents(y); const a=q.getBoundingClientRect(), b=y.getBoundingClientRect(); return a.right>b.right+.6||a.bottom>ob.bottom; })(),
@@ -136,6 +139,18 @@ async def pinned(pg, name, full=True):
     g = await pg.evaluate(BOX)
     ok = g["H"] - 20 <= g["b"] <= g["H"] and abs(g["end"] - g["b"]) < 1 and g["fb"] <= g["t"] + 1 and g["w"] >= min(g["W"], 860) - 33 and not g["over"]
     check(ok, f"{name}: закреплена внизу на всю ширину, в конце страницы не поднимается, разбор не остаётся под ней {g if not ok else ''}")
+
+
+async def part_tight(p, b, url):
+    """Две колонки, длинное слово: переносится, но не заходит под стрелку и не вылезает; обычное слово - целиком."""
+    ctx, pg = await phone(b, P390); await start(pg, url, "en", opts={"dir": "dt", "n": "all"}, nOpts="6", sayAsk=False)
+    for word, whole in (("responsibility", False), ("water", True)):
+        await pg.evaluate("""w=>Promise.all([import('./js/quiz.js'),import('./js/deck.js')]).then(async([q,d])=>{ const deck=await d.loadDeck('en'); deck.cards=deck.cards.filter(c=>c.t.length<15&&!c.t.includes(' '));
+          q.runQuiz(deck,{next:i=>i?null:q.makeQ('dt',deck.cards.find(c=>c.t===w),deck),total:1,onFinish(){}}); })""", word); await settle(pg)
+        was = await pg.evaluate(BEFORE); k = await pg.evaluate("w=>document.querySelector('#qp').__q.options.indexOf(w)", word); await pg.click(f".opt[data-k='{k}']"); await still(pg)
+        g = await pg.evaluate(GEO, k); bad = geo_bad(g, was, was["two"]); lines = await pg.evaluate("k=>{const r=document.createRange();r.selectNodeContents(document.querySelectorAll('.opt .ot')[k]);return new Set([...r.getClientRects()].map(x=>Math.round(x.top))).size}", k)
+        check(was["two"] and not bad and (lines == 1) == whole, f"две колонки, «{word}»: {'целиком' if whole else 'перенос внутри слова'}, стрелка на месте ({lines}) {bad}")
+    await ctx.close()
 
 
 async def part_modes(p, b, url):
@@ -313,7 +328,7 @@ async def part_webkit(p, b, url):
     await wk.close()
 
 
-PARTS = {"layout": ("Вид после ответа, 390 px", lambda p, b, url: part_layout(p, b, url, ((P390, "390"),))), "layout402": ("Вид после ответа, 402 px, тёмная тема", lambda p, b, url: part_layout(p, b, url, ((P402, "402"),))),
+PARTS = {"layout": ("Вид после ответа, 390 px", lambda p, b, url: part_layout(p, b, url, ((P390, "390"),))), "tight": ("Длинное слово в две колонки", part_tight), "layout402": ("Вид после ответа, 402 px, тёмная тема", lambda p, b, url: part_layout(p, b, url, ((P402, "402"),))),
          "layoutpc": ("Вид после ответа, компьютер", lambda p, b, url: part_layout(p, b, url, ((PC, "компьютер"),))),
          "modes": ("Все тренажёры", part_modes), "phrases": ("«Предложения»", part_phrases), "guard": ("Двойное нажатие и клавиатура", part_guard),
          "exam": ("Экзамен", part_exam), "bars": ("Плашки", part_bars), "webkit": ("WebKit", part_webkit)}
