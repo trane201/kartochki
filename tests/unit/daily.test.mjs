@@ -10,7 +10,7 @@ const started = n => ST.setStats({ days: n ? { [U.dayStr(t)]: { n, ok: n, nw: n 
 function deckOf(sets, x = {}) {
   const progs = {}, cards = [], marks = [];
   for (const [sid, list] of Object.entries(sets)) { const p = progs[sid] = { known: new Set(), starred: new Set(), srs: {}, fsrs: {}, miss: {}, missAt: {} };
-    list.forEach(([w, due, miss], k) => { const id = sid + k; cards.push({ id, sid, t: w, d: "перевод " + w, kind: "en" });
+    list.forEach(([w, due, miss, d], k) => { const id = sid + k; cards.push({ id, sid, t: w, d: d || "перевод " + String(w).trim(), kind: "en" });
       if (due != null) { p.srs[id] = sm(due); p.fsrs[id] = fs(due); } if (miss != null) { p.miss[id] = 1; p.missAt[id] = t - miss; } }); }
   return { cards, progs, marks, ...K.deckKinds(cards), isStar: c => progs[c.sid].starred.has(c.id), toggleStar(c) { const s = progs[c.sid].starred, on = !s.has(c.id); on ? s.add(c.id) : s.delete(c.id); return on; },
     ...A.answerBook(c => progs[c.sid], (c, f) => marks.push(f + c.id), true), ...x };
@@ -57,7 +57,7 @@ test("случайные наборы: сумма строк, пределы, и
 /* Слово в нескольких наборах */
 const words = { a: [["сыр", 5], ["вода", -3], ["дом", null], ["кот", 7]], b: [["сыр", -1], [" вода ", 0], ["дом", 2], ["лес", null]], c: [["кот", null], ["сыр", -4]] };
 const copyOf = (deck, c) => [c, ...deck.copies(c)].map(x => x.id).sort();
-const homeDue = deck => { const s = new Set(), pr = deck.progs; for (const sid of Object.keys(pr)) K.addDue(s, { lang: "en", cards: deck.all.filter(c => c.sid === sid) }, pr[sid], t); return s.size; };
+const homeDue = deck => K.dueCount(Object.keys(deck.progs).map(id => ({ id, lang: "en", cards: deck.all.filter(c => c.sid === id) })), s => deck.progs[s.id], t);
 function modes(f) { const was = S.settings.beta; try { for (const beta of [false, true]) { S.settings.beta = beta; f(beta); } } finally { S.settings.beta = was; } }
 
 test("«Повторение» по всем наборам: слово один раз, копия с самым ранним сроком, новая - последней", () => modes(() => {
@@ -75,8 +75,16 @@ test("звёздочка у слова из нескольких наборов:
   const deck = deckOf(words); deck.progs.b.starred.add("b0"); D.uniteReview(deck); const c = deck.cards.find(x => x.id === "c1"); assert.ok(deck.isStar(c)); assert.equal(deck.toggleStar(c), false); assert.ok(!deck.progs.b.starred.has("b0") && !deck.isStar(c)); assert.equal(deck.toggleStar(c), true); assert.ok(deck.progs.c.starred.has("c1"));
 });
 test("случайные наборы: число на главной = просроченные в тесте = очередь «Повторения»", () => { const r = random();
-  modes(beta => { for (let k = 0; k < 200; k++) { started(0); const set = () => many(r.int(1, 40), "w").map(() => ["w" + r.int(0, 45), r.next() < .3 ? null : r.int(-6, 8), r.next() < .2 ? r.int(0, 9) : null]), sets = { a: set(), b: set(), c: set() };
+  modes(beta => { for (let k = 0; k < 200; k++) { started(0); const set = () => many(r.int(1, 40), "w").map(() => ["w" + r.int(0, 45), r.next() < .3 ? null : r.int(-6, 8), r.next() < .2 ? r.int(0, 9) : null, r.pick(["а", "б", "в", "а, б", "сущ. б; в", "г (а, б)"])]), sets = { a: set(), b: set(), c: set() };
     const one = deckOf(sets); one.all = one.cards.slice(); const n = homeDue(one), p = (beta ? D.dailyPlanBeta : D.dailyPlanNormal)(D.uniteCopies(deckOf(sets))), rev = D.uniteReview(deckOf(sets));
     if (n + p.rest <= 50) assert.ok(p.parts.due >= n, `зерно ${SEED}`); assert.equal(new Set(p.items.filter(x => x.part === "due").map(x => x.c)).size + p.rest, n, `зерно ${SEED}`); assert.equal(rev.cards.filter(c => K.isDue(rev, c, t)).length, n, `зерно ${SEED}`); } });
 });
-test("разный тип набора - разные слова", () => { const s = new Set(); K.addDue(s, { lang: "en", cards: [{ id: "x", t: "a" }] }, { srs: { x: sm(-1) }, fsrs: {} }, t); K.addDue(s, { lang: "fr", cards: [{ id: "x", t: "a" }] }, { srs: { x: sm(-1) }, fsrs: {} }, t); assert.equal(s.size, 2); });
+test("разный тип набора - разные слова", () => { const set = lang => ({ lang, cards: [{ id: "x", t: "a", d: "б" }] }); assert.equal(K.dueCount([set("en"), set("fr")], () => ({ srs: { x: sm(-1) }, fsrs: {} }), t), 2); assert.equal(K.dueCount([set("en"), set("en")], () => ({ srs: { x: sm(-1) }, fsrs: {} }), t), 1); });
+test("разные значения слова - разные карточки: объединяет хотя бы одно общее значение, в том числе через третью карточку", () => modes(beta => {
+  const sets = { a: [["王", -1, null, "Ван (китайская фамилия)"], ["人", -2, null, "сущ. человек"]], b: [["王", -3, null, "государь"], ["人", -1, null, "люди, человек"]] }, ids = l => l.map(g => g.map(c => c.id).join("+")).sort();
+  const deck = deckOf(sets); deck.all = deck.cards.slice(); assert.deepEqual(ids(K.copyGroups(deck.all)), ["a0", "a1+b1", "b0"]); assert.equal(homeDue(deck), 3); D.uniteReview(deck); assert.equal(deck.cards.length, 3);
+  const wang = deck.cards.find(c => c.id === "a0"); assert.deepEqual(deck.copies(wang), []); deck.answer(wang, 3); assert.ok(deck.progs.a.srs.a0.due > t && deck.progs.b.srs.b0.due < t, "ответ о фамилии не отодвигает «государь»"); assert.equal(homeDue(deck), 2);
+  // «Ван, государь» связывает обе, даже если её срок не подошёл
+  const three = deckOf({ ...sets, c: [["王", 5, null, "Ван; государь"]] }); three.all = three.cards.slice(); assert.deepEqual(ids(K.copyGroups(three.all)), ["a0+b0+c0", "a1+b1"]); assert.equal(homeDue(three), 2);
+  assert.equal((beta ? D.dailyPlanBeta : D.dailyPlanNormal)(D.uniteCopies(three)).parts.due >= 2, true);
+}));

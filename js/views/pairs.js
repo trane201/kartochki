@@ -1,6 +1,6 @@
-import { PAIR_DAYS, activePairs, dropPair, goodDays, pairHtml, pairsOn } from "../pairs.js";
+import { PAIR_DAYS, activePairs, dropPair, goodDays, mySets, pairHtml, pairsOn } from "../pairs.js";
 import { alive } from "../state.js";
-import { pairTypes } from "../trainers/pairs.js";
+import { pairRules } from "../trainers/pairs.js";
 import { loading, tipBtn } from "../ui.js";
 import { $, $$, app, errText, esc, plural, toast } from "../util.js";
 
@@ -9,8 +9,8 @@ import { $, $$, app, errText, esc, plural, toast } from "../util.js";
 const back=`<p class="small"><a href="#/">← Все наборы</a></p>`;
 export async function viewPairs(){
   if(!pairsOn()){ location.replace("#/"); return; }   // демо-режим
-  loading(); const lv=alive(), list=await activePairs(); if(!lv()) return;
-  const ask=list.filter(x=>pairTypes(x).length);
+  loading(); const lv=alive(), sets=await mySets(), list=await activePairs(sets); if(!lv()) return;
+  const {types}=pairRules(sets), ask=list.filter(x=>types(x).length);
   app.innerHTML=`${back}<h1>Что я путаю${tipBtn("mix","Что это за раздел")}</h1>
     ${list.length?`<div class="row pr-top"><span class="muted small">${plural(list.length,"пара","пары","пар")}. Различите слова верно в ${PAIR_DAYS} разных дня - и пара уйдёт из списка.</span>
       ${ask.length?`<a class="btn primary" href="#/mix/go" id="pgo">Начать</a>`:""}</div>

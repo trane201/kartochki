@@ -2,7 +2,7 @@ export const firebaseConfig = window.FIREBASE_CONFIG || {};
 
 /* Версия сайта - поднимать при каждом выпуске (и добавлять запись в changelog.json). Из неё же - имя кэша service worker
    (sw.js регистрируется как sw.js?v=APP_VERSION: новая версия - новый service worker и новый кэш), «Что нового» и данные обратной связи. */
-export const APP_VERSION = "3.3";
+export const APP_VERSION = "3.4";
 // сравнение версий "1.10" > "1.9": >0 - a новее
 export const verCmp = (a, b) => { const x=String(a||"0").split(".").map(Number), y=String(b||"0").split(".").map(Number);
   for(let i=0;i<Math.max(x.length,y.length);i++){ const d=(x[i]||0)-(y[i]||0); if(d) return d; } return 0; };
@@ -24,6 +24,7 @@ export const LOADING_SHOW_MS = 250;         // «Загрузка…» пока�
 export const SOFT_REFRESH_MS = 400;         // тихое обновление страницы после изменения данных - не чаще
 export const PREFETCH_DELAY_MS = 1500;      // через сколько после показа главной начинать фоновую предзагрузку
 export const SW_CHECK_DELAY_MS = 4000;      // проверка новой версии сайта - через столько после запуска (не мешая загрузке данных)
+export const SW_RETRY_MS = 2*60*1000;       // новая версия скачалась не целиком (её ещё выкладывают) - ещё раз через столько
 export const SW_RECHECK_MS = 30*60*1000;    // и при возвращении в приложение, если оно было свёрнуто дольше
 export const $ = (s, r = document) => r.querySelector(s);
 // система просит меньше движения: без анимаций и плавной прокрутки

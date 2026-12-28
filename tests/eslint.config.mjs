@@ -9,5 +9,5 @@ const page = common + " window document history localStorage sessionStorage requ
 export default [
   js.configs.recommended,
   { files: ["js/**/*.js"], languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: names(page) }, rules: { "require-atomic-updates": "error" } },
-  { files: ["sw.js"], languageOptions: { ecmaVersion: "latest", sourceType: "script", globals: names(common + " self caches clients Request Response") }, rules: { "require-atomic-updates": "error" } },
+  { files: ["sw.js"], languageOptions: { ecmaVersion: "latest", sourceType: "script", globals: names(common + " self caches clients crypto Request Response") }, rules: { "require-atomic-updates": "error" } },
 ];

@@ -149,8 +149,8 @@ export function prefetchLater(){
   setTimeout(()=>idle(()=>{ loadFSRS(); Promise.all(PREFETCH.map(f=>import(f).catch(()=>{ /* загрузится при переходе */ }))); if(store.warmNotes) store.warmNotes(); },{timeout:3000}),PREFETCH_DELAY_MS);
 }
 const PREFETCH=["./answers.js","./views/set.js","./trainers/basic.js","./trainers/cards.js","./trainers/review.js","./quiz.js","./trainers/daily.js","./views/stats.js","./views/rules.js"];
-// пока открыт экран «Начать»: признаки карточек для похожих вариантов и пары, которые путают; занятие их не ждёт
-export const warmDeck=deck=>{ import("./similar.js").then(m=>m.warmFeats(deck.cards)); import("./pairs.js").then(m=>m.warmPairs(),e=>console.warn("что с чем перепутано",e)); };
+// пока открыт экран «Начать»: признаки карточек для похожих вариантов, карточки всех наборов (другие значения слов) и пары, которые путают; занятие их не ждёт
+export const warmDeck=deck=>{ import("./similar.js").then(m=>m.warmFeats(deck.cards)); import("./same.js").then(m=>m.warmSame(deck)).catch(e=>console.warn("другие значения слов",e)); import("./pairs.js").then(m=>m.warmPairs(),e=>console.warn("что с чем перепутано",e)); };
 export function needAuth(){ if(user) return true; setAfterLogin(location.hash); location.hash="#/login"; return false; }
 export async function viewStudy(ids, mode, star){
   loading(); const lv=alive();

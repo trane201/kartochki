@@ -41,6 +41,11 @@ def server(root=ROOT):
         srv.terminate()
 
 
+def sign(root):
+    """Копия сайта с изменёнными файлами: собрать её files.json, иначе service worker не примет комплект."""
+    subprocess.run([sys.executable, os.path.join(ROOT, "tools", "build_files.py"), root], check=True, stdout=subprocess.DEVNULL)
+
+
 async def launch(p):
     chrome = os.environ.get("CHROME_PATH")
     return await (p.chromium.launch(executable_path=chrome) if chrome else p.chromium.launch())
