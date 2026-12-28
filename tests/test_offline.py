@@ -7,7 +7,7 @@
 """
 import asyncio, base64, os, re, shutil, sys, tempfile
 from playwright.async_api import async_playwright
-from helpers import ROOT, STUB, Checks, DEMO_CONFIG, IPHONE, launch, server
+from helpers import ROOT, STUB, Checks, DEMO_CONFIG, IPHONE, launch, server, sign
 
 check = Checks()
 FILES = ["index.html", "sw.js", "icon-180.png", "ts-fsrs.umd.js", "hanzi.json", "xlsx.mini.min.js", "changelog.json", "css", "js", "fonts", "data", "lib"]
@@ -19,6 +19,7 @@ def site_copy():
         src = os.path.join(ROOT, f)
         (shutil.copytree if os.path.isdir(src) else shutil.copy)(src, os.path.join(d, f))
     open(os.path.join(d, "config.js"), "w").write(DEMO_CONFIG)
+    sign(d)
     return d
 
 
@@ -85,7 +86,7 @@ async def main():
                 util_js = os.path.join(d, "js", "util.js")
                 served = "fetch('js/util.js').then(r=>r.text())"
                 async def publish(mark):
-                    open(util_js, "a", encoding="utf-8").write(f"\n// {mark}\n")
+                    open(util_js, "a", encoding="utf-8").write(f"\n// {mark}\n"); sign(d)
                     await pg.evaluate("navigator.serviceWorker.controller.postMessage('check')")
                     await pg.wait_for_selector("#upd", timeout=15000)
                 await pg.evaluate(f"location.hash='#/study/{sid}/test'"); await pg.wait_for_selector("#go")
@@ -117,7 +118,7 @@ async def main():
                 sw_v = "new URL(navigator.serviceWorker.controller.scriptURL).searchParams.get('v')"
                 check(await pg.evaluate(sw_v) == old_v, f"service worker зарегистрирован с версией сайта {old_v}")
                 open(util_js, "w", encoding="utf-8").write(src.replace(f'APP_VERSION = "{old_v}"', 'APP_VERSION = "99.1"'))
-                open(num_js, "a", encoding="utf-8").write("\n// числа-5\n")   # CDN всё ещё отдаёт старую копию (numbers.js.stale)
+                open(num_js, "a", encoding="utf-8").write("\n// числа-5\n"); sign(d)   # CDN всё ещё отдаёт старую копию (numbers.js.stale)
                 await pg.evaluate("navigator.serviceWorker.controller.postMessage('check')")
                 await pg.wait_for_selector("#upd", timeout=15000)
                 await pg.click("#updgo"); await pg.wait_for_load_state("load")

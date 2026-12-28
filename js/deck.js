@@ -1,7 +1,8 @@
 import { kindTts, setKind, setVoice } from "./kinds.js";
 import { settings } from "./settings.js";
-import { FSRS_LEECH, fsDay, fsRetr, progFs, progSm } from "./srs.js";
+import { FSRS_LEECH, isNewCard, fsDay, fsRetr, progFs, progSm } from "./srs.js";
 import { ALL, MAIN, asSets, curList, hasList, inList, listName, loadLists } from "./stars.js";
+import { sameMeaning } from "./senses.js";
 import { store, user, alive } from "./state.js";
 import { getSetC, mySetsC, saveProgressAs } from "./store.js";
 import { saveSoon } from "./saver.js";
@@ -24,7 +25,7 @@ export async function loadDeck(idsStr, star=""){
   await Promise.all(sets.map(async s=>{ const p=await store.getProgress(s.id);
     progs[s.id]={known:new Set(p.known||[]),srs:p.srs||{},fsrs:p.fsrs||{},miss:p.miss||{},missAt:p.missAt||{},...asSets(p)}; own[s.id]=!!user&&s.ownerId===user.uid; }));
   let cards=[]; sets.forEach(s=>{ const f=cardKind(s); s.cards.forEach(c=>cards.push({...c,sid:s.id,...f})); });
-  const back=sets.length===1&&idsStr!=="all"?`#/set/${sets[0].id}`:"#/";
+  const all=cards, back=sets.length===1&&idsStr!=="all"?`#/set/${sets[0].id}`:"#/";
   if(star){ const known=star===ALL||hasList(star); cards=known?cards.filter(c=>inList(progs[c.sid],star,c.id)):[];
     if(!cards.length){ if(lv()) app.innerHTML=`<p class="small"><a href="${back}">← Назад</a></p><div class="panel">${known?star===ALL||star===MAIN?"Отмеченных карточек нет.":`В списке «${esc(listName(star))}» пока нет карточек.`:"Этого списка больше нет."} Отмечайте трудные карточки звёздочкой ☆ во время занятий или в списке карточек.</div>`; return null; } }
   // dirty[sid] - что изменилось с последней записи; на сервер уходят только эти изменения
@@ -41,7 +42,7 @@ export async function loadDeck(idsStr, star=""){
     if(!own[sid]){ patch.title=s.title; patch.opened=Date.now(); }
     saveProgressAs(uid,sid,patch); };
   const flushAll=()=>Object.keys(dirty).forEach(flush);
-  const deck={
+  const deck={ same:{cards:all},   // все карточки выбранных наборов: и без звёздочки, и копии (same.js)
     ...answerBook(c=>progs[c.sid],(c,f)=>mark(c.sid,f,c.id),true),   // учёт ответа, расписания, ошибки, «знаю»
     ids:sets.map(s=>s.id), sets, cards, ...deckKinds(cards), progs, idsStr, starOnly:!!star, q:star?star===ALL?"/star":"/star/"+star:"",
     starList:star&&star!==ALL?star:null,   // занятие по списку: звёздочка относится к нему, иначе - к текущему списку
@@ -85,10 +86,20 @@ export const progDue=(p,id,t=today())=>{ if(settings.beta){ const x=progFs(p,id)
 export const isDue=(deck,c,t=today())=>{ if(betaOn(deck)){ const x=fsOf(deck,c); return !!x&&fsDay(x.due)<=t; } const r=smOf(deck,c); return !!r&&r.due<=t; };
 // срок карточки (номер дня); новая - null
 export const dueDay=(deck,c,B=betaOn(deck))=>{ const x=B?fsOf(deck,c):smOf(deck,c); return x?(B?fsDay(x.due):x.due):null; };
-/* Одно слово в нескольких наборах (тип + термин) в «Повторении», ежедневном тесте и счётчиках - один раз.
-   addDue - слова набора s, которым пора повториться (подошёл срок любой копии), в общий Set words */
+/* Одно слово в нескольких наборах (тип + термин) с общим значением перевода - в «Повторении», ежедневном тесте, «Подготовке к уроку» и счётчиках
+   один раз; разные значения (王 - «Ван» и «государь») - разные карточки. copyGroups - карточки [c] → группы копий, порядок - как в списке (isNew - ещё не начатые, см. sameMeaning);
+   dueCount - сколько таких карточек пора повторить (подошёл срок любой копии): sets - наборы, progOf(набор) - их прогресс */
 export const wordKey=(kind,t)=>kind+"\u0001"+String(t).trim();
-export function addDue(words,s,pr,t){ let kind=null; for(const c of s.cards) if(progDue(pr,c.id,t)) words.add(wordKey(kind??=setKind(s),c.t)); }
+const byWord=(cards,keyOf)=>{ const m=new Map(); cards.forEach(c=>{ const k=keyOf(c), l=m.get(k); if(l) l.push(c); else m.set(k,[c]); }); return m; };
+export const copyGroups=(cards,isNew)=>[...byWord(cards,c=>wordKey(c.kind,c.t)).values()].flatMap(all=>sameMeaning(all,all[0].kind,isNew));
+export function dueCount(sets,progOf,t=today()){
+  const kinds=new Map(sets.map(s=>[s,setKind(s)])), due=new Map(); let n=0;   // слово → подошедшие карточки
+  for(const s of sets){ const pr=progOf(s); for(const c of s.cards) if(progDue(pr,c.id,t)){ const k=wordKey(kinds.get(s),c.t), l=due.get(k); if(l) l.push(c); else due.set(k,[c]); } }
+  // значения сравниваются только у слов, которые подошли больше одного раза
+  const many=new Map(); due.forEach((l,k)=>{ if(l.length>1) many.set(k,[]); else n++; }); if(!many.size) return n;
+  for(const s of sets){ const pr=progOf(s); for(const c of s.cards){ const l=many.get(wordKey(kinds.get(s),c.t)); if(l&&!isNewCard(pr,c.id)) l.push(c); } }
+  many.forEach((all,k)=>{ const is=new Set(due.get(k)); n+=sameMeaning(all,k.split("\u0001")[0]).filter(g=>g.some(c=>is.has(c))).length; });
+  return n; }
 // день следующего повторения (после сегодня, after=true - строго позже сегодняшнего дня) - по тому же расписанию, что и отбор
 export const nextDueDay=(deck,after)=>{ const t=today(), B=betaOn(deck), ds=deck.cards.flatMap(c=>[c,...(deck.copies?deck.copies(c):[])]).map(c=>dueDay(deck,c,B))
   .filter(x=>x!=null&&(!after||x>t)); return ds.length?Math.min(...ds):null; };

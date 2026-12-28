@@ -1,7 +1,8 @@
 import { cardKind, kindCards } from "./deck.js";
 import { HANZI, RAD_RU, compsOf, hz, isZhCard, loadHanzi } from "./hanzi.js";
-import { normAns, pHtml, parsePinyin } from "./pinyin.js";
-import { pinKey, simScore } from "./similar.js";
+import { pHtml, parsePinyin } from "./pinyin.js";
+import { sameSense, sounds } from "./senses.js";
+import { simScore } from "./similar.js";
 import { store, user } from "./state.js";
 import { pendMix, statsPend } from "./stats.js";
 import { getSetC, mixAdd, mySetsC, sharedSetsC } from "./store.js";
@@ -48,12 +49,9 @@ export function savePair(a,b,sure){
   put({n:1,s,at:today()}); if(cur()) now[key]={...w,...was,n:(was?.n||0)+1,s:(was?.s||0)+s,at:today()};
   return ()=>{ put({n:-1,s:-s,...(was?{at:was.at||0}:{})}); if(!cur()) return; if(was) now[key]=was; else delete now[key]; };
 }
-/* Второе верное значение: слова с одинаковым (или частично одинаковым) переводом и слова, которые звучат одинаково */
-const senses=c=>new Set([c.d,...(c.kind==="none"?[]:String(c.d).split(/[;,/]/))].map(normAns).filter(Boolean));   // определение - целиком: запятые в нём - не варианты
-export const sameSense=(a,b)=>{ const x=senses(a); for(const v of senses(b)) if(x.has(v)) return true; return false; };
-// пиньиня или транскрипции нет хотя бы у одного - звучание неизвестно (their и there), на слух не спрашиваем. В транскрипции скобки и ударения не важны
-const sound=c=>isZhCard(c)?pinKey(c):String(c.p||"").toLowerCase().replace(/[^\p{L}\p{M}:]|[ˈˌʹʼ]/gu,"").replace(/:/g,"ː");
-export const sameSound=(a,b)=>{ const x=sound(a), y=sound(b); return !x||!y||x===y; };
+/* Второе верное значение: слова с одинаковым (или частично одинаковым) переводом и слова, которые звучат одинаково. Пиньиня или транскрипции нет
+   хотя бы у одного - звучание неизвестно (their и there), на слух не спрашиваем */
+export const sameSound=(a,b)=>{ const x=sounds(a), y=sounds(b); return !x.length||!y.length||x.some(k=>y.includes(k)); };
 // можно ли спрашивать о c видом вопроса type, если среди вариантов x: верным должен быть один ответ
 export const fairPair=(type,c,x)=>!(["td","dt","ld"].includes(type)&&sameSense(c,x))&&!(["lt","ld","tp","pt"].includes(type)&&sameSound(c,x));
 /* Карточки колоды, с которыми путают c, - они встанут среди вариантов; свежие ошибки раньше */

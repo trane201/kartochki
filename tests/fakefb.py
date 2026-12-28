@@ -7,7 +7,7 @@
 Устройство - новый контекст браузера: свой кэш, свой localStorage (как другой телефон).
 """
 import contextlib, json, os, re, shutil, tempfile
-from helpers import IPHONE, ROOT, STUB, server
+from helpers import IPHONE, ROOT, STUB, server, sign
 
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_firebase")
 CONFIG = 'window.FIREBASE_CONFIG={apiKey:"AIzaFAKE-test",authDomain:"x",projectId:"kartochki-test",appId:"1"};'
@@ -24,6 +24,7 @@ def fake_site():
             src = os.path.join(ROOT, f)
             (shutil.copytree if os.path.isdir(src) else shutil.copy)(src, os.path.join(d, f))
         open(os.path.join(d, "config.js"), "w").write(CONFIG)
+        sign(d)
         with server(d) as url:
             yield url
     finally:

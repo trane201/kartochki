@@ -1,6 +1,7 @@
 import { loadDeck } from "../deck.js";
-import { activePairs, fairPair, pairHtml, pairsOn } from "../pairs.js";
+import { activePairs, fairPair, mySets, pairHtml, pairsOn } from "../pairs.js";
 import { QT, makeQ, renderResult, runQuiz } from "../quiz.js";
+import { Index, setCards, wrongFor } from "../same.js";
 import { alive } from "../state.js";
 import { spkBtn } from "../tts.js";
 import { hz } from "../hanzi.js";
@@ -16,6 +17,10 @@ const PAIR_MIN_Q=2, RET_MIN=2, RET_MAX=4, RETS=3;        // на пару - не
 const TYPES=["dt","td","lt"];                            // перевод - какое слово, слово - какой перевод, на слух - какое слово
 // виды вопросов, где верен только один ответ; пусто - пару можно только показать в списке
 export const pairTypes=({a,b})=>TYPES.filter(t=>QT[t].need(a)&&QT[t].need(b)&&fairPair(t,a,b));
+/* То же с учётом остальных карточек пользователя (sets): у слова пары в другом наборе может быть значение второго слова. Возвращает {types, same}:
+   same - карточки всех наборов для вопросов (same.js) */
+export function pairRules(sets){ const same={wide:new Index(setCards(sets))}, deck={same}, only=(t,c,x)=>wrongFor(deck,c,t)(x);
+  return {same,types:x=>pairTypes(x).filter(t=>only(t,x.a,x.b)&&only(t,x.b,x.a))}; }
 const pickOf=l=>l[Math.floor(Math.random()*l.length)];
 /* План занятия: [{x - пара, c - о каком слове, t - вид}]. list - свежие ошибки раньше: не поместившиеся пары - самые старые.
    Одна пара не дважды подряд, если пар больше одной. */
@@ -47,8 +52,8 @@ const fbHtml=(x,c)=>ok=>ok?`<div class="fb right"><b>Верно!</b><div class="
 
 export async function viewPairsGo(){
   if(!pairsOn()){ location.replace("#/"); return; }
-  loading(); const lv=alive(), list=await activePairs(); if(!lv()) return;
-  const queue=pairQueue(list); if(!queue.N){ location.replace("#/mix"); return; }
+  loading(); const lv=alive(), sets=await mySets(), list=await activePairs(sets); if(!lv()) return;
+  const {types,same}=pairRules(sets), queue=pairQueue(list,types); if(!queue.N){ location.replace("#/mix"); return; }
   const base=await loadDeck([...new Set(list.flatMap(x=>[x.a.sid,x.b.sid]))].join(",")); if(!lv()||!base) return;
   const deck={cards:list.flatMap(x=>[x.a,x.b]),title:"Что я путаю",back:"#/mix",backLabel:"К списку пар",noStar:true};
   let at=0;   // номер вопроса
@@ -57,7 +62,7 @@ export async function viewPairsGo(){
     counter:()=>`${queue.done}/${queue.N} ${rep()}`, counterShort:()=>queue.rets?`${queue.done}/${queue.N} +${queue.rets}`:"",
     progress:()=>Math.min(1,queue.done/queue.N),
     settings:(root,redraw)=>{ root.innerHTML=SB.hand(base)+SB.enVoice(base)+soundSeg(); bindSeg({},redraw,root); },
-    next:i=>{ at=i; const it=queue.next(i); if(!it) return null; const q=makeQ(it.t,it.c,{cards:[it.x.a,it.x.b]});
+    next:i=>{ at=i; const it=queue.next(i); if(!it) return null; const q=makeQ(it.t,it.c,{cards:[it.x.a,it.x.b],same});
       return Object.assign(q,{it,deck:{cards:[it.x.a,it.x.b]},noMix:true,fbHtml:fbHtml(it.x,it.c)}); },
     onAnswer:(q,ok)=>{ if(!ok){ queue.wrong(q.it,at); base.miss(q.card); } },
     onFinish:res=>renderResult(deck,res,{title:"Что я путаю",again:viewPairsGo})});

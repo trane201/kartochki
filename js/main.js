@@ -5,7 +5,7 @@ import { setStore, setUser, store } from "./state.js";
 import { setLists } from "./stars.js";
 import { loadStats, resetStatsPend, setStats } from "./stats.js";
 import { demoStore, firebaseStore, localProg, moveGuestProgress, setCache } from "./store.js";
-import { APP_VERSION, LS, SW_CHECK_DELAY_MS, SW_RECHECK_MS, app, errText, esc, firebaseConfig } from "./util.js";
+import { APP_VERSION, LS, SW_CHECK_DELAY_MS, SW_RECHECK_MS, SW_RETRIES, SW_RETRY_MS, app, errText, esc, firebaseConfig } from "./util.js";
 
 
 /* ---------- Запуск ---------- */
@@ -14,28 +14,33 @@ installErrHandlers();   // ошибки во время занятия - пла�
 if("serviceWorker" in navigator&&window.isSecureContext) setupSW();
 /* Новая версия сайта: service worker отдаёт файлы из кэша сразу, а свежую версию проверяет в фоне - после запуска
    и при возвращении в приложение спустя время. Скачалась - плашка «обновить»; без нажатия новая версия включится
-   при следующем открытии сайта. Посреди занятия страница сама не перезагружается. */
+   при следующем открытии сайта. Посреди занятия страница сама не перезагружается.
+   Файлы новой версии пришли не все (сайт ещё выкладывается, пропала сеть) - service worker её не сохраняет, сообщает "check-failed",
+   пробуем ещё раз через SW_RETRY_MS, до SW_RETRIES раз; потом - при следующем открытии или возвращении в приложение. */
 function setupSW(){
   const sw=navigator.serviceWorker, had=!!sw.controller;
-  sw.register("sw.js?v="+encodeURIComponent(APP_VERSION)).catch(e=>console.warn("service worker",e));   // новая версия сайта - новый service worker и кэш
   const ask=()=>{ if(sw.controller) sw.controller.postMessage("check"); };
+  const reg=()=>sw.register("sw.js?v="+encodeURIComponent(APP_VERSION)).catch(e=>console.warn("service worker",e));   // новая версия сайта - новый service worker и кэш
+  let tm=0, tries=0; const again=()=>{ clearTimeout(tm); if(tries<SW_RETRIES) tm=setTimeout(()=>{ tries++; reg(); ask(); },SW_RETRY_MS); };
+  reg();
   setTimeout(ask,SW_CHECK_DELAY_MS);
   let hiddenAt=0;
-  document.addEventListener("visibilitychange",()=>{ if(document.hidden) hiddenAt=Date.now(); else if(hiddenAt&&Date.now()-hiddenAt>SW_RECHECK_MS) ask(); });
-  sw.addEventListener("message",e=>{ if(e.data==="update-ready") updateBar(); else if(e.data==="applied") location.reload(); });
+  document.addEventListener("visibilitychange",()=>{ if(document.hidden) hiddenAt=Date.now(); else if(hiddenAt&&Date.now()-hiddenAt>SW_RECHECK_MS){ tries=0; barOff=false; ask(); } });
+  sw.addEventListener("message",e=>{ if(e.data==="update-ready") updateBar(); else if(e.data==="check-failed") again(); else if(e.data==="applied") location.reload(); });
   // установился новый service worker: плашка - только если он новее открытой страницы (после «Обновить» страница уже новая)
   sw.addEventListener("controllerchange",()=>{ if(had&&swVersion()!==APP_VERSION) updateBar(); });
 }
 const swVersion=()=>{ try{ return new URL(navigator.serviceWorker.controller.scriptURL).searchParams.get("v"); }catch{ return null; } };
 // после обновления новая версия новее просмотренной - на главной откроется «Что нового» (onboard.js)
+let barOff=false;   // плашку закрыли - до перезагрузки или возвращения в приложение не показываем
 function updateBar(){
-  if(document.getElementById("upd")) return;
+  if(barOff||document.getElementById("upd")) return;
   const d=document.createElement("div"); d.id="upd"; d.setAttribute("role","status");
   d.innerHTML=`<span>Доступна новая версия</span><button class="btn small primary" id="updgo">Обновить</button><button class="iconb" id="updx" aria-label="Позже" title="Позже - обновится при следующем открытии">×</button>`;
   document.body.appendChild(d);
   d.querySelector("#updgo").onclick=()=>{ runCleanup();   // дописываем прогресс
     const c=navigator.serviceWorker.controller; if(c){ c.postMessage("apply"); setTimeout(()=>location.reload(),1500); } else location.reload(); };
-  d.querySelector("#updx").onclick=()=>d.remove();
+  d.querySelector("#updx").onclick=()=>{ barOff=true; d.remove(); };
 }
 window.addEventListener("hashchange",route);
 document.addEventListener("touchstart",()=>{},{passive:true});   // без этого Safari на iPhone не показывает :active (отклик на нажатие)

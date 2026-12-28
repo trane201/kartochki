@@ -1,4 +1,4 @@
-import { betaOn, byUrgency, deckKinds, dueDay, fsOf, isDue, loadDeck, recentMiss, wordKey } from "./deck.js";
+import { betaOn, byUrgency, copyGroups, deckKinds, dueDay, fsOf, isDue, loadDeck, recentMiss } from "./deck.js";
 import { settings } from "./settings.js";
 import { FSRS_FAMILIAR_S, fsDay, loadFSRS, passedToday } from "./srs.js";
 import { store, user } from "./state.js";
@@ -20,13 +20,12 @@ export const dailyDoneToday=()=>dailyRuns(dayStr(today())).length>0;
 export function dailyStreak(){ let n=0, d=today(); if(!dailyRuns(dayStr(d)).length) d--; while(dailyRuns(dayStr(d)).length){ n++; d--; } return n; }   // день засчитывается один раз
 export const dailyTile=()=>user?`<a class="panel row dailytile" href="#/daily"><span style="flex:1"><b>Ежедневный тест</b>${tipBtn("daily","Что такое ежедневный тест")}${settings.beta?` <span class="badge">бета</span>`:""}<br>
   <span class="muted small">${dailyDoneToday()?`<span style="color:var(--ok-text)">✓ пройден сегодня</span>`:"сегодня ещё не пройден"} · серия: ${plural(dailyStreak(),"день","дня","дней")}</span></span><span class="btn primary">Начать</span></a>`:"";
-/* Одинаковые карточки (тип + термин) из разных наборов - одна карточка в занятии (pick - какая из копий); ответ по ней обновляет расписания у всех
-   копий, иначе они остались бы в счётчике «к повторению» и в «Повторении» */
+/* Одинаковые карточки (тип, термин и хотя бы одно общее значение) из разных наборов - одна карточка в занятии (pick - какая из копий); ответ по ней
+   обновляет расписания у всех копий, иначе они остались бы в счётчике «к повторению» и в «Повторении». Разные значения слова - разные карточки */
 export function uniteCopies(deck,pick=all=>all[0]){
-  const dups=new Map();
-  deck.cards.forEach(c=>{ const k=wordKey(c.kind,c.t); (dups.get(k)||dups.set(k,[]).get(k)).push(c); });
-  deck.cards=[...dups.values()].map(all=>all.length>1?pick(all):all[0]);
-  deck.copies=c=>(dups.get(wordKey(c.kind,c.t))||[]).filter(x=>x!==c);
+  const of=new Map(), groups=copyGroups(deck.cards,deck.isNew); groups.forEach(all=>all.forEach(c=>of.set(c,all)));
+  deck.cards=groups.map(all=>all.length>1?pick(all):all[0]);
+  deck.copies=c=>(of.get(c)||[]).filter(x=>x!==c);
   return Object.assign(deck,deckKinds(deck.cards));
 }
 /* «Повторение» по всем наборам: слово из нескольких наборов - один раз, копия с самым ранним сроком (новая - последней). Звёздочка видна, если отмечена
@@ -38,7 +37,7 @@ export function uniteReview(deck){
   deck.toggleStar=(c,l)=>{ const on=all(c).filter(x=>isStar(x,l)); if(!on.length) return toggleStar(c,l); on.forEach(x=>toggleStar(x,l)); return false; };
   return deck;
 }
-// колода: все свои наборы и все общие наборы администратора; одинаковый иероглиф (термин) из наборов одного типа - одна карточка
+// колода: все свои наборы и все общие наборы администратора; копии одного слова - одна карточка (uniteCopies)
 export async function loadDailyDeck(){
   const [mine,sh]=await Promise.all([mySetsC(),store.demo?[]:sharedSetsC()]);
   const ids=[...new Set([...mine,...sh].map(s=>s.id))]; if(!ids.length) return null;

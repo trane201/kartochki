@@ -14,7 +14,7 @@
 import asyncio, json, os, shutil, statistics, sys, tempfile, time
 os.environ.setdefault("PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS", "1")   # чтобы route() видел запросы service worker'а
 from playwright.async_api import async_playwright
-from helpers import ROOT, STUB, Checks, IPHONE, launch, server
+from helpers import ROOT, STUB, Checks, IPHONE, launch, server, sign
 from settle import next_q
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -56,6 +56,7 @@ def site_copy():
         src = os.path.join(ROOT, f)
         (shutil.copytree if os.path.isdir(src) else shutil.copy)(src, os.path.join(d, f))
     open(os.path.join(d, "config.js"), "w").write(CONFIG)
+    sign(d)
     return d
 
 

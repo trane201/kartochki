@@ -1,5 +1,5 @@
 import { calText } from "../calib.js";
-import { LONG_DAYS, addDue, forecast7, forecastHtml, wordKey } from "../deck.js";
+import { LONG_DAYS, copyGroups, dueCount, forecast7, forecastHtml } from "../deck.js";
 import { pronHtml } from "../hanzi.js";
 import { needAuth } from "../router.js";
 import { setKind } from "../kinds.js";
@@ -36,10 +36,10 @@ export async function viewStats(root){
   const others=(await Promise.all(studying.filter(x=>!ids.has(x.id)).map(x=>getSetC(x.id,true)))).filter(Boolean);
   if(!lv()) return;
   const pm=Object.fromEntries(studying.map(x=>[x.id,x])), t=today();
-  let total=0, known=0, long=0, inSrs=0; const hard=[], due=new Set(), next=new Map();   // due и next (прогноз) - слово из нескольких наборов один раз, как на главной
-  for(const s of [...mine,...others]){ const p=pm[s.id]||{}, kn=new Set(p.known||[]), miss=p.miss||{}, kind=setKind(s); addDue(due,s,p,t);
+  let total=0, known=0, long=0, inSrs=0; const hard=[], due=dueCount([...mine,...others],s=>pm[s.id]||{},t), begun=[];   // due и прогноз (begun - начатые карточки) - копии слова один раз, как на главной
+  for(const s of [...mine,...others]){ const p=pm[s.id]||{}, kn=new Set(p.known||[]), miss=p.miss||{}, kind=setKind(s);
     for(const c of s.cards){ total++; if(kn.has(c.id)) known++; if(!isNewCard(p,c.id)){ inSrs++; if(!settings.beta&&progSm(p,c.id).int>=LONG_DAYS) long++; }
-      if(settings.beta){ const x=progFs(p,c.id), k=wordKey(kind,c.t), y=next.get(k); if(x&&!(y&&y.due<=x.due)) next.set(k,x); if(x&&x.stab>=LONG_DAYS) long++; }
+      if(settings.beta){ const x=progFs(p,c.id); if(!isNewCard(p,c.id)) begun.push({t:c.t,d:c.d,kind,x}); if(x&&x.stab>=LONG_DAYS) long++; }
       if(miss[c.id]) hard.push({c,s,n:miss[c.id]}); } }
   hard.sort((a,b)=>b.n-a.n);
   const days=[...Array(14)].map((_,k)=>t-13+k), vals=days.map(d=>stats.days[dayStr(d)]?.n||0), mx=Math.max(1,...vals);
@@ -50,11 +50,11 @@ export async function viewStats(root){
       <div class="panel tile"><b>${plural(streak(),"день","дня","дней")}</b><span class="muted small">серия занятий подряд</span></div>
       <div class="panel tile"><b>${tdv.n}</b><span class="muted small">ответов сегодня${tdv.n?`, верно ${Math.round(tdv.ok/tdv.n*100)}%`:""}</span></div>
       <div class="panel tile"><b>${week}</b><span class="muted small">ответов за 7 дней</span></div>
-      <div class="panel tile"><b>${due.size}</b><span class="muted small">${settings.beta?"сегодня к повторению (FSRS)":"к повторению сейчас"}</span></div>
+      <div class="panel tile"><b>${due}</b><span class="muted small">${settings.beta?"сегодня к повторению (FSRS)":"к повторению сейчас"}</span></div>
       <div class="panel tile"><b>${known} / ${total}</b><span class="muted small">карточек «знаю»</span></div>
       <div class="panel tile"><b>${long}</b><span class="muted small">в долгой памяти (интервал от 3 недель)</span></div>
     </div>
-    ${settings.beta?`<h2>Прогноз повторений на 7 дней <span class="badge">бета</span></h2><div class="panel">${forecastHtml(forecast7([...next.values()]))}
+    ${settings.beta?`<h2>Прогноз повторений на 7 дней <span class="badge">бета</span></h2><div class="panel">${forecastHtml(forecast7(copyGroups(begun).map(all=>all.map(c=>c.x).filter(Boolean).reduce((a,b)=>a&&a.due<=b.due?a:b,null))))}
       <p class="muted small" id="calib" style="margin:10px 0 0">${esc(calText(stats.cal))}</p></div>`:""}
     ${compareHtml()}
     <h2>Активность за 2 недели</h2>

@@ -1,9 +1,10 @@
 // Офлайн-режим и быстрый запуск: сайт и библиотеки Firebase кэшируются на устройстве.
 // Файлы сайта (APP) отдаются сразу из кэша - страница открывается без ожидания сети. Новую версию service worker
-// проверяет в фоне (сообщение "check" от страницы): скачивает все файлы сайта, и если что-то изменилось -
-// складывает полный комплект в NEXT и сообщает странице ("update-ready" -> плашка «Доступна новая версия - обновить»).
-// Новая версия включается целиком при следующем открытии страницы (или по кнопке «обновить»), а не посреди занятия,
-// и старые файлы не смешиваются с новыми.
+// проверяет в фоне (сообщение "check" от страницы): скачивает files.json (версия и SHA-256 каждого файла), и если файлы сайта
+// другие - складывает полный комплект в NEXT и сообщает странице ("update-ready" -> плашка «Доступна новая версия - обновить»).
+// Комплект сохраняется, только если сошлись суммы всех файлов: пока GitHub Pages выкладывает новую версию, часть файлов приходит
+// старой. Не сошлось - работает прежняя версия, страница повторит проверку ("check-failed", main.js).
+// Новая версия включается целиком при следующем открытии страницы (или по кнопке «обновить»), а не посреди занятия.
 // Версия сайта приходит в адресе: страница регистрирует sw.js?v=APP_VERSION (js/util.js). Новая версия - новый адрес,
 // браузер ставит новый service worker, он кэширует сайт заново в новый кэш, а старые кэши удаляет.
 const VERSION = new URL(location).searchParams.get("v") || "0";
@@ -17,39 +18,78 @@ const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 const KAITI = "./fonts/kaiti/";
 // Модули приложения (js/) - все, включая тренажёры, которые грузятся по требованию:
 // иначе без интернета не открылся бы тренажёр, в который ещё не заходили. Новый модуль - добавить сюда.
-const MODULES = ["./js/answers.js","./js/calib.js","./js/daily.js","./js/beta.js","./js/admin.js", "./js/deck.js", "./js/errors.js", "./js/progfix.js", "./js/feedback.js", "./js/files.js", "./js/backup.js", "./js/conflict.js", "./js/size.js", "./js/import.js", "./js/hanzi.js", "./js/help-texts.js", "./js/tips.js", "./js/kinds.js", "./js/main.js", "./js/mix.js", "./js/onboard.js", "./js/pairs.js", "./js/lesson.js", "./js/trainers/lesson.js", "./js/views/lesson.js", "./js/similar.js",
+const MODULES = ["./js/answers.js","./js/calib.js","./js/daily.js","./js/beta.js","./js/admin.js", "./js/deck.js", "./js/errors.js", "./js/progfix.js", "./js/feedback.js", "./js/files.js", "./js/backup.js", "./js/conflict.js", "./js/size.js", "./js/import.js", "./js/hanzi.js", "./js/help-texts.js", "./js/tips.js", "./js/kinds.js", "./js/main.js", "./js/mix.js", "./js/onboard.js", "./js/pairs.js", "./js/lesson.js", "./js/trainers/lesson.js", "./js/views/lesson.js", "./js/similar.js", "./js/senses.js", "./js/same.js",
   "./js/notes.js", "./js/numbers.js", "./js/phrases.js", "./js/pinyin.js", "./js/quiz.js", "./js/router.js", "./js/saver.js", "./js/settings.js",
   "./js/sfx.js", "./js/srs.js", "./js/stars.js", "./js/starsheet.js", "./js/state.js", "./js/stats.js", "./js/store.js",
   "./js/trainers/basic.js", "./js/trainers/cards.js", "./js/trainers/daily.js", "./js/trainers/endless.js", "./js/trainers/exam.js",
   "./js/trainers/match.js", "./js/trainers/numbers.js", "./js/trainers/pairs.js", "./js/trainers/phrases.js", "./js/trainers/review.js", "./js/tts.js", "./js/ui.js",
   "./js/util.js", "./js/views/editor.js", "./js/views/help.js", "./js/views/home.js", "./js/views/import.js", "./js/views/login.js", "./js/views/pairs.js", "./js/views/rules.js", "./js/views/set.js",
   "./js/views/stats.js"];
-// файлы сайта - одна версия: обновляются только все вместе
-const APP = ["./", "./index.html", "./css/app.css", "./config.js", "./icon-180.png", "./ts-fsrs.umd.js", "./changelog.json", ...MODULES];
-// Всё, без чего сайт не запустится без интернета, сохраняем сразу при установке (банк «Предложений» - тоже: он не в APP,
+// Файлы сайта - одна версия: обновляются только все вместе. Изменился любой из них - пересобрать files.json: python tools/build_files.py
+const LIST = "./files.json";
+const APP = ["./", "./index.html", "./css/app.css", "./config.js", "./icon-180.png", "./ts-fsrs.umd.js", "./changelog.json", LIST, ...MODULES];
+// Библиотеки, банк и первые части шрифта - тоже сразу при установке, но по одному: сайт работает и без них (банк «Предложений» - тоже: он не в APP,
 // но новая версия сайта ставит новый кэш и скачивает его заново)
-const PRECACHE = [...APP, FB + "firebase-app.js", FB + "firebase-auth.js", FB + "firebase-firestore.js",
+const EXTRA = [FB + "firebase-app.js", FB + "firebase-auth.js", FB + "firebase-firestore.js",
   "./data/phrases.json", KAITI + "kaiti.css", KAITI + "kaiti-00.woff2", KAITI + "kaiti-01.woff2", KAITI + "kaiti-02.woff2", KAITI + "kaiti-03.woff2"];
 const APP_URLS = new Set(APP.map(u => new URL(u, location).href));
-// мимо HTTP-кэша браузера (GitHub Pages разрешает хранить файлы 10 минут): условный запрос, без изменений - короткий ответ 304.
-// Годится только для вопроса «изменилось ли что-то»: сеть доставки GitHub Pages (CDN) после публикации ещё до 10 минут может
-// отдавать часть файлов в старом виде, и комплект смешался бы (новая страница настроек со старым модулем).
-const fresh = u => new Request(u, { cache: "no-cache" });
-// Для сохранения в кэш - всегда с сервера: уникальный адрес (?_=метка) мимо CDN и мимо HTTP-кэша браузера.
-// В кэш файл кладётся под обычным адресом.
+// Всегда с сервера: уникальный адрес (?_=метка) мимо сети доставки GitHub Pages (CDN до 10 минут отдаёт старые копии) и мимо
+// HTTP-кэша браузера. В кэш файл кладётся под обычным адресом.
 async function origin(u, stamp) {
   const url = new URL(u, location); url.searchParams.set("_", stamp);
   const r = await fetch(new Request(url, { cache: "no-store" }));
   if (!r.ok) throw new Error(u);
   return r;
 }
+const sum = async r => [...new Uint8Array(await crypto.subtle.digest("SHA-256", await r.clone().arrayBuffer()))].map(x => x.toString(16).padStart(2, "0")).join("");
+/* Файл сайта хранится и отдаётся с «no-cache» вместо «max-age=600» GitHub Pages: иначе после «Обновить» браузер берёт уже загруженные модули из
+   своей памяти, мимо service worker'а, - и новые файлы снова работают вместе со старыми */
+const own = r => r.headers.get("Cache-Control") === "no-cache" ? r : new Response(r.body, { headers: { "Content-Type": r.headers.get("Content-Type") || "", "Cache-Control": "no-cache" } });
+// список файлов с сервера: {text, version, files: {адрес: сумма}}
+async function getList(stamp) {
+  const text = await (await origin(LIST, stamp)).text(), { version, files } = JSON.parse(text);
+  if (!version || !files || !files["./"]) throw new Error(LIST);
+  return { text, version, files };
+}
+// есть ли в кэше name все файлы списка с верными суммами
+async function fits(name, list) {
+  if (!(await caches.has(name))) return false;
+  const c = await caches.open(name);
+  for (const [u, want] of Object.entries(list.files)) { const r = await c.match(u); if (!r || await sum(r) !== want) return false; }
+  return true;
+}
+/* Полный комплект по списку → кэш name. Файл, который уже есть на устройстве с верной суммой, не скачивается. Хотя бы один не скачался или не
+   сошёлся - исключение, и ничего не сохраняется. files.json - последним: кэш без него - неоконченный */
+async function saveSet(name, list, stamp) {
+  const have = await Promise.all((await caches.keys()).filter(k => k.startsWith("kartochki-")).map(k => caches.open(k)));
+  const set = await Promise.all(Object.entries(list.files).map(async ([u, want]) => {
+    for (const c of have) { const r = await c.match(u); if (r && await sum(r) === want) return [u, r]; }
+    const r = await origin(u, stamp); if (await sum(r) !== want) throw new Error("не та версия: " + u);
+    return [u, r]; }));
+  await caches.delete(name);
+  try {
+    const c = await caches.open(name);
+    await Promise.all(set.map(([u, r]) => c.put(u, own(r))));
+    await c.put(LIST, new Response(list.text, { headers: { "Content-Type": "application/json" } }));
+  } catch (e) { await caches.delete(name); throw e; }   // кончилось место
+}
+const tell = async msg => { for (const c of await self.clients.matchAll({ type: "window", includeUncontrolled: true })) c.postMessage(msg); };
 
-self.addEventListener("install", e => {
-  self.skipWaiting();
-  // по одному файлу: если какой-то не скачался, остальные всё равно сохранятся
-  const stamp = Date.now();
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(PRECACHE.map(u => (u.startsWith("http") ? c.add(u) : origin(u, stamp).then(r => c.put(u, r))).catch(() => {})))));
-});
+const OTHER = "на сервере другая версия";
+/* Установка. Тот же адрес (?v=) у работающего service worker'а - изменился только код sw.js, а файлы этой версии уже есть и, возможно, открыты:
+   их не трогаем, новую версию найдёт check(). Иначе нужен полный комплект своей версии: не сошёлся - установка не удалась, работает прежний
+   service worker со своим кэшем, страница попробует ещё раз (main.js). На сервере уже другая версия - пробовать незачем: её найдёт check() */
+async function install() {
+  const live = self.registration.active, stamp = Date.now();
+  if (live && live.scriptURL === location.href && await (await caches.open(CACHE)).match("./")) return;
+  try {
+    const list = await getList(stamp); if (list.version !== VERSION) throw new Error(OTHER);
+    await saveSet(CACHE, list, stamp);
+  } catch (e) { if (e.message !== OTHER) await tell("check-failed"); throw e; }
+  const c = await caches.open(CACHE);
+  await Promise.all(EXTRA.map(async u => { if (!(await c.match(u))) await (u.startsWith("http") ? c.add(u) : origin(u, stamp).then(r => c.put(u, r))); }).map(p => p.catch(() => {})));
+}
+self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(install()); });
 
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys()
@@ -61,51 +101,41 @@ self.addEventListener("activate", e => {
 async function applyNext() {
   if (!(await caches.has(NEXT))) return false;
   const next = await caches.open(NEXT), live = await caches.open(CACHE);
+  // без files.json - неоконченный комплект или скачанный прежним service worker'ом (до 3.4 суммы не проверялись)
+  if (!(await next.match(LIST))) { await caches.delete(NEXT); return false; }
   const reqs = await next.keys();
   await Promise.all(reqs.map(async r => live.put(r, await next.match(r))));
   await caches.delete(NEXT);
   return true;
 }
 
-// проверка новой версии: все файлы сайта - условными запросами; изменилось хоть что-то (или какого-то файла нет в кэше) -
-// полный комплект заново с сервера (origin, мимо CDN) в NEXT. Ни один файл не попадает в текущий кэш по отдельности.
+// проверка новой версии: файлы в текущем кэше не такие, как в files.json на сервере, - полный комплект в NEXT.
+// Ни один файл не попадает в текущий кэш по отдельности. Не вышло (выкладка не закончена, нет сети) - false: страница спросит ещё раз
 let checking = null;
 function check() {
   return checking ||= (async () => {
-    const got = await Promise.all(APP.map(async u => { const r = await fetch(fresh(u)); if (!r.ok) throw new Error(u); return [u, r]; }));
-    const live = await caches.open(CACHE);
-    let changed = false;
-    for (const [u, r] of got) {
-      const old = await live.match(u);
-      if (!old || await old.text() !== await r.text()) { changed = true; break; }
-    }
-    if (!changed) return;
-    const stamp = Date.now();
-    const set = await Promise.all(APP.map(async u => [u, await origin(u, stamp)]));
-    // CDN мог отдать старую копию, а в кэше уже новая - тогда обновлять нечего
-    let same = true;
-    for (const [u, r] of set) { const old = await live.match(u); if (!old || await old.text() !== await r.clone().text()) { same = false; break; } }
-    if (same) return;
-    await caches.delete(NEXT);
-    const next = await caches.open(NEXT);
-    await Promise.all(set.map(([u, r]) => next.put(u, r)));
-    for (const c of await self.clients.matchAll({ type: "window" })) c.postMessage("update-ready");
-  })().catch(() => {}).finally(() => { checking = null; });
+    const stamp = Date.now(), list = await getList(stamp);
+    if (await fits(CACHE, list)) { await caches.delete(NEXT); return true; }
+    if (!(await (await caches.open(CACHE)).match("./"))) { await saveSet(CACHE, list, stamp); return true; }   // система стёрла кэш: восстанавливаем, обновлять нечего
+    if (!(await fits(NEXT, list))) await saveSet(NEXT, list, stamp);
+    await tell("update-ready"); return true;
+  })().catch(() => false).finally(() => { checking = null; });
 }
 
 self.addEventListener("message", e => {
-  if (e.data === "check") e.waitUntil(check());
-  else if (e.data === "apply") e.waitUntil(applyNext().then(() => e.source && e.source.postMessage("applied")));
+  if (e.data === "check") e.waitUntil(check().then(ok => { if (!ok && e.source) e.source.postMessage("check-failed"); }));
+  else if (e.data === "apply") e.waitUntil(applyNext().then(ok => ok || check().then(applyNext)).then(() => e.source && e.source.postMessage("applied")));
 });
 
-// из кэша; нет в кэше - из сети с сохранением; без сети - страница вместо страницы, остальное - ошибка
-async function fromCache(req, refresh) {
+// из кэша; нет в кэше - из сети с сохранением; без сети - страница вместо страницы, остальное - ошибка.
+// Файл сайта (site) по отдельности не сохраняется: он мог быть уже другой версии
+async function fromCache(req, refresh, site) {
   const c = await caches.open(CACHE);
   const hit = await c.match(req, { ignoreSearch: true });
-  const net = () => fetch(req).then(res => { if (res.ok) c.put(req, res.clone()); return res; });
-  if (hit) { if (refresh) net().catch(() => {}); return hit; }
+  const net = () => fetch(req).then(res => { if (res.ok && !site) c.put(req, res.clone()); return res; });
+  if (hit) { if (refresh) net().catch(() => {}); return site ? own(hit) : hit; }
   return net().catch(async () => {
-    if (req.mode === "navigate") { const r = await c.match("./"); if (r) return r; }
+    if (req.mode === "navigate") { const r = await c.match("./"); if (r) return own(r); }
     return new Response("", { status: 504, statusText: "Offline" });
   });
 }
@@ -118,8 +148,8 @@ self.addEventListener("fetch", e => {
   if (url.origin === location.origin) {
     if (url.pathname.includes("/fonts/kaiti/")) e.respondWith(fromCache(req, false));              // части шрифта не меняются
     else if (url.pathname.includes("/lib/")) e.respondWith(fromCache(req, false));             // библиотеки импорта (Excel .xls, Anki .apkg): грузятся при первом выборе файла, дальше - из кэша, без сети
-    else if (req.mode === "navigate" && APP_URLS.has(url.origin + url.pathname)) e.respondWith(applyNext().catch(() => {}).then(() => fromCache(new Request("./"), false)));
-    else if (APP_URLS.has(url.origin + url.pathname)) e.respondWith(fromCache(req, false));     // версия сайта обновляется целиком (check)
+    else if (req.mode === "navigate" && APP_URLS.has(url.origin + url.pathname)) e.respondWith(applyNext().catch(() => {}).then(() => fromCache(new Request("./"), false, true)));
+    else if (APP_URLS.has(url.origin + url.pathname) || /\/(js|css)\/[^?]*$/.test(url.pathname)) e.respondWith(fromCache(req, false, true));     // версия сайта обновляется целиком (check)
     else e.respondWith(fromCache(req, true));   // остальное (hanzi.json, xlsx и др.): из кэша, в фоне - свежая копия
   } else if (url.hostname === "www.gstatic.com" && url.pathname.startsWith("/firebasejs/")) {
     // версия библиотеки зашита в адрес, поэтому можно брать из кэша

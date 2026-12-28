@@ -9,6 +9,7 @@ paths:
 - `index.html` - Каркас: шапка, `<main id="app">`, подключение `config.js`, встроенный скрипт, `css/app.css` (именно после скрипта - иначе стили задерживают загрузку Firebase), `js/main.js` и `modulepreload` модулей первого экрана. Встроенный скрипт сразу начинает качать модули Firebase с gstatic (`modulepreload`, версия = `FB_VERSION`) и открывает соединения с googleapis (`preconnect`) - только при настоящем ключе.
 - `css/app.css` - Все стили (темы через переменные `--…`, тёмная - `prefers-color-scheme`).
 - `js/` - Код приложения - ES-модули, см. «Модули».
+- `files.json` - версия и суммы файлов сайта для service worker (`tools/build_files.py`), см. `offline.md`.
 - `config.js` - `window.FIREBASE_CONFIG` - настройки Firebase. Ключ публичный по замыслу Firebase, не секрет. Не удалять и не переименовывать.
 - `fonts/kaiti/` - Шрифт кайшу AR PL KaitiM GB (Arphic Public License, `ARPHICPL.TXT`, `README.md`): 46 частей `kaiti-NN.woff2` + `kaiti.css` с `unicode-range`. Собирается `tools/build_kaiti.py`.
 - `docs/font-samples/` - Образец «печатный - кайшу» (`kaiti-sample*.png`) и страница проверки загрузки шрифта `kaiti-test.html` (открыть на iPhone).
@@ -31,6 +32,8 @@ paths:
 | `settings.js` | `settings` (localStorage `kartochki_settings`), `saveSettings`, `nOpts()`, загрузка шрифта прописи. |
 | `kinds.js` | Тип набора: `setKind`/`setVoice` (с учётом старых значений `lang`), `detectKind` (автоподсказка по терминам), `labels(kind)` - подписи полей, `kindName`, `kindTts`, `LANG_LIST`, `KINDS`. |
 | `pinyin.js` | Тоны, цвета, `pinyinKey`, сравнение ответов (`answerMatches`, английское `enMatch`); `pHtml(c)` - транскрипция по типу карточки; разбор тонов и варианты для «Тонов» (`toneable`, `toneOptions`). |
+| `senses.js` | Значения перевода и чтения пиньиня: `senses`, `senseMatcher`, `pinMatcher`, `sameSense`, `sounds`, `sameMeaning` - см. `kinds.md`. Первый экран (счётчик на главной). |
+| `same.js` | Другие карточки того же слова и с тем же переводом во всех наборах: указатель `Index`, `warmSame`, `wrongFor` - см. `quiz.md`. |
 | `tts.js` | Озвучка: голоса, `speak`, `spkBtn`, `autoSay`, `voiceOk`, `canHear`, `sfxEnd`/`setSfxEnd`. |
 | `sfx.js` | Звуки ответа (`sfx`, `wakeActx`). |
 | `hanzi.js` | Вывод иероглифа `hz()`, пропись (`hwBtn`, `setHwMode`), разбор иероглифов (`hanzi.json`). |

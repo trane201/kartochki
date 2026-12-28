@@ -3,7 +3,8 @@
    «Вы написали»). Пары перепутанных слов - pairs.js, раздел «Что я путаю». */
 import { reportErr } from "./errors.js";
 import { kindCards } from "./deck.js";
-import { answerMatches, enMatch, enNorm, isPinyin, normAns, pHtml, pinyinKey } from "./pinyin.js";
+import { answerMatches, enMatch, enNorm, isPinyin, normAns, pHtml } from "./pinyin.js";
+import { pinMatcher, senseMatcher } from "./senses.js";
 import { isZhCard } from "./hanzi.js";
 import { savePair } from "./pairs.js";
 import { spkBtn } from "./tts.js";
@@ -20,9 +21,9 @@ const parts=(v,norm)=>[norm(v),...String(v).split(/[;,/]/).map(norm)].filter(Boo
 function keys(x){ let k=KEYS.get(x); if(!k) KEYS.set(x,k={}); return k; }
 // насколько введённое подходит карточке x: 2 - точно, 1 - с опечаткой или без тонов, 0 - нет
 function matcher(q,given,tones){
-  if(q.dir==="tp"&&isZhCard(q.card)&&isPinyin(q.ans)){ const g1=pinyinKey(given,true), g0=pinyinKey(given,false), own0=pinyinKey(q.card.p,false);
-    return x=>{ if(!x.p) return 0; const k=keys(x); k.p1??=pinyinKey(x.p,true); k.p0??=pinyinKey(x.p,false);
-      return tones&&k.p1===g1||!tones&&k.p0===g0?2:k.p0===g0&&g0!==own0?1:0; }; }
+  if(q.dir==="tp"&&isZhCard(q.card)&&isPinyin(q.ans)){ const exact=pinMatcher(given,tones), loose=pinMatcher(given,false), own=loose(q.card);
+    return x=>!x.p?0:exact(x)?2:!own&&loose(x)?1:0; }
+  if(q.field==="d"){ const fit=senseMatcher(given,q.card.kind); return x=>{ const m=fit([x]); return m?m==="typo"?1:2:0; }; }
   const f=q.field, en=f==="t"&&q.card.kind==="en", norm=en?enNorm:f==="p"?v=>normAns(String(v).replace(/[[\]/ˈˌ]/g," ")):normAns, g=norm(given), match=en?enMatch:answerMatches;
   return x=>{ if(!x[f]) return 0; const k=keys(x); k[f]??=parts(x[f],norm); return !g?0:k[f].includes(g)?2:match(given,x[f])?1:0; };
 }
@@ -40,7 +41,7 @@ export function findMix(q,given,deck,tones,show,asked=[[q,given]]){
     if(all.length===1&&hits.some(h=>h.best.length)&&!off&&!q.other) undo=savePair(q.card,found[0],q.kind==="write"); };
   let step;
   if(q.other) step=()=>{ hits[0].best=q.other(given)||[]; end(); };   // «Числа» и «Предложения» знают сами, что означает вариант
-  else if(q.kind==="choice"){ const f=FIELD[q.type]; step=()=>{ kindCards(deck,q.card).forEach(x=>{ if(x[f]===given) add(hits[0].best,x); }); end(); }; }
+  else if(q.kind==="choice"){ const f=FIELD[q.type]; step=()=>{ (q.far||kindCards(deck,q.card)).forEach(x=>{ if(x[f]===given) add(hits[0].best,x); }); end(); }; }
   else { const cards=kindCards(deck,q.card), fits=asked.map(([p,v])=>matcher(p,v,tones));
     step=()=>{ for(const to=Math.min(i+PART,cards.length);i<to;i++)fits.forEach((fit,k)=>{ const r=fit(cards[i]); if(r) add(r===2?hits[k].best:hits[k].loose,cards[i]); }); if(i>=cards.length) end(); }; }
   const run=()=>{ try{ if(!found) step(); if(!found) return void setTimeout(run,0); show&&show(found); }catch(e){ found||=[]; reportErr(e,"что означает ответ"); } };
