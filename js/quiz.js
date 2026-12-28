@@ -71,10 +71,10 @@ export function pickWrong(pool,c,field,deck,k,first=[]){
 export const Q_FIELD={td:"d",dt:"t",tp:"p",lt:"t",ld:"d",pt:"p"};
 export const enoughOpts=(deck,t)=>!Q_FIELD[t]||new Set(deck.cards.map(c=>c[Q_FIELD[t]]).filter(Boolean)).size>=2;
 /* Неправильные варианты вопроса type: значения поля field у карточек, чей ответ точно неверный (same.js), и среди них - с которыми c путают.
-   Возвращает {wrong - варианты, rivals - карточки} */
+   Возвращает {wrong - варианты, rivals - карточки пар, cards - откуда варианты, far - они же, если из других наборов} */
 function wrongOpts(type,c,field,deck){
-  const {cards,fit,far}=wrongCards(deck,c,type), rivals=rivalsOf(deck,c,type).filter(fit), from=far?{cards}:deck;
-  return {rivals,wrong:pickWrong([...new Set(cards.map(x=>x[field]).filter(v=>v&&v!==c[field]))],c,field,from,nOpts()-1,rivals)}; }
+  const {cards,fit,far}=wrongCards(deck,c,type,field), rivals=rivalsOf(deck,c,type).filter(fit), from=far?{cards}:deck;
+  return {rivals,cards,far:far&&cards,wrong:pickWrong([...new Set(cards.map(x=>x[field]))],c,field,from,nOpts()-1,rivals)}; }
 // c - карточка (тип набора): пиньинь раскрашивается только у китайского, крупно - короткие иероглифы
 export const fieldHtml=(f,v,c)=>f==="p"?pHtml(c||{},v):f==="t"?`<span class="${[...v].length<=3&&isZhCard(c)?"big-opt":""}">${hz(v,c&&c.kind)}</span>`:esc(v);
 /* Вопрос по карточке c. Вид вопроса (ключ QT) → своя функция; x - общее для всех видов: подписи полей, настройки, «экзамен» */
@@ -82,9 +82,13 @@ export function makeQ(type,c,deck,o={}){
   if(QT[type]&&QT[type].num) return makeNumQ(type,c);
   const ex=!!o.exam, x={ex,showPron:ex?false:settings.showPron,sayAsk:ex?true:settings.sayAsk,L:labels(c.kind),zh:isZhCard(c)};
   if(type==="tone") return toneQ(type,c,x);
-  if(type==="pt") return pinyinToTermQ(type,c,deck,x);
   if(QT[type]&&QT[type].kind==="recall") return recallQ(type,c,x);
-  return CHOICE_FIELD[type]?choiceQ(type,c,deck,x):QT[type]&&QT[type].two?twoQ(type,c,x):writeQ(type,c,x);
+  const choice=t=>(t==="pt"?pinyinToTermQ:choiceQ)(t,c,deck,x);
+  if(Q_FIELD[type]){ const q=choice(type); if(q.options.length>1) return q;
+    // все остальные варианты тоже верны (набор из синонимов) - другой вид вопроса, а если и он не подходит - ввод
+    for(const t of Object.keys(Q_FIELD)) if(t!==type&&QT[t].need(c)){ const y=choice(t); if(y.options.length>1) return y; }
+    return writeQ("wtd",c,x); }
+  return QT[type]&&QT[type].two?twoQ(type,c,x):writeQ(type,c,x);
 }
 const CHOICE_FIELD={td:"d",dt:"t",tp:"p",lt:"t",ld:"d"};   // что в вариантах ответа
 const termHtml=(c,withP)=>`<div${termCls(c.t)}>${hz(c.t,c.kind)}</div>${withP?pronHtml(c):""}`;
@@ -95,8 +99,8 @@ function toneQ(type,c,{ex}){
 }
 // пиньинь → иероглиф: под вариантами пиньинь не показываем и до ответа не озвучиваем
 function pinyinToTermQ(type,c,deck,{ex,L,zh}){
-  const {rivals,wrong}=wrongOpts(type,c,"t",deck);   // без слов, которые читаются так же
-  return {type,kind:"choice",card:c,rivals,head:L.P,prompt:"Выберите "+L.t,askHtml:`<div class="pybig">${pHtml(c)}</div>`,
+  const {rivals,wrong,far}=wrongOpts(type,c,"t",deck);   // без слов, которые читаются так же
+  return {type,kind:"choice",card:c,rivals,far,head:L.P,prompt:"Выберите "+L.t,askHtml:`<div class="pybig">${pHtml(c)}</div>`,
     ans:c.t,options:shuffle([c.t,...wrong]),optHtml:v=>zh?hzPy(fieldHtml("t",v,c),"",false):fieldHtml("t",v,c),say:ex?"none":"after",ansHtml:fieldHtml("t",c.t,c)};
 }
 // «вспомни сам»: показан иероглиф, перевод или звук; ответ - после «Показать»
@@ -108,13 +112,12 @@ function recallQ(type,c,{L,zh}){
 }
 function choiceQ(type,c,deck,{ex,showPron,sayAsk,L,zh}){
   const field=CHOICE_FIELD[type], listen=type==="lt"||type==="ld";
-  const same=kindCards(deck,c);   // варианты - только из наборов того же типа и языка
-  const ans=c[field], {rivals,wrong}=wrongOpts(type,c,field,deck);
+  const ans=c[field], {rivals,wrong,cards,far}=wrongOpts(type,c,field,deck);
   // иероглиф в варианте - в одну строку (hzPy), пиньинь под ним - только в «перевод → иероглиф» с «показывать пиньинь»
   const optHtml=v=>{ if(field!=="t"||!zh) return fieldHtml(field,v,c);
-    if(type==="dt"&&showPron){ const pc=same.find(x=>x.t===v&&x.p); return hzPy(fieldHtml("t",v,c),pc?pHtml(pc):""); }
+    if(type==="dt"&&showPron){ const pc=v===c.t?c:cards.find(x=>x.t===v&&x.p); return hzPy(fieldHtml("t",v,c),pc&&pc.p?pHtml(pc):""); }
     return hzPy(fieldHtml("t",v,c),"",false); };
-  return {type,kind:"choice",card:c,rivals,head:listen?"Прослушайте":type==="dt"?L.D:L.T,
+  return {type,kind:"choice",card:c,rivals,far,head:listen?"Прослушайте":type==="dt"?L.D:L.T,
     prompt:listen?(type==="lt"?"Что прозвучало?":"Что означает услышанное слово?"):"Выберите "+{td:L.d,dt:L.t,tp:L.pa}[type],
     askHtml:listen?"":type==="dt"?esc(c.d):termHtml(c,type==="td"&&showPron),ans,options:shuffle([ans,...wrong]),optHtml,
     say:choiceSay(type,ex,sayAsk),ansHtml:fieldHtml(field,ans,c)};

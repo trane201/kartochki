@@ -29,8 +29,10 @@ FB = "(()=>{const f=document.querySelector('#fb>.fb');return {h:f.querySelector(
 
 def data(t, prog=False):
     d = {"sets/mine": sset("Мой", MINE, "zh"), "sets/given": sset("Выданный", GIVEN, "zh", ownerId="admin", shared=True), "sets/hid": sset("Не выданный", HIDDEN, "zh", ownerId="admin", shared=True),
-         f"access/{U}": {"sets": ["given"]}, f"users/{U}/meta/prefs": {"welcomeSeen": True, "seenVersion": "999"}}
-    if prog: d[f"users/{U}/progress/mine"] = progress(t, {"w": (-1, None), "m": (-2, None), "r0": (0, None)}); d[f"users/{U}/progress/given"] = progress(t, {"w": (-3, None), "m": (-1, None), "l": (5, None)})
+         "sets/bridge": sset("Мост", [card("b", "王", "wáng", "Ван; государь")], "zh", ownerId="admin", shared=True), f"access/{U}": {"sets": ["given", "bridge"]}, f"users/{U}/meta/prefs": {"welcomeSeen": True, "seenVersion": "999"}}
+    if prog:   # и 40 изученных слов, чтобы вопросы в тесте не повторялись
+        d[f"users/{U}/progress/more"] = progress(t, {f"n{k}": (30, None) for k in range(40)})
+        d["sets/more"] = sset("Ещё", [card(f"n{k}", f"слово{k}", "", f"перевод {k}") for k in range(40)], "zh"); d[f"users/{U}/progress/mine"] = progress(t, {"w": (-1, None), "m": (-2, None), "r0": (0, None)}); d[f"users/{U}/progress/given"] = progress(t, {"w": (-3, None), "m": (-1, None), "l": (5, None)})
     return d
 
 
@@ -86,10 +88,11 @@ async def part_counts(b, url, t):
     """К повторению: 王 «Ван», 王 «государь» (разные), 人 в двух наборах (одна), 狗 - итого 4."""
     for beta in (False, True):
         tag = "научный" if beta else "обычный"; ctx, pg = await device(b, url, data(t, True), user=A, settings={"beta": beta}); await go(pg, url, "#/", ".setcard")
+        # в наборе «Мост» 王 «Ван; государь» ещё не начато - числа от этого не меняются
         check("4 карточки ждут повторения" in await pg.inner_text("main"), f"{tag}: на главной 4")
         await go(pg, url, "#/stats", ".tiles"); tile = await pg.evaluate("[...document.querySelectorAll('.tile')].find(x=>x.innerText.includes('к повторению')).querySelector('b').innerText"); check(tile == "4", f"{tag}: в «Статистике» {tile}")
         if beta: check(await pg.evaluate("document.querySelector('.fc b').innerText") == "4", "научный: прогноз на сегодня - 4")
-        await go(pg, url, "#/daily", "#go"); rows = dict(await pg.evaluate(ROWS)); check(rows["Пора повторить"] == 4 or sum(rows.values()) >= 30, f"{tag}: состав теста {rows}")
+        await go(pg, url, "#/daily", "#go"); rows = dict(await pg.evaluate(ROWS)); check(rows["Пора повторить"] == 4, f"{tag}: состав теста {rows}")
         due = await pg.evaluate("import('./js/daily.js').then(async m=>{const k=await import('./js/deck.js'), d=await m.loadDailyDeck();return d.cards.filter(c=>k.isDue(d,c)||d.copies(c).some(x=>k.isDue(d,x))).length})"); check(due == 4, f"{tag}: просроченных слов в тесте {due}")
         await go(pg, url, "#/study/all/review", "#go"); check("К повторению сегодня: 4" in await pg.inner_text(".panel"), f"{tag}: в «Повторении» 4"); await pg.click("#go"); seen = []
         while await pg.query_selector("#sh"):

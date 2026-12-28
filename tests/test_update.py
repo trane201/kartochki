@@ -5,6 +5,7 @@
 2. first: первый заход во время выкладки - ничего не сохраняется, сайт работает из сети; потом service worker ставится сам, и сайт открывается без сети.
 3. from33: обновление с версии 3.3 (её sw.js - tests/fixtures/sw-3.3.js, без сумм): во время выкладки и после того, как смесь уже сохранилась.
 4. evicted: система стёрла кэш - он восстанавливается без плашки.
+5. repeat: закрытая «×» плашка не возвращается, даже если на сервере уже следующая версия; повторов проверки не больше SW_RETRIES.
 
     python tests/test_update.py [часть…]
 """
@@ -19,6 +20,7 @@ RETRY = 1500                      # вместо двух минут
 LATE = "js/kinds.js"              # этот файл приходит последним (так было: новый quiz.js со старым kinds.js)
 MARK = "const o={}; for(const u of ['js/main.js','js/quiz.js','js/kinds.js','js/util.js','css/app.css','js/trainers/basic.js']) o[u]=((await (await fetch(u)).text()).match(/версия-[\\d.]+(?!.*версия-)/s)||['нет'])[0]; return [...new Set(Object.values(o))];"
 SERVED = "(async()=>{" + MARK + "})()"   # каких версий файлы получает страница: должна быть одна
+LOADED = "import('/js/util.js').then(m=>m.APP_VERSION)"   # какой модуль работает на странице: после «Обновить» браузер брал прежний из своей памяти
 SW_V = "navigator.serviceWorker.controller&&new URL(navigator.serviceWorker.controller.scriptURL).searchParams.get('v')"
 
 
@@ -85,7 +87,7 @@ async def part_check(p):
                 if how != "старый": os.rename(away, late)
                 rest(); await pg.wait_for_selector("#upd", timeout=15000)
                 check(await pg.evaluate(SERVED) == ["версия-7.1"], f"{how}: файл выложен - плашка появилась сама, до нажатия работает прежняя версия")
-                await update(pg); check(await until(pg, SW_V, "7.2") == "7.2" and await until(pg, KEYS, ["kartochki-7.2"]) == ["kartochki-7.2"] and await pg.evaluate(SERVED) == ["версия-7.2"], f"{how}: «Обновить» включает 7.2 целиком {await pg.evaluate(SERVED)}")
+                await update(pg); check(await until(pg, SW_V, "7.2") == "7.2" and await until(pg, KEYS, ["kartochki-7.2"]) == ["kartochki-7.2"] and await pg.evaluate(SERVED) == ["версия-7.2"] and await pg.evaluate(LOADED) == "7.2", f"{how}: «Обновить» включает 7.2 целиком {await pg.evaluate(SERVED)}")
                 await pg.evaluate(ask); await pg.wait_for_timeout(1000); check(not await pg.query_selector("#upd"), f"{how}: плашка больше не появляется")
                 await ctx.set_offline(True); await reload(pg); check(await pg.evaluate(SERVED) == ["версия-7.2"] and not pg.errs, f"{how}: новая версия работает без сети {pg.errs[:1]}"); await b.close()
         finally: shutil.rmtree(d, ignore_errors=True)
@@ -137,7 +139,21 @@ async def part_evicted(p):
     finally: shutil.rmtree(d, ignore_errors=True)
 
 
-PARTS = {"check": part_check, "first": part_first, "from33": part_from33, "evicted": part_evicted}
+async def part_repeat(p):
+    d = site_copy(); release(d, "7.1")
+    try:
+        with server(d) as url:
+            b, ctx, pg = await site(p, d, url); await until(pg, SW_V, "7.1"); release(d, "7.2"); await pg.evaluate(ask); await pg.wait_for_selector("#upd", timeout=15000)
+            release(d, "7.3"); await update(pg); check(await pg.evaluate(SERVED) == ["версия-7.2"], "два выпуска подряд: включилась скачанная 7.2"); check(await pg.evaluate(LOADED) == "7.2", "работают модули 7.2"); await pg.wait_for_selector("#upd", timeout=15000)   # 7.3 нашла проверка через 4 с
+            check(await pg.evaluate(SW_V) == "7.1", "service worker 7.2 не ставится: на сервере уже 7.3"); await pg.click("#updx"); await pg.wait_for_timeout(RETRY * 2 + 800); check(not await pg.query_selector("#upd"), "плашка после «×» не возвращается")
+            await reload(pg); check(await until(pg, SW_V, "7.3") == "7.3" and await pg.evaluate(SERVED) == ["версия-7.3"], "при следующем открытии - 7.3 целиком")
+            rest = release(d, "7.4", [LATE]); await pg.evaluate("window.__f=0;navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='check-failed')window.__f++})"); await pg.evaluate(ask)
+            await pg.wait_for_timeout(RETRY * 8 + 4000); n = await pg.evaluate("window.__f"); check(3 <= n <= 7, f"выкладка застряла: повторов не больше пяти подряд ({n})")
+            rest(); await reload(pg); await pg.wait_for_selector("#upd", timeout=15000); await update(pg); check(await until(pg, SW_V, "7.4") == "7.4" and await pg.evaluate(SERVED) == ["версия-7.4"] and await pg.evaluate(LOADED) == "7.4" and not pg.errs, f"при следующем открытии проверка идёт снова, 7.4 включилась {await pg.evaluate(SW_V)} {await pg.evaluate(SERVED)} {await pg.evaluate(LOADED)} {pg.errs[:1]}"); await b.close()
+    finally: shutil.rmtree(d, ignore_errors=True)
+
+
+PARTS = {"check": part_check, "first": part_first, "from33": part_from33, "evicted": part_evicted, "repeat": part_repeat}
 
 
 async def main(names):

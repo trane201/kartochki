@@ -17,7 +17,7 @@ test("список значений: скобки, пометки части р�
 });
 test("перевод: примеры владельца", () => {
   yes("сущ. человек", "Человек"); yes("част. вопросительная частица", "Вопросительная частица"); for (const x of ["Одноклассник", "сокурсник", "товарищ", "товарищ (по учебе)", "сокурсник, одноклассник", "товарищ; одноклассник / сокурсник"]) yes("сущ. одноклассник, сокурсник, товарищ (по учебе)", x);
-  yes("кто, чей", "чей, кто"); yes("кто, чей", "кто"); yes("сущ. человек", "сущ. человек"); yes("сущ. человек", "сущ человек"); yes("ёлка", "елка"); yes("сущ.", "сущ"); yes("(вежливо)", "вежливо"); assert.match(ask("wtd", zh("人", "rén", "сущ. человек"), "челавек").note, /опечаткой/);
+  yes("кто, чей", "чей, кто"); yes("кто, чей", "кто"); yes("сущ. человек", "сущ. человек"); yes("сущ. человек", "сущ человек"); yes("сущ. одноклассник, гл. труд", "гл труд"); nope("сущ., гл. труд", "сущ"); yes("ёлка", "елка"); yes("сущ.", "сущ"); yes("(вежливо)", "вежливо"); assert.match(ask("wtd", zh("人", "rén", "сущ. человек"), "челавек").note, /опечаткой/);
 });
 test("перевод: неверное не засчитывается", () => {
   nope("сущ. человек", "собака"); nope("сущ. человек", "сущ"); nope("сущ. человек", "сущ."); nope("кто, чей", "кто, что"); nope("кто, чей", "чей, кто, где"); nope("сущ. одноклассник, сокурсник", "одноклассник, учитель"); nope("товарищ (по учебе, работе)", "работе"); nope("товарищ (по учебе)", "по учебе");
@@ -70,7 +70,15 @@ test("вопросы с выбором: пара из «Что я путаю» �
   const king = zh("国君", "guójūn", "государь"), a = zh("他", "tā", "он"), b = zh("她", "tā", "она"), sets = cards => [{ id: "s", lang: "zh", cards }];
   assert.deepEqual(T.pairTypes({ a: van, b: king }).sort(), ["dt", "lt", "td"].filter(t => Q.QT[t].need(van)).sort()); const r = T.pairRules(sets([van, king, { ...lord }])).types({ a: van, b: king }); assert.ok(!r.includes("td") && !r.includes("dt"), "у 王 в другом наборе - то же значение");
   assert.ok(T.pairRules(sets([a, b])).types({ a, b }).includes("td"));
-  const s1 = zh("大夫", "dàifu", "врач"), s2 = zh("医生", "yīshēng", "врач, доктор"), q = Q.makeQ("td", s1, wide([s1, s2], [s1, s2, ...rest])); assert.ok(q.options.length > 2 && !q.options.includes(s2.d), "варианты - из остальных наборов"); assert.deepEqual(Q.makeQ("td", s1, { cards: [s1, s2] }).options, ["врач"]);
+  const s1 = zh("大夫", "dàifu", "врач"), s2 = zh("医生", "yīshēng", "врач, доктор"), q = Q.makeQ("td", s1, wide([s1, s2], [s1, s2, ...rest])); assert.ok(q.options.length > 2 && !q.options.includes(s2.d), "варианты - из остальных наборов"); 
+  // других наборов нет: не вопрос из одного варианта, а другой вид или ввод
+  const small = cards => ["td", "dt", "tp", "pt", "lt", "ld"].forEach(ty => cards.forEach(c => { if (!Q.QT[ty].need(c)) return; const y = Q.makeQ(ty, c, { cards }); assert.ok(y.kind === "write" || y.options.length > 1, `${ty} ${c.t}`); }));
+  small([s1, s2]); small([van, lord]); small([en("big", "", "большой"), en("large", "", "большой")]); const noP = zh("行", "", "ладно"), sh = ["是", "事", "试"].map(x => zh(x, "shì", "зн" + x)); small([...sh, noP]);
+  assert.ok(Q.makeQ("tp", sh[0], wide([...sh, noP], [...sh, noP, ...rest])).options.length > 2, "карточка без пиньиня вариантом не считается");
+  const far = Q.makeQ("dt", s1, wide([s1, s2], [s1, s2, ...rest])); S.settings.showPron = true; for (const o of far.options) if (o !== s1.t) assert.match(far.optHtml(o), /[āáǎàēéěèīíǐìōóǒòūúǔù]/, "пиньинь - у всех вариантов");
+});
+test("перевод - иероглиф: под верным вариантом - его пиньинь, а не другой карточки того же слова", () => {
+  S.settings.showPron = true; const q = Q.makeQ("dt", grow, { cards: [long, grow, ...rest] }), h = q.optHtml("长"); assert.match(h, /zhǎng/); assert.ok(!/cháng/.test(h));
 });
 test("похожие слова: «сущ.» - не общее слово; «Вы написали» находит по одному из чтений и значений", async () => {
   assert.equal(SIM.simScore(zh("人", "rén", "сущ. человек"), zh("书", "shū", "сущ. книга")), 0); assert.ok(SIM.simScore(zh("人", "rén", "сущ. человек"), zh("者", "zhě", "суф. человек")) >= 2); assert.ok(!P.sameSound(zh("人", "rén", "a"), zh("书", "shū", "b"))); assert.ok(P.sameSound(zh("谁", "shéi / shuí", "a"), zh("X", "shuí", "b")));

@@ -41,7 +41,7 @@ export function findMix(q,given,deck,tones,show,asked=[[q,given]]){
     if(all.length===1&&hits.some(h=>h.best.length)&&!off&&!q.other) undo=savePair(q.card,found[0],q.kind==="write"); };
   let step;
   if(q.other) step=()=>{ hits[0].best=q.other(given)||[]; end(); };   // «Числа» и «Предложения» знают сами, что означает вариант
-  else if(q.kind==="choice"){ const f=FIELD[q.type]; step=()=>{ kindCards(deck,q.card).forEach(x=>{ if(x[f]===given) add(hits[0].best,x); }); end(); }; }
+  else if(q.kind==="choice"){ const f=FIELD[q.type]; step=()=>{ (q.far||kindCards(deck,q.card)).forEach(x=>{ if(x[f]===given) add(hits[0].best,x); }); end(); }; }
   else { const cards=kindCards(deck,q.card), fits=asked.map(([p,v])=>matcher(p,v,tones));
     step=()=>{ for(const to=Math.min(i+PART,cards.length);i<to;i++)fits.forEach((fit,k)=>{ const r=fit(cards[i]); if(r) add(r===2?hits[k].best:hits[k].loose,cards[i]); }); if(i>=cards.length) end(); }; }
   const run=()=>{ try{ if(!found) step(); if(!found) return void setTimeout(run,0); show&&show(found); }catch(e){ found||=[]; reportErr(e,"что означает ответ"); } };

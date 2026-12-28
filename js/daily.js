@@ -23,7 +23,7 @@ export const dailyTile=()=>user?`<a class="panel row dailytile" href="#/daily"><
 /* Одинаковые карточки (тип, термин и хотя бы одно общее значение) из разных наборов - одна карточка в занятии (pick - какая из копий); ответ по ней
    обновляет расписания у всех копий, иначе они остались бы в счётчике «к повторению» и в «Повторении». Разные значения слова - разные карточки */
 export function uniteCopies(deck,pick=all=>all[0]){
-  const of=new Map(), groups=copyGroups(deck.cards); groups.forEach(all=>all.forEach(c=>of.set(c,all)));
+  const of=new Map(), groups=copyGroups(deck.cards,deck.isNew); groups.forEach(all=>all.forEach(c=>of.set(c,all)));
   deck.cards=groups.map(all=>all.length>1?pick(all):all[0]);
   deck.copies=c=>(of.get(c)||[]).filter(x=>x!==c);
   return Object.assign(deck,deckKinds(deck.cards));

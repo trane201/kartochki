@@ -34,10 +34,10 @@ export function wrongFor(deck,c,type){
   if(type==="lt") return words(heard());
   if(type==="pt") return words(ix.get("sound",c,sounds(c)));
   return ()=>true; }
-/* Из каких карточек брать неправильные варианты: {cards, fit - wrongFor, far}. Того же типа; если все они тоже верны (набор из синонимов) - из
-   остальных наборов (far) */
-export function wrongCards(deck,c,type){
-  const fit=wrongFor(deck,c,type), cards=kindCards(deck,c).filter(fit), wide=box(deck).wide;
+/* Из каких карточек брать неправильные варианты (значения поля field): {cards, fit - wrongFor, far}. Того же типа; если все они тоже верны
+   (набор из синонимов) - из остальных наборов (far) */
+export function wrongCards(deck,c,type,field){
+  const wrong=wrongFor(deck,c,type), fit=x=>!!x[field]&&x[field]!==c[field]&&wrong(x), cards=kindCards(deck,c).filter(fit), wide=box(deck).wide;
   return cards.length||!wide?{cards,fit}:{cards:wide.cards.filter(x=>(x.kind||"zh")===(c.kind||"zh")&&fit(x)),fit,far:true}; }
 
 /* Указатель по всем доступным наборам: один раз на занятие, частями, чтобы не мешать нажатиям. Занятие его не ждёт */
@@ -45,7 +45,8 @@ const PART=200, PAUSE_MS=30;
 export const setCards=sets=>sets.flatMap(s=>{ const {kind}=cardKind(s); return s.cards.map(c=>({id:c.id,sid:s.id,t:c.t,p:c.p,d:c.d,kind})); });
 export async function warmSame(deck){
   const s=box(deck), live=alive(); if(s.wide||s.busy) return; s.busy=true;
-  try{ const cards=setCards(await mySets()), ix=new Index();
-    for(let i=0;i<cards.length;i+=PART){ if(!live()) return; ix.add(cards.slice(i,i+PART)); await new Promise(r=>setTimeout(r,PAUSE_MS)); }
-    if(live()) s.wide=ix; }
+  const fill=async cards=>{ const ix=new Index(); for(let i=0;i<cards.length;i+=PART){ if(!live()) return null; ix.add(cards.slice(i,i+PART)); await new Promise(r=>setTimeout(r,PAUSE_MS)); } return ix; };
+  try{ const sets=mySets(); sets.catch(()=>{ /* ошибка - ниже, где список нужен */ });
+    if(!s.near){ const ix=await fill(s.cards); s.near||=ix; }   // сначала выбранные наборы: первый вопрос большой колоды не считает их сам
+    s.wide=await fill(setCards(await sets)); }
   finally{ s.busy=false; } }

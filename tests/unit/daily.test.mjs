@@ -79,6 +79,8 @@ test("случайные наборы: число на главной = прос
     const one = deckOf(sets); one.all = one.cards.slice(); const n = homeDue(one), p = (beta ? D.dailyPlanBeta : D.dailyPlanNormal)(D.uniteCopies(deckOf(sets))), rev = D.uniteReview(deckOf(sets));
     if (n + p.rest <= 50) assert.ok(p.parts.due >= n, `зерно ${SEED}`); assert.equal(new Set(p.items.filter(x => x.part === "due").map(x => x.c)).size + p.rest, n, `зерно ${SEED}`); assert.equal(rev.cards.filter(c => K.isDue(rev, c, t)).length, n, `зерно ${SEED}`); } });
 });
+test("случайные наборы: ещё не начатый набор не меняет число «к повторению»", () => { const r = random(); modes(() => { for (let k = 0; k < 200; k++) { const d = () => r.pick(["а", "б", "в", "а, б", "б; в", "в, а"]), set = f => many(r.int(1, 12), "w").map(() => ["w" + r.int(0, 5), f(), null, d()]), a = set(() => r.next() < .3 ? null : r.int(-6, 3)), b = set(() => r.int(-6, 3)), c = set(() => null);
+  const n = s => { const x = deckOf(s); x.all = x.cards.slice(); const h = homeDue(x), y = D.uniteReview(x); assert.equal(y.cards.filter(z => K.isDue(y, z, t)).length, h, `зерно ${SEED}`); return h; }; assert.equal(n({ a, b }), n({ a, b, c }), `зерно ${SEED}`); } }); });
 test("разный тип набора - разные слова", () => { const set = lang => ({ lang, cards: [{ id: "x", t: "a", d: "б" }] }); assert.equal(K.dueCount([set("en"), set("fr")], () => ({ srs: { x: sm(-1) }, fsrs: {} }), t), 2); assert.equal(K.dueCount([set("en"), set("en")], () => ({ srs: { x: sm(-1) }, fsrs: {} }), t), 1); });
 test("разные значения слова - разные карточки: объединяет хотя бы одно общее значение, в том числе через третью карточку", () => modes(beta => {
   const sets = { a: [["王", -1, null, "Ван (китайская фамилия)"], ["人", -2, null, "сущ. человек"]], b: [["王", -3, null, "государь"], ["人", -1, null, "люди, человек"]] }, ids = l => l.map(g => g.map(c => c.id).join("+")).sort();
@@ -87,4 +89,6 @@ test("разные значения слова - разные карточки: 
   // «Ван, государь» связывает обе, даже если её срок не подошёл
   const three = deckOf({ ...sets, c: [["王", 5, null, "Ван; государь"]] }); three.all = three.cards.slice(); assert.deepEqual(ids(K.copyGroups(three.all)), ["a0+b0+c0", "a1+b1"]); assert.equal(homeDue(three), 2);
   assert.equal((beta ? D.dailyPlanBeta : D.dailyPlanNormal)(D.uniteCopies(three)).parts.due >= 2, true);
+  // та же карточка ещё не начата (выданный набор не открывали): группы не соединяет, число не зависит от того, есть ли этот набор в списке
+  const fresh = deckOf({ ...sets, c: [["王", null, null, "Ван; государь"]] }); fresh.all = fresh.cards.slice(); assert.equal(homeDue(fresh), 3); D.uniteCopies(fresh); assert.deepEqual(ids(fresh.cards.map(c => [c, ...fresh.copies(c)])), ["a0+c0", "a1+b1", "b0"]);
 }));

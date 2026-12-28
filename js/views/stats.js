@@ -39,7 +39,7 @@ export async function viewStats(root){
   let total=0, known=0, long=0, inSrs=0; const hard=[], due=dueCount([...mine,...others],s=>pm[s.id]||{},t), begun=[];   // due и прогноз (begun - начатые карточки) - копии слова один раз, как на главной
   for(const s of [...mine,...others]){ const p=pm[s.id]||{}, kn=new Set(p.known||[]), miss=p.miss||{}, kind=setKind(s);
     for(const c of s.cards){ total++; if(kn.has(c.id)) known++; if(!isNewCard(p,c.id)){ inSrs++; if(!settings.beta&&progSm(p,c.id).int>=LONG_DAYS) long++; }
-      if(settings.beta){ const x=progFs(p,c.id); begun.push({t:c.t,d:c.d,kind,x}); if(x&&x.stab>=LONG_DAYS) long++; }
+      if(settings.beta){ const x=progFs(p,c.id); if(!isNewCard(p,c.id)) begun.push({t:c.t,d:c.d,kind,x}); if(x&&x.stab>=LONG_DAYS) long++; }
       if(miss[c.id]) hard.push({c,s,n:miss[c.id]}); } }
   hard.sort((a,b)=>b.n-a.n);
   const days=[...Array(14)].map((_,k)=>t-13+k), vals=days.map(d=>stats.days[dayStr(d)]?.n||0), mx=Math.max(1,...vals);

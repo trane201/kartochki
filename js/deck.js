@@ -1,6 +1,6 @@
 import { kindTts, setKind, setVoice } from "./kinds.js";
 import { settings } from "./settings.js";
-import { FSRS_LEECH, fsDay, fsRetr, progFs, progSm } from "./srs.js";
+import { FSRS_LEECH, isNewCard, fsDay, fsRetr, progFs, progSm } from "./srs.js";
 import { ALL, MAIN, asSets, curList, hasList, inList, listName, loadLists } from "./stars.js";
 import { sameMeaning } from "./senses.js";
 import { store, user, alive } from "./state.js";
@@ -87,17 +87,17 @@ export const isDue=(deck,c,t=today())=>{ if(betaOn(deck)){ const x=fsOf(deck,c);
 // срок карточки (номер дня); новая - null
 export const dueDay=(deck,c,B=betaOn(deck))=>{ const x=B?fsOf(deck,c):smOf(deck,c); return x?(B?fsDay(x.due):x.due):null; };
 /* Одно слово в нескольких наборах (тип + термин) с общим значением перевода - в «Повторении», ежедневном тесте, «Подготовке к уроку» и счётчиках
-   один раз; разные значения (王 - «Ван» и «государь») - разные карточки. copyGroups - карточки [c] → группы копий, порядок - как в списке;
+   один раз; разные значения (王 - «Ван» и «государь») - разные карточки. copyGroups - карточки [c] → группы копий, порядок - как в списке (isNew - ещё не начатые, см. sameMeaning);
    dueCount - сколько таких карточек пора повторить (подошёл срок любой копии): sets - наборы, progOf(набор) - их прогресс */
 export const wordKey=(kind,t)=>kind+"\u0001"+String(t).trim();
 const byWord=(cards,keyOf)=>{ const m=new Map(); cards.forEach(c=>{ const k=keyOf(c), l=m.get(k); if(l) l.push(c); else m.set(k,[c]); }); return m; };
-export const copyGroups=cards=>[...byWord(cards,c=>wordKey(c.kind,c.t)).values()].flatMap(all=>sameMeaning(all,all[0].kind));
+export const copyGroups=(cards,isNew)=>[...byWord(cards,c=>wordKey(c.kind,c.t)).values()].flatMap(all=>sameMeaning(all,all[0].kind,isNew));
 export function dueCount(sets,progOf,t=today()){
   const kinds=new Map(sets.map(s=>[s,setKind(s)])), due=new Map(); let n=0;   // слово → подошедшие карточки
   for(const s of sets){ const pr=progOf(s); for(const c of s.cards) if(progDue(pr,c.id,t)){ const k=wordKey(kinds.get(s),c.t), l=due.get(k); if(l) l.push(c); else due.set(k,[c]); } }
   // значения сравниваются только у слов, которые подошли больше одного раза
   const many=new Map(); due.forEach((l,k)=>{ if(l.length>1) many.set(k,[]); else n++; }); if(!many.size) return n;
-  for(const s of sets) for(const c of s.cards){ const l=many.get(wordKey(kinds.get(s),c.t)); if(l) l.push(c); }
+  for(const s of sets){ const pr=progOf(s); for(const c of s.cards){ const l=many.get(wordKey(kinds.get(s),c.t)); if(l&&!isNewCard(pr,c.id)) l.push(c); } }
   many.forEach((all,k)=>{ const is=new Set(due.get(k)); n+=sameMeaning(all,k.split("\u0001")[0]).filter(g=>g.some(c=>is.has(c))).length; });
   return n; }
 // день следующего повторения (после сегодня, after=true - строго позже сегодняшнего дня) - по тому же расписанию, что и отбор

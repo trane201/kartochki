@@ -42,6 +42,9 @@ async function origin(u, stamp) {
   return r;
 }
 const sum = async r => [...new Uint8Array(await crypto.subtle.digest("SHA-256", await r.clone().arrayBuffer()))].map(x => x.toString(16).padStart(2, "0")).join("");
+/* Файл сайта хранится и отдаётся с «no-cache» вместо «max-age=600» GitHub Pages: иначе после «Обновить» браузер берёт уже загруженные модули из
+   своей памяти, мимо service worker'а, - и новые файлы снова работают вместе со старыми */
+const own = r => r.headers.get("Cache-Control") === "no-cache" ? r : new Response(r.body, { headers: { "Content-Type": r.headers.get("Content-Type") || "", "Cache-Control": "no-cache" } });
 // список файлов с сервера: {text, version, files: {адрес: сумма}}
 async function getList(stamp) {
   const text = await (await origin(LIST, stamp)).text(), { version, files } = JSON.parse(text);
@@ -66,20 +69,23 @@ async function saveSet(name, list, stamp) {
   await caches.delete(name);
   try {
     const c = await caches.open(name);
-    await Promise.all(set.map(([u, r]) => c.put(u, r)));
+    await Promise.all(set.map(([u, r]) => c.put(u, own(r))));
     await c.put(LIST, new Response(list.text, { headers: { "Content-Type": "application/json" } }));
   } catch (e) { await caches.delete(name); throw e; }   // кончилось место
 }
 const tell = async msg => { for (const c of await self.clients.matchAll({ type: "window", includeUncontrolled: true })) c.postMessage(msg); };
 
+const OTHER = "на сервере другая версия";
 /* Установка. Тот же адрес (?v=) у работающего service worker'а - изменился только код sw.js, а файлы этой версии уже есть и, возможно, открыты:
    их не трогаем, новую версию найдёт check(). Иначе нужен полный комплект своей версии: не сошёлся - установка не удалась, работает прежний
-   service worker со своим кэшем, страница попробует ещё раз (main.js) */
+   service worker со своим кэшем, страница попробует ещё раз (main.js). На сервере уже другая версия - пробовать незачем: её найдёт check() */
 async function install() {
   const live = self.registration.active, stamp = Date.now();
   if (live && live.scriptURL === location.href && await (await caches.open(CACHE)).match("./")) return;
-  const list = await getList(stamp); if (list.version !== VERSION) throw new Error("версия " + list.version);
-  await saveSet(CACHE, list, stamp);
+  try {
+    const list = await getList(stamp); if (list.version !== VERSION) throw new Error(OTHER);
+    await saveSet(CACHE, list, stamp);
+  } catch (e) { if (e.message !== OTHER) await tell("check-failed"); throw e; }
   const c = await caches.open(CACHE);
   await Promise.all(EXTRA.map(async u => { if (!(await c.match(u))) await (u.startsWith("http") ? c.add(u) : origin(u, stamp).then(r => c.put(u, r))); }).map(p => p.catch(() => {})));
 }
@@ -104,20 +110,20 @@ async function applyNext() {
 }
 
 // проверка новой версии: файлы в текущем кэше не такие, как в files.json на сервере, - полный комплект в NEXT.
-// Ни один файл не попадает в текущий кэш по отдельности. Не вышло (выкладка не закончена, нет сети) - страница спросит ещё раз
+// Ни один файл не попадает в текущий кэш по отдельности. Не вышло (выкладка не закончена, нет сети) - false: страница спросит ещё раз
 let checking = null;
 function check() {
   return checking ||= (async () => {
     const stamp = Date.now(), list = await getList(stamp);
-    if (await fits(CACHE, list)) { await caches.delete(NEXT); return; }
-    if (!(await (await caches.open(CACHE)).match("./"))) { await saveSet(CACHE, list, stamp); return; }   // система стёрла кэш: восстанавливаем, обновлять нечего
+    if (await fits(CACHE, list)) { await caches.delete(NEXT); return true; }
+    if (!(await (await caches.open(CACHE)).match("./"))) { await saveSet(CACHE, list, stamp); return true; }   // система стёрла кэш: восстанавливаем, обновлять нечего
     if (!(await fits(NEXT, list))) await saveSet(NEXT, list, stamp);
-    await tell("update-ready");
-  })().catch(() => tell("check-failed")).finally(() => { checking = null; });
+    await tell("update-ready"); return true;
+  })().catch(() => false).finally(() => { checking = null; });
 }
 
 self.addEventListener("message", e => {
-  if (e.data === "check") e.waitUntil(check());
+  if (e.data === "check") e.waitUntil(check().then(ok => { if (!ok && e.source) e.source.postMessage("check-failed"); }));
   else if (e.data === "apply") e.waitUntil(applyNext().then(ok => ok || check().then(applyNext)).then(() => e.source && e.source.postMessage("applied")));
 });
 
@@ -127,9 +133,9 @@ async function fromCache(req, refresh, site) {
   const c = await caches.open(CACHE);
   const hit = await c.match(req, { ignoreSearch: true });
   const net = () => fetch(req).then(res => { if (res.ok && !site) c.put(req, res.clone()); return res; });
-  if (hit) { if (refresh) net().catch(() => {}); return hit; }
+  if (hit) { if (refresh) net().catch(() => {}); return site ? own(hit) : hit; }
   return net().catch(async () => {
-    if (req.mode === "navigate") { const r = await c.match("./"); if (r) return r; }
+    if (req.mode === "navigate") { const r = await c.match("./"); if (r) return own(r); }
     return new Response("", { status: 504, statusText: "Offline" });
   });
 }
